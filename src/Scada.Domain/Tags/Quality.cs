@@ -1,4 +1,4 @@
-namespace Scada.Domain.Tag;
+namespace Scada.Domain.Tags;
 
 /// <summary>
 /// Defines the quality of a tag value (based on OPC UA standard).

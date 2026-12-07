@@ -1,0 +1,73 @@
+# Development infrastructure for Scada.
+# Start:  docker compose up -d
+# Stop:   docker compose down        (add -v to delete all data)
+#
+# Credentials have development defaults. Override them in a .env file next to this file.
+
+name: scada
+
+services:
+
+  # PostgreSQL with the TimescaleDB extension.
+  # Holds both databases: scada (configuration) and scada_history (tag history).
+  postgres:
+    image: timescale/timescaledb:latest-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-scada}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scada}
+      POSTGRES_DB: scada
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d scada"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Message broker for value and configuration changes.
+  # Management UI: http://localhost:15672
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-scada}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-scada}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # Simulated OPC UA server (Microsoft OPC PLC). Endpoint: opc.tcp://localhost:50000
+  # Besides the built-in random/sine/step nodes it creates:
+  #   10 slow nodes changing every 10 s (ns=3;s=SlowUInt1 ... SlowUInt10)
+  #   50 fast nodes changing every 1 s  (ns=3;s=FastUInt1 ... FastUInt50)
+  opcplc:
+    image: mcr.microsoft.com/iotedge/opc-plc:latest
+    restart: unless-stopped
+    command:
+      - --pn=50000
+      - --autoaccept
+      - --unsecuretransport
+      - --sn=10
+      - --sr=10
+      - --fn=50
+      - --fr=1
+    ports:
+      - "50000:50000"
+    # No volume for /app/pki: the image runs as a non-root user and cannot write to a
+    # root-owned named volume. A new server certificate is created on every start, which
+    # is fine for development (the client auto-accepts it in Development).
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

@@ -1,6 +1,6 @@
 using Scada.Domain.Data;
 
-namespace Scada.Domain.Tag;
+namespace Scada.Domain.Tags;
 
 /// <summary>
 /// Represents a SCADA tag that monitors or controls a process variable.

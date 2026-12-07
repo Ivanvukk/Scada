@@ -1,4 +1,4 @@
-namespace Scada.Domain.Tag;
+namespace Scada.Domain.Tags;
 
 /// <summary>
 /// Defines the type of tag in the SCADA system.

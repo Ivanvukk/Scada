@@ -416,3 +416,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# OPC UA client certificates (generated at runtime)
+**/pki/
