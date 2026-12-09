@@ -149,7 +149,7 @@ Status: `Draft` → `In Review` → `Approved` → `Implemented` → (`Deprecate
 
 | | Customer / PO | System engineer | Developer | Tester | AI agent |
 |---|---|---|---|---|---|
-| URS | **Writes, approves** | Supports | — | Reviews | May draft |
+| URS | **Writes, approves** | Supports | — | Reviews | `urs-writer` drafts |
 | FDS | **Approves** | **Writes, approves** | Supports | Reviews | `fds-writer` drafts |
 | SDS | — | **Approves** | **Writes** | — | `sds-writer` drafts |
 | Review | — | ✓ | ✓ | ✓ | `spec-reviewer` checks |

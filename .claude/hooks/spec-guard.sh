@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse guard for the specification subagents (fds-writer, sds-writer, spec-reviewer).
+# PreToolUse guard for the specification subagents (urs-writer, fds-writer, sds-writer, spec-reviewer).
 #
 # Claude Code pipes the pending tool call to this script as JSON on stdin.
 # Exit 0 allows the call. Exit 2 blocks it, and the message on stderr is shown to the agent.
@@ -11,7 +11,7 @@
 #
 # Every path outside the repository is always blocked.
 #
-# Usage: .claude/hooks/spec-guard.sh <fds-writer|sds-writer|spec-reviewer>
+# Usage: .claude/hooks/spec-guard.sh <urs-writer|fds-writer|sds-writer|spec-reviewer>
 # Requires: bash, jq, GNU realpath.
 
 set -uo pipefail
@@ -19,6 +19,10 @@ set -uo pipefail
 AGENT="${1:-}"
 
 case "$AGENT" in
+    urs-writer)
+        WRITE_RE='^docs/requirements/([^/]+\.urs\.md|README\.md)$'
+        READ_RE='\.md$'      # documents only, no code: keeps solutions out of the URS
+        ;;
     fds-writer)
         WRITE_RE='^src/[^/]+/docs/specs/[^/]+\.fds\.md$'
         READ_RE='\.md$'      # documents only, no code: keeps design detail out of the FDS
@@ -32,7 +36,7 @@ case "$AGENT" in
         READ_RE=''
         ;;
     *)
-        echo "spec-guard: unknown agent '$AGENT' (expected fds-writer, sds-writer or spec-reviewer)." >&2
+        echo "spec-guard: unknown agent '$AGENT' (expected urs-writer, fds-writer, sds-writer or spec-reviewer)." >&2
         exit 2
         ;;
 esac

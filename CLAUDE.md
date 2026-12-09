@@ -7,7 +7,7 @@ Work at one level at a time, using the matching subagent when available:
 
 | Level | File | Subagent |
 |---|---|---|
-| URS | `docs/requirements/<area>.urs.md` | — (owned by the customer / product owner; draft only when asked) |
+| URS | `docs/requirements/<area>.urs.md` | `urs-writer` (owned by the customer / product owner; draft only when asked) |
 | FDS | `src/<ProjectName>/docs/specs/<feature>.fds.md` | `fds-writer` |
 | SDS | `src/<ProjectName>/docs/specs/<feature>.sds.md` | `sds-writer` |
 | Review | — | `spec-reviewer` |
@@ -19,13 +19,14 @@ Work at one level at a time, using the matching subagent when available:
 ```text
 <repo-root>/
 ├── CLAUDE.md
-├── .claude/agents/                 ← fds-writer, sds-writer, spec-reviewer
+├── .claude/agents/                 ← urs-writer, fds-writer, sds-writer, spec-reviewer
 ├── .claude/hooks/spec-guard.sh    ← enforces each subagent's file access
 ├── docs/
 │   ├── way-of-working-specifications.md
 │   ├── requirements/               ← *.urs.md, plus README.md (area register)
 │   ├── adr/                        ← read-only
 │   ├── architecture/               ← read-only
+│   ├── standards/                  ← one file per standard + README.md register; read-only for agents
 │   └── templates/                  ← urs-, fds-, sds-, specs-readme-template.md
 ├── src/<ProjectName>/docs/specs/   ← *.fds.md, *.sds.md, README.md (index)
 └── tests/                          ← read-only; tests carry [Trait("Requirement", "<ID>")]
@@ -54,6 +55,7 @@ Work at one level at a time, using the matching subagent when available:
 - Read the parent document and existing specs before writing, so IDs, terms, and names stay consistent.
 - Put ambiguities in **Open questions** with an owner and a proposed default; never guess business behavior.
 - Mark anything that does not exist yet (endpoint, type, column, config key, package) `[PROPOSED]`.
+- Require compliance with a standard only if `docs/standards/README.md` marks it **Selected**. Other standards are reference only.
 - Update the project's `docs/specs/README.md` index and add a Changelog line.
 
 ### Never
