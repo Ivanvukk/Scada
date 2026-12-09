@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# PreToolUse guard for the specification subagents (fds-writer, sds-writer, spec-reviewer).
+#
+# Claude Code pipes the pending tool call to this script as JSON on stdin.
+# Exit 0 allows the call. Exit 2 blocks it, and the message on stderr is shown to the agent.
+#
+# Each agent profile defines:
+#   WRITE_RE - ERE for repo-relative paths (forward slashes) the agent may create or edit.
+#              Empty means the agent may not write anything.
+#   READ_RE  - ERE for repo-relative paths the agent may read. Empty means anything inside the repo.
+#
+# Every path outside the repository is always blocked.
+#
+# Usage: .claude/hooks/spec-guard.sh <fds-writer|sds-writer|spec-reviewer>
+# Requires: bash, jq, GNU realpath.
+
+set -uo pipefail
+
+AGENT="${1:-}"
+
+case "$AGENT" in
+    fds-writer)
+        WRITE_RE='^src/[^/]+/docs/specs/[^/]+\.fds\.md$'
+        READ_RE='\.md$'      # documents only, no code: keeps design detail out of the FDS
+        ;;
+    sds-writer)
+        WRITE_RE='^src/[^/]+/docs/specs/[^/]+\.sds\.md$'
+        READ_RE=''           # needs the code to design against
+        ;;
+    spec-reviewer)
+        WRITE_RE=''          # read-only
+        READ_RE=''
+        ;;
+    *)
+        echo "spec-guard: unknown agent '$AGENT' (expected fds-writer, sds-writer or spec-reviewer)." >&2
+        exit 2
+        ;;
+esac
+
+block() {
+    echo "[$AGENT] Blocked: $1" >&2
+    exit 2
+}
+
+command -v jq >/dev/null 2>&1 || block 'jq is not installed, so the hook input cannot be checked.'
+
+payload="$(cat)"
+jq -e . >/dev/null 2>&1 <<<"$payload" || block 'could not parse the hook input.'
+
+field() { jq -r "$1 // empty" <<<"$payload"; }
+
+root="${CLAUDE_PROJECT_DIR:-$(field '.cwd')}"
+[[ -n "$root" ]] || block 'could not determine the repository root.'
+root="$(realpath -m -- "$root")"
+
+# Prints the repo-relative path with forward slashes ('' = repo root).
+# Returns 1 if the path is outside the repo.
+repo_path() {
+    local path="$1" full rel
+    [[ -z "$path" ]] && { printf ''; return 0; }
+    [[ "$path" == /* ]] || path="$root/$path"
+    full="$(realpath -m -- "$path")"
+    if [[ "$full" == "$root" ]]; then
+        printf ''
+        return 0
+    fi
+    [[ "$full" == "$root"/* ]] || return 1
+    rel="${full#"$root"/}"
+    printf '%s' "$rel"
+}
+
+tool="$(field '.tool_name')"
+
+case "$tool" in
+
+    # ---------- Writes ----------
+    Write|Edit|MultiEdit|NotebookEdit)
+        if [[ "$tool" == NotebookEdit ]]; then
+            target="$(field '.tool_input.notebook_path')"
+        else
+            target="$(field '.tool_input.file_path')"
+        fi
+
+        [[ -n "$WRITE_RE" ]] || block "this agent is read-only and may not modify '$target'."
+        rel="$(repo_path "$target")" || block "'$target' is outside the repository."
+        [[ "$rel" =~ $WRITE_RE ]] ||
+            block "'$rel' is not a file this agent may write. Allowed pattern: $WRITE_RE. Report the needed change to the caller instead."
+        exit 0
+        ;;
+
+    # ---------- Reads ----------
+    Read)
+        target="$(field '.tool_input.file_path')"
+        rel="$(repo_path "$target")" || block "'$target' is outside the repository."
+        if [[ -n "$READ_RE" && ! "$rel" =~ $READ_RE ]]; then
+            block "this agent may not read '$rel'. Allowed pattern: $READ_RE."
+        fi
+        exit 0
+        ;;
+
+    Grep)
+        target="$(field '.tool_input.path')"
+        rel="$(repo_path "$target")" || block "'$target' is outside the repository."
+        if [[ -n "$READ_RE" ]]; then
+            MD_GLOB_RE='[.]md[}]?$'
+            glob="$(field '.tool_input.glob')"
+            type="$(field '.tool_input.type')"
+            if [[ -n "$rel" && "$rel" =~ $READ_RE ]] ||
+               [[ "$glob" =~ $MD_GLOB_RE ]] ||
+               [[ "$type" == md || "$type" == markdown ]]; then
+                exit 0
+            fi
+            block "searches must be limited to Markdown. Add glob: '**/*.md' to the Grep call."
+        fi
+        exit 0
+        ;;
+
+    Glob)
+        target="$(field '.tool_input.path')"
+        repo_path "$target" >/dev/null || block "'$target' is outside the repository."
+        exit 0   # Glob only lists file names
+        ;;
+
+    *)
+        exit 0   # other tools are already limited by the agent's 'tools' list
+        ;;
+esac

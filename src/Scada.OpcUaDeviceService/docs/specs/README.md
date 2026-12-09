@@ -1,0 +1,7 @@
+# Specs — Scada.OpcUaDeviceService
+
+Specs owned by this project. Rules: [`docs/way-of-working-specifications.md`](../../../../docs/way-of-working-specifications.md).
+
+| Feature | FDS | SDS | Status | Owner |
+|---|---|---|---|---|
+| OPC UA device service | [fds](opc-ua-device.fds.md) | — | Draft | ivu |

@@ -147,5 +147,6 @@ In: Get configuration from Management
 ## SimulatorDeviceService
 
 ## OpcUaDeviceService
+See [opc-ua-device.fds.md](../src/Scada.OpcUaDeviceService/docs/specs/opc-ua-device.fds.md).
 
 ## ModbusDeviceService
