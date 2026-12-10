@@ -13,6 +13,18 @@ Work at one level at a time, using the matching subagent when available:
 | Review | — | `spec-reviewer` |
 | Implementation | code and tests from an SDS, with one-line `// SDS-<AREA>-<NN> — <title, max 10 words>` comments | `software-engineer` (only when asked to implement) |
 
+Spec agents run on Sonnet and do one simple job per run. The `software-engineer` runs on the session model.
+
+---
+
+## Working in batches (token budget)
+Every agent run starts cold and re-reads specs and code, so the number of runs drives cost.
+1. **Collect decisions first.** Gather the owner's answers to open questions, implementer `[RAISE TO SDS]` items, and review findings into one batch. Do not start a writer run for a single decision.
+2. **Then update every level once, top-down:** one `fds-writer` run, one `sds-writer` run, and one `software-engineer` run per batch. Skip a level the batch does not touch.
+3. **Small design details an implementer finds** wait for the next batch's SDS run. They never get a round of their own, unless they block the current implementation.
+4. **Briefs name the scope:** the decisions, and the IDs or groups to touch. Agents read only those groups, the Terms, and the questions they cite. They do not read whole files.
+5. **Checks are done by script, not by agents:** `python3 tools/spec-trace.py <path>/<feature>` prints FDS → SDS → code → tests coverage and lints the line rules. Use `--check` to lint only. Run it after each batch, instead of a review run, unless a review is asked for.
+
 ---
 
 ## Solution layout
@@ -58,7 +70,7 @@ We build a SCADA **product**; we don't operate a plant. Specs state what the pro
 ## Rules & boundaries
 
 ### Always
-- Read the parent document and existing specs before writing, so IDs, terms, and names stay consistent.
+- Read the parts of the parent document and existing specs that the task touches (the groups in scope, Terms, cited questions), so IDs, terms, and names stay consistent.
 - Put ambiguities in **Open questions** with an owner and a proposed default; never guess business behavior.
 - Mark anything that does not exist yet (endpoint, type, column, config key, package) `[PROPOSED]`.
 - Require compliance with a standard only if `docs/standards/README.md` marks it **Selected**. Other standards are reference only.
@@ -84,6 +96,7 @@ We build a SCADA **product**; we don't operate a plant. Specs state what the pro
 - [ ] Every FDS line in scope has at least one SDS line once an SDS exists.
 - [ ] No design detail in the URS or FDS, and no new behavior in the SDS.
 - [ ] IDs are unique and permanent; no `<placeholders>`, `[TODO]`, or `[TBD]` outside Open questions.
+- [ ] `python3 tools/spec-trace.py <path>/<feature> --check` reports no errors.
 - [ ] Markdown lint passes if configured: `npx markdownlint-cli2 "docs/**/*.md" "src/**/docs/specs/**/*.md"`.
 - [ ] The Changelog and the index `README.md` are updated.
 

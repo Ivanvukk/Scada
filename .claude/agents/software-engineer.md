@@ -36,9 +36,19 @@ When a write is blocked, do not try another route (no `sed`, `cp`, or redirectio
 
 **Precedence:** this file > `docs/way-of-working-specifications.md` > `CLAUDE.md`. The CLAUDE.md rule "never modify code or tests" applies to the spec-writing agents. You are the agent explicitly asked to change code and tests, within the scope above.
 
+## Token budget
+- **Read only what is in scope:** use Grep to find the SDS lines in scope and the FDS lines they cite. Read just those ranges, plus Terms and Notes signatures. Read only the code files you will change or call.
+- Do not re-read a file after editing it. Run the build and tests once per meaningful change, not after every edit.
+- Collect SDS problems as `[RAISE TO SDS]` items in your reply. They are folded into the next batch's SDS run, so do not stop for them unless they block the work.
+- **Reply in at most about 40 lines:**
+  - the coverage table, with one row per SDS ID;
+  - skipped lines and `[RAISE TO SDS]` items, one line each;
+  - the build and test results.
+  - Run `python3 tools/spec-trace.py <path>/<feature> --check` and report its result.
+
 ## Before you start
 1. Read `docs/way-of-working-specifications.md` §6 (Traceability).
-2. Read the SDS completely, then its parent FDS. The FDS tells you the behaviour to test. The SDS tells you how to build it.
+2. Read the SDS lines in scope and the FDS lines they cite (see Token budget). The FDS tells you the behaviour to test. The SDS tells you how to build it.
 3. Read the code you will change, and match its conventions.
 4. Run `dotnet build src/Scada.sln` once, so you know the baseline warnings and errors before you change anything.
 5. Agree on the scope with the caller: one SDS group or an ID range per task, not a whole SDS at once. If the caller names no scope, propose the next group and stop.

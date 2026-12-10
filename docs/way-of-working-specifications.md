@@ -87,6 +87,11 @@ When a group gets large (more than about 7 lines), or its lines fall into themes
 - Names are kebab-case. Each FDS has one SDS, both in the project that owns the behavior.
 - Each project's `docs/specs/README.md` lists its features (template: `docs/templates/specs-readme-template.md`).
 - Every file has the same short sections: one-sentence intro, Terms, Requirements (or Design), Out of scope, Open questions, Changelog.
+- **Keep files lean.** Every reader (human or agent) pays for every line:
+  - A struck line keeps its ID with a short reason: `- ~~**FDS-SUB-01.3** …~~ Removed in 0.3.0 — replaced by 01.5.` The long story goes in the Changelog.
+  - A resolved question shrinks to one line: `- ~~**Q-07**~~ Resolved in 0.4.0: <decision in ≤ 15 words>.`
+  - Each Changelog entry is one line of at most about 40 words. It lists IDs, not explanations.
+  - No coverage tables in specs. Coverage comes from `tools/spec-trace.py`.
 
 ---
 
@@ -121,7 +126,7 @@ URS-DAQ-07 → FDS-SUB-03.1 → SDS-SUB-05 → test tagged FDS-SUB-03.1 / SDS-SU
 public async Task Changing_subscription_A_does_not_interrupt_notifications_on_B() { /* ... */ }
 ```
 
-`dotnet test --filter "Requirement=FDS-SUB-03.1"` runs exactly the tests for that line. A coverage report (spec IDs without a matching `Trait`) can be generated from the specs and the test assemblies.
+`dotnet test --filter "Requirement=FDS-SUB-03.1"` runs exactly the tests for that line. `python3 tools/spec-trace.py <path>/<feature>` prints the coverage FDS → SDS → code comment → test, and lints the line rules (`--check` to lint only).
 
 ---
 
@@ -140,6 +145,8 @@ Status: `Draft` → `In Review` → `Approved` → `Implemented` → (`Deprecate
 | → In Review | No `[BLOCKING]` or `[RAISE TO FDS]` questions; every line is traced up |
 | → Approved | Signed off (§8); the parent document is `Approved` |
 | → Implemented | Every line has a passing, tagged test |
+
+**Changes come in batches.** Collect owner decisions, review findings, and implementation feedback first. Then update each affected level once, top-down (FDS → SDS → code), instead of one round per decision.
 
 **Changes:** raise them at the highest affected level, follow the trace links down to find what else changes, bump versions, and add a Changelog line in each file. A design change that alters behavior visible from outside is an FDS change, not an SDS change.
 

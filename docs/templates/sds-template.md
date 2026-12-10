@@ -21,7 +21,7 @@ last_updated: YYYY-MM-DD
 - **SDS-<AREA>-02** (FDS-<AREA>-01.2, 01.3) <Mechanism> shall <constraint>.
 
 ## Notes
-<!-- Optional. Only what a one-liner cannot show: a short Mermaid diagram or a few C# signatures. Delete if empty. -->
+<!-- Optional. Only what a one-liner cannot show: a short Mermaid diagram or a few C# signatures. No coverage tables (use tools/spec-trace.py). Delete if empty. -->
 
 ## Open questions
 - **Q-01** [RAISE TO FDS] @owner — <behavior question>? Default: <proposal>.
