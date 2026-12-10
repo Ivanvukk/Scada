@@ -11,6 +11,7 @@ Work at one level at a time, using the matching subagent when available:
 | FDS | `src/<ProjectName>/docs/specs/<feature>.fds.md` | `fds-writer` |
 | SDS | `src/<ProjectName>/docs/specs/<feature>.sds.md` | `sds-writer` |
 | Review | — | `spec-reviewer` |
+| Implementation | code and tests from an SDS, with one-line `// SDS-<AREA>-<NN> — <title, max 10 words>` comments | `software-engineer` (only when asked to implement) |
 
 ---
 

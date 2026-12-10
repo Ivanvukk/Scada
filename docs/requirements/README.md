@@ -5,3 +5,5 @@ Each URS area has one permanent code of 2–4 uppercase letters, used in all IDs
 | Code | Area | URS file | Owner |
 |---|---|---|---|
 | SYS | System-wide | [system.urs.md](system.urs.md) | @ivu |
+| DAQ | Data acquisition | [data-acquisition.urs.md](data-acquisition.urs.md) | @ivu |
+| SEC | Security | [security.urs.md](security.urs.md) | @ivu |

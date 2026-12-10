@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse guard for the specification subagents (urs-writer, fds-writer, sds-writer, spec-reviewer).
+# PreToolUse guard for the specification subagents (urs-writer, fds-writer, sds-writer, spec-reviewer) and software-engineer.
 #
 # Claude Code pipes the pending tool call to this script as JSON on stdin.
 # Exit 0 allows the call. Exit 2 blocks it, and the message on stderr is shown to the agent.
@@ -11,7 +11,7 @@
 #
 # Every path outside the repository is always blocked.
 #
-# Usage: .claude/hooks/spec-guard.sh <urs-writer|fds-writer|sds-writer|spec-reviewer>
+# Usage: .claude/hooks/spec-guard.sh <urs-writer|fds-writer|sds-writer|spec-reviewer|software-engineer>
 # Requires: bash, jq, GNU realpath.
 
 set -uo pipefail
@@ -35,8 +35,14 @@ case "$AGENT" in
         WRITE_RE=''          # read-only
         READ_RE=''
         ;;
+    software-engineer)
+        # code, build files, tests and deployment only - never specs or other docs
+        WRITE_RE='^(src/[^/]+/.*\.(cs|csproj)|src/[^/]+/(.+/)?(appsettings[^/]*\.json|Dockerfile)|tests/.+|deploy/.+|Directory\.(Build|Packages)\.props|[^/]+\.slnx?)$'
+        DENY_WRITE_RE='(^|/)docs/'
+        READ_RE=''
+        ;;
     *)
-        echo "spec-guard: unknown agent '$AGENT' (expected urs-writer, fds-writer, sds-writer or spec-reviewer)." >&2
+        echo "spec-guard: unknown agent '$AGENT' (expected urs-writer, fds-writer, sds-writer, spec-reviewer or software-engineer)." >&2
         exit 2
         ;;
 esac
@@ -87,6 +93,9 @@ case "$tool" in
 
         [[ -n "$WRITE_RE" ]] || block "this agent is read-only and may not modify '$target'."
         rel="$(repo_path "$target")" || block "'$target' is outside the repository."
+        if [[ -n "${DENY_WRITE_RE:-}" && "$rel" =~ $DENY_WRITE_RE ]]; then
+            block "'$rel' is a document this agent may not write. Report the needed change to the caller instead."
+        fi
         [[ "$rel" =~ $WRITE_RE ]] ||
             block "'$rel' is not a file this agent may write. Allowed pattern: $WRITE_RE. Report the needed change to the caller instead."
         exit 0
