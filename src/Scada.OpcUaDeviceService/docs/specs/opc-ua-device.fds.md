@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
 status: Draft
 owner: "@ivu"
-version: 0.8.0
+version: 0.9.0
 last_updated: 2026-12-10
 ---
 
@@ -30,11 +30,11 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **Tag address:** the OPC UA NodeId of a tag, for example `ns=3;s=Tank01.Level`.
 - **Server data type:** the data type that the server reports for the node at a tag address.
 - **Scan rate:** the per-tag sampling interval in ms requested from the server.
-- **Queue size** [PROPOSED]**:** the number of values the server keeps for one monitored tag between two publishes.
-- **Queue overflow policy** [PROPOSED]**:** whether the server discards the oldest or the newest queued value when the queue of a monitored tag is full.
+- **Queue size** [PROPOSED]**:** the device setting for the number of values the server keeps for each monitored tag of the device between two publishes.
+- **Queue overflow policy** [PROPOSED]**:** the device setting for whether the server discards the oldest or the newest queued value when the queue of a monitored tag is full.
 - **Credential:** a user name and password, or a PKCS#12 (.pfx) file holding a user certificate with private key and its password.
 - **Credential reference:** the identifier in the device configuration by which the service finds the device's credential in the secret store.
-- **Incomplete credential:** a credential that lacks an item its authentication mode requires (see Q-08).
+- **Incomplete credential:** a credential that lacks an item its authentication mode requires, for example the password for UserName.
 - **Secret store** [PROPOSED]**:** the source from which the service reads credentials by the device's credential reference.
 - **Application certificate:** the X.509 certificate that identifies the service to the server on the secure channel.
 - **User certificate:** the X.509 certificate that identifies the user for Certificate authentication.
@@ -68,17 +68,20 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **Device state message** [PROPOSED]**:** a message announcing the current device state to ManagementService and the UI.
 - **Health check endpoint** [PROPOSED]**:** an endpoint that container orchestration polls to check the service.
 - **Error count:** the number of log entries at severity Error that the service has written since its process started.
-- **Reference host** [PROPOSED]**:** the machine on which performance requirements are tested, see Q-24.
+- **Reference host:** the machine on which performance requirements are tested, with 4 vCPU and 8 GB RAM.
+- **Production, development** [PROPOSED]**:** the two environments in which the service runs, selected by the deployment.
 
 ## Requirements
 
 ### FDS-OPC-01 Configuration loading · from URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04
 
 - **FDS-OPC-01.1** When the service starts, the service shall load the device configuration and the configuration of the device's tags.
-- **FDS-OPC-01.2** The service shall obtain the device and tag configuration from ManagementService over HTTPS. (see Q-03)
+- **FDS-OPC-01.2** The service shall obtain the device and tag configuration from ManagementService over HTTPS.
 - **FDS-OPC-01.3** If the configured device type is not OPC UA, then the service shall not connect to any server. (see Q-04)
 - **FDS-OPC-01.4** While the device is disabled, the service shall not connect to the server.
 - **FDS-OPC-01.5** The service shall monitor only active tags.
+- **FDS-OPC-01.6** [PROPOSED] While the service runs in production, the service shall not load configuration from any source other than ManagementService.
+- **FDS-OPC-01.7** [PROPOSED] Where local configuration is provided and the service runs in development, the service shall load the device and tag configuration from it.
 
 ### FDS-OPC-02 Settings validation · from URS-DAQ-05, URS-SYS-05
 
@@ -86,12 +89,13 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-02.2** If the security mode is not None, Sign, or SignAndEncrypt, then the service shall treat the settings as invalid.
 - **FDS-OPC-02.3** If the publishing interval is ≤ 0 ms, then the service shall treat the settings as invalid.
 - **FDS-OPC-02.4** If the session timeout is ≤ 0 ms, then the service shall treat the settings as invalid.
-- **FDS-OPC-02.5** If the settings are invalid, then the service shall report every validation error found, not only the first. (see Q-05)
+- **FDS-OPC-02.5** If the settings are invalid, then the service shall report every validation error found, not only the first.
 - **FDS-OPC-02.6** If the device configuration cannot be parsed, then the service shall treat the settings as invalid.
 - **FDS-OPC-02.7** If the reconnect period is ≤ 0 ms, then the service shall treat the settings as invalid.
 - **FDS-OPC-02.8** If the authentication mode is not None, UserName, or Certificate, then the service shall treat the settings as invalid.
-- **FDS-OPC-02.9** If the scan rate of a tag is ≤ 0 ms, then the service shall publish that tag with Bad quality. (see Q-27)
-- **FDS-OPC-02.10** If the deadband of a tag is < 0, then the service shall publish that tag with Bad quality. (see Q-27)
+- **FDS-OPC-02.9** If the scan rate of a tag is ≤ 0 ms, then the service shall publish that tag with Bad quality.
+- **FDS-OPC-02.10** If the deadband of a tag is < 0, then the service shall publish that tag with Bad quality.
+- **FDS-OPC-02.11** If a tag is invalid, then the service shall treat the settings and every other tag as valid.
 
 ### FDS-OPC-03 Configuration defaults · from URS-SYS-09
 
@@ -108,13 +112,16 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-04.1** Where the authentication mode is UserName or Certificate, the service shall read the credential from the secret store by the device's credential reference.
 - **FDS-OPC-04.2** The service shall not read credentials from the device settings.
 - **FDS-OPC-04.3** The service shall not write any password, private key, or certificate password to its logs.
-- **FDS-OPC-04.4** The service shall not write credentials to persistent storage. (see Q-09)
-- **FDS-OPC-04.5** If the authentication mode requires a credential that is missing or incomplete, then the service shall report an error naming the device and the missing credential item. (see Q-08)
+- **FDS-OPC-04.4** The service shall not write credentials to persistent storage.
+- **FDS-OPC-04.5** If the authentication mode requires a credential that is missing or incomplete, then the service shall report an error naming the device and the missing credential item.
+- **FDS-OPC-04.6** If the authentication mode is UserName and the password is missing, then the service shall treat the credential as incomplete.
+- **FDS-OPC-04.7** If a credential is missing or incomplete, then the service shall retry reading it after 1 reconnect period.
+- **FDS-OPC-04.8** The error of FDS-OPC-04.5 shall not contain any password, private key, or certificate password.
 
 ### FDS-OPC-05 Runtime configuration and control · from URS-SYS-12
 
-- **FDS-OPC-05.1** When a device configuration change message is received, the service shall apply the new device configuration within 1 reconnect period without restarting its process. (see Q-06)
-- **FDS-OPC-05.2** When a tag configuration change message is received, the service shall apply the new tag configuration within 1 reconnect period without reconnecting the session. (see Q-06)
+- **FDS-OPC-05.1** When a device configuration change message is received, the service shall apply the new device configuration within 1 reconnect period without restarting its process.
+- **FDS-OPC-05.2** When a tag configuration change message is received, the service shall apply the new tag configuration within 1 reconnect period without reconnecting the session.
 - ~~**FDS-OPC-05.3** When a start command is received from ManagementService, the service shall start connecting the device.~~ Removed in 0.6.0 — replaced by FDS-OPC-05.8.
 - **FDS-OPC-05.4** When a stop command is received from ManagementService, the service shall close the session.
 - **FDS-OPC-05.5** While the device is stopped by a stop command, the service shall not connect to the server. (see Q-44)
@@ -129,7 +136,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-06.3** The service shall name the session `Scada.` followed by the device name.
 - **FDS-OPC-06.4** If the connection to the server is lost, then the service shall retry connecting with the reconnect period between attempts.
 - **FDS-OPC-06.5** If the initial connection attempt fails, then the service shall retry connecting after the reconnect period.
-- **FDS-OPC-06.6** If reconnection stopped, then the service shall start a new connection attempt within 1 reconnect period. (see Q-07)
+- **FDS-OPC-06.6** If reconnection stopped, then the service shall start a new connection attempt within 1 reconnect period.
 - **FDS-OPC-06.7** When the service shuts down, the service shall close the session on the server.
 
 ### FDS-OPC-07 Application certificate · from URS-SEC-06, URS-SEC-03
@@ -170,9 +177,13 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-10.2** The service shall create the subscription with the configured publishing interval.
 - **FDS-OPC-10.3** For each active tag, the service shall request a sampling interval equal to its scan rate.
 - **FDS-OPC-10.4** When the device has connected or reconnected, the service shall publish the first value received for every active tag, regardless of deadband.
-- **FDS-OPC-10.5** Where a monitored item queue size is configured, the service shall request that queue size from the server. (see Q-13)
-- **FDS-OPC-10.6** Where a queue overflow policy of discard-oldest or discard-newest is configured, the service shall request that policy from the server. (see Q-13)
+- ~~**FDS-OPC-10.5** Where a monitored item queue size is configured, the service shall request that queue size from the server. (see Q-13)~~ Removed in 0.9.0 — replaced by FDS-OPC-10.8, queue size is per device.
+- ~~**FDS-OPC-10.6** Where a queue overflow policy of discard-oldest or discard-newest is configured, the service shall request that policy from the server. (see Q-13)~~ Removed in 0.9.0 — replaced by FDS-OPC-10.9, policy is per device.
 - **FDS-OPC-10.7** The service shall monitor each active tag at its tag address.
+- **FDS-OPC-10.8** Where a queue size is configured for the device, the service shall request that queue size from the server for every active tag.
+- **FDS-OPC-10.9** Where a queue overflow policy of discard-oldest or discard-newest is configured for the device, the service shall request that policy from the server for every active tag.
+- **FDS-OPC-10.10** Where no queue size is configured for the device, the service shall not request a queue size, so that the server default applies.
+- **FDS-OPC-10.11** Where no queue overflow policy is configured for the device, the service shall not request a policy, so that the server default applies.
 
 ### FDS-OPC-11 Tag errors · from URS-SYS-05
 
@@ -195,14 +206,15 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 ### FDS-OPC-13 Change filtering · from URS-SYS-09
 
 - **FDS-OPC-13.1** While the quality of a tag is unchanged, if a numeric value differs from the last published value by less than the deadband, then the service shall not publish it. (see Q-30)
-- **FDS-OPC-13.2** When a numeric value differs from the last published value of its tag by at least the deadband, the service shall publish it. (see Q-15, Q-30)
+- **FDS-OPC-13.2** When a numeric value differs from the last published value of its tag by at least the deadband, the service shall publish it. (see Q-30)
 - **FDS-OPC-13.3** When a value and its quality equal the last published value and quality of its tag, the service shall not publish it.
 - **FDS-OPC-13.4** When the quality of a tag changes, the service shall publish the value regardless of deadband.
 - **FDS-OPC-13.5** When a non-numeric value differs from the last published value of its tag, the service shall publish it.
+- **FDS-OPC-13.6** While the deadband of a tag is 0 or not configured, the service shall publish every value change of that tag.
 
 ### FDS-OPC-14 Value conversion and scaling · from URS-DAQ-06, URS-DAQ-07
 
-- **FDS-OPC-14.1** The service shall convert each value to the data type configured for its tag before publishing. (see Q-16)
+- **FDS-OPC-14.1** The service shall convert each value to the data type configured for its tag before publishing.
 - **FDS-OPC-14.2** If a value cannot be converted to the tag's data type, then the service shall publish that tag with Bad quality.
 - **FDS-OPC-14.3** Where raw and scaled ranges are configured for a tag, the service shall scale the value linearly from the raw range to the scaled range. (see Q-02)
 - **FDS-OPC-14.4** If RawMin equals RawMax for a tag, then the service shall publish that tag with Bad quality. (see Q-02)
@@ -212,13 +224,17 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-14.8** When the service converts a value to an integer data type, the service shall round half away from zero, for example 2.5 to 3 and −2.5 to −3.
 - **FDS-OPC-14.9** If a value is a non-finite value, then the service shall publish that tag with Bad quality and no value.
 - **FDS-OPC-14.10** If a value becomes non-finite after scaling, then the service shall publish that tag with Bad quality and no value.
+- **FDS-OPC-14.11** If a value is an array, then the service shall publish that tag with Bad quality.
+- **FDS-OPC-14.12** If a value is a structure, then the service shall publish that tag with Bad quality.
+- **FDS-OPC-14.13** When a value is localized text, the service shall use its text as the value.
+- **FDS-OPC-14.14** When a value is a date-time, the service shall convert it to a UTC timestamp.
 
 ### FDS-OPC-15 Publishing · from URS-SYS-09
 
 - **FDS-OPC-15.1** When a tag value passes change filtering, the service shall publish a value-changed message to the message broker.
 - **FDS-OPC-15.2** The value-changed message shall contain the tag identifier, value, quality, and value timestamp.
 - **FDS-OPC-15.3** The value-changed message shall state the value timestamp in UTC.
-- **FDS-OPC-15.4** While the message broker delays its acknowledgements by up to 10 s, the service shall keep accepting server notifications with no gap longer than 1 publishing interval. (see Q-17)
+- **FDS-OPC-15.4** While the message broker delays its acknowledgements by up to 10 s, the service shall keep accepting server notifications with no gap longer than 1 publishing interval.
 - ~~**FDS-OPC-15.5** While the message broker is unavailable, the service shall buffer up to 100,000 value-changed messages. (see Q-18)~~ Removed in 0.4.0 — no outage buffering.
 - ~~**FDS-OPC-15.6** When the message broker becomes available again, the service shall publish the buffered value-changed messages. (see Q-18)~~ Removed in 0.4.0 — replaced by FDS-OPC-15.8.
 - ~~**FDS-OPC-15.7** If the buffer is full, then the service shall discard the oldest buffered value-changed message for each new one. (see Q-18)~~ Removed in 0.4.0 — no outage buffering.
@@ -238,13 +254,13 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-16.6** If a write request targets an unknown tag, then the service shall reject it without writing to the server.
 - **FDS-OPC-16.7** If a write request targets a disabled tag, then the service shall reject it without writing to the server.
 - **FDS-OPC-16.8** If a write value cannot be converted to the server data type, then the service shall reject the write request without writing to the server.
-- **FDS-OPC-16.9** When several write requests target the same tag, the service shall write their values to the server in arrival order. (see Q-19)
+- **FDS-OPC-16.9** When several write requests target the same tag, the service shall write their values to the server in arrival order.
 - **FDS-OPC-16.10** If the request age of a write request is > 5000 ms, then the service shall reject it without writing to the server. (see Q-35)
 - ~~**FDS-OPC-16.11** If the service has returned a timeout status for a write request, then the service shall not send that write to the server afterwards.~~ Removed in 0.6.0 — replaced by FDS-OPC-16.16 … 16.18.
 - **FDS-OPC-16.12** If the connection is lost before a write completes, then the service shall not repeat the write after reconnecting.
-- **FDS-OPC-16.13** If a write request targets an Input tag, then the service shall reject it without writing to the server. (see Q-19)
+- **FDS-OPC-16.13** If a write request targets an Input tag, then the service shall reject it without writing to the server.
 - **FDS-OPC-16.14** If a write value lies outside the range of the server data type, then the service shall reject the write request without writing to the server. (see Q-41)
-- **FDS-OPC-16.15** When a write request is received, the service shall return the server status code, a rejection reason, or outcome unknown to the requester within the reply deadline. (see Q-19)
+- **FDS-OPC-16.15** When a write request is received, the service shall return the server status code, a rejection reason, or outcome unknown to the requester within the reply deadline.
 - **FDS-OPC-16.16** If a write request has not been sent to the server by the reply deadline, then the service shall reject it. (see Q-40)
 - **FDS-OPC-16.17** If a write request has not been sent to the server by the reply deadline, then the service shall not send it to the server afterwards.
 - **FDS-OPC-16.18** If the server has not returned a result for a sent write by the reply deadline, then the service shall return outcome unknown to the requester.
@@ -261,7 +277,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-17.7** When the session has been closed, the service shall enter device state Stopped.
 - **FDS-OPC-17.8** If the settings are invalid, then the service shall enter device state Misconfigured.
 - **FDS-OPC-17.9** If the configured device type is not OPC UA, then the service shall enter device state Misconfigured.
-- **FDS-OPC-17.10** If the authentication mode requires a credential that is missing or incomplete, then the service shall enter device state Misconfigured. (see Q-08)
+- **FDS-OPC-17.10** If the authentication mode requires a credential that is missing or incomplete, then the service shall enter device state Misconfigured.
 - **FDS-OPC-17.11** If loading the configuration fails, then the service shall enter device state Faulted.
 - **FDS-OPC-17.12** While the device state is Misconfigured, the service shall not connect to the server.
 - **FDS-OPC-17.13** While the device state is Misconfigured, when a valid configuration of an enabled device is loaded, the service shall enter device state Connecting. (see Q-42)
@@ -269,7 +285,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 ### FDS-OPC-18 Device state reporting · from URS-SYS-05
 
 - **FDS-OPC-18.1** When the device state changes, the service shall log the previous and the new device state.
-- **FDS-OPC-18.2** When the device state changes, the service shall publish a device state message within 1 s. (see Q-20)
+- **FDS-OPC-18.2** When the device state changes, the service shall publish a device state message within 1 s.
 - **FDS-OPC-18.3** While the service is running, the service shall publish a device state message at least every 1 s. (see Q-37)
 
 ### FDS-OPC-19 Error handling · from URS-SYS-10
@@ -278,7 +294,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-19.2** If the settings are invalid, then the service shall retry loading the configuration after the reconnect period.
 - **FDS-OPC-19.3** If loading or validating the configuration fails, then the service process shall keep running.
 - **FDS-OPC-19.4** If closing the session fails, then the service shall log the error.
-- **FDS-OPC-19.5** If closing the session fails during shutdown, then the service shall complete its shutdown with exit code 0. (see Q-21)
+- **FDS-OPC-19.5** If closing the session fails during shutdown, then the service shall complete its shutdown with exit code 0.
 - **FDS-OPC-19.6** If processing or publishing one value fails, then the service shall continue processing and publishing the other values of the same and later notifications.
 
 ### FDS-OPC-20 Logging and health · from URS-SYS-10
@@ -286,9 +302,9 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-20.1** The service shall write a structured log entry for every connection event.
 - **FDS-OPC-20.2** The service shall write a structured log entry for every error.
 - **FDS-OPC-20.3** The service shall log messages of the OPC UA communication stack only at severity Warning or higher.
-- **FDS-OPC-20.4** The service shall report ready on the health check endpoint only while the device state is Connected. (see Q-22)
-- **FDS-OPC-20.5** The service shall report live on the health check endpoint in every device state. (see Q-22)
-- **FDS-OPC-20.6** The production configuration shipped with the service shall restart the container on failed liveness only, never on failed readiness. (see Q-22)
+- **FDS-OPC-20.4** The service shall report ready on the health check endpoint only while the device state is Connected.
+- **FDS-OPC-20.5** The service shall report live on the health check endpoint in every device state.
+- **FDS-OPC-20.6** The production configuration shipped with the service shall restart the container on failed liveness only, never on failed readiness.
 
 ### FDS-OPC-21 Metrics and traces · from URS-DAQ-08
 
@@ -296,18 +312,22 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-21.2** The service shall export the number of published values per second as an OpenTelemetry metric.
 - **FDS-OPC-21.3** The service shall export the publish latency as an OpenTelemetry metric.
 - **FDS-OPC-21.4** The service shall export the error count as an OpenTelemetry metric.
-- **FDS-OPC-21.5** The service shall export one OpenTelemetry trace span per published batch of value-changed messages. (see Q-23)
-- **FDS-OPC-21.6** The service shall export one OpenTelemetry trace span per write request. (see Q-23)
+- **FDS-OPC-21.5** The service shall export one OpenTelemetry trace span per published batch of value-changed messages. (see Q-36)
+- **FDS-OPC-21.6** The service shall export one OpenTelemetry trace span per write request. (see Q-36)
 
 ### FDS-OPC-22 Deployment and performance · from URS-SYS-09, URS-SYS-23
 
 - **FDS-OPC-22.1** Each service instance shall serve exactly one device.
 - **FDS-OPC-22.2** The service shall run as a container image.
-- **FDS-OPC-22.3** On the reference host, the service shall publish every value change of 10,000 active tags changing once per second at deadband 0 and publishing interval 1000 ms. (see Q-24)
+- ~~**FDS-OPC-22.3** On the reference host, the service shall publish every value change of 10,000 active tags changing once per second at deadband 0 and publishing interval 1000 ms. (see Q-24)~~ Removed in 0.9.0 — replaced by FDS-OPC-22.8, load reduced to 1,000 active tags.
 - **FDS-OPC-22.4** The service shall publish every value-changed message within 100 ms after receiving the server notification.
 - **FDS-OPC-22.5** Where the device has a sub-500 ms configuration, the service shall get each value-changed message accepted by the message broker within 1.2 s after its source timestamp. (see Q-33, Q-34, Q-35)
-- **FDS-OPC-22.6** On the reference host, 50 service instances with 200 active tags each, changing once per second, shall meet FDS-OPC-22.4. (see Q-24)
+- **FDS-OPC-22.6** On the reference host, 50 service instances with 200 active tags each, changing once per second, shall meet FDS-OPC-22.4.
 - **FDS-OPC-22.7** If the publishing interval or the scan rate of an active tag is > 500 ms, then the service shall log a warning naming the device or the tag. (see Q-32)
+- **FDS-OPC-22.8** On the reference host, the service shall publish every value change of 1,000 active tags changing once per second at deadband 0 and publishing interval 1000 ms, with FDS-OPC-22.4 holding.
+- **FDS-OPC-22.9** The service shall support at most 1,000 active tags per device. (see Q-49)
+- **FDS-OPC-22.10** On the reference host, while 200 active tags change once per second, each service instance shall use ≤ 1 % average CPU of the reference host.
+- **FDS-OPC-22.11** On the reference host, while 200 active tags change once per second, each service instance shall use ≤ 128 MB memory.
 
 ### FDS-OPC-23 Bad quality on loss and stop · from URS-SYS-05, URS-SYS-16
 
@@ -344,36 +364,38 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - Keeping value changes that occur while the message broker is unavailable — owner decision 2026-12-10: during an outage the device is down too, so only the current values are published afterwards (FDS-OPC-15.8). Discarding from a full value queue while the broker is available but slow (FDS-OPC-15.9) is not outage buffering (see Q-47).
 - Setting the tags of a device service that is down (crashed, host lost, or network lost) to Bad quality — done by the device service monitoring outside this service (see Q-37).
 - Keeping the audit trail record of a write — the service does not know the user, so the requester's side records it.
+- Encryption of credentials at rest — a duty of the secret store, the service never persists credentials (FDS-OPC-04.4).
+- Conversion of arrays and structures — deferred, they give Bad quality (FDS-OPC-14.11, 14.12), and structure support is planned for a later version.
 
 ## Open questions
 
 - ~~**Q-01**~~ Resolved in 0.5.0: DAQ and SEC URS written, groups name their parents.
 - ~~**Q-02**~~ Resolved in 0.5.0: scaling stays in this service, edge cases give Bad quality (FDS-OPC-14.3 … 14.6).
-- **Q-03** @ivu — Is local configuration still allowed once ManagementService over HTTPS is available? Default: ManagementService is the only source in production, local configuration is allowed in development only.
+- ~~**Q-03**~~ Resolved in 0.9.0: ManagementService is the only source in production, local configuration in development only (FDS-OPC-01.6, 01.7).
 - ~~**Q-04**~~ Resolved in 0.6.0: non-OPC UA type gives Misconfigured, no connection (FDS-OPC-17.9, 17.12).
-- **Q-05** @ivu — Where are validation errors reported? Default: one Error-level log entry per validation error, and device state Misconfigured (FDS-OPC-17.8, owner decision 2026-12-10). Whether this satisfies "show" in URS-DAQ-05 is asked in Q-39.
-- **Q-06** @ivu — Within what time must a configuration change take effect, and may a device change reconnect the session? Which device settings may change at runtime without reconnecting? Default: within 1 reconnect period; any device setting change may reconnect the session, and tag-only changes do not reconnect the session. Not blocking for now, but the owner may raise it to [BLOCKING].
-- **Q-07** @ivu — How quickly must "reconnection stopped" be detected? Default: a new connection attempt starts within 1 reconnect period after reconnection stopped (FDS-OPC-06.6).
-- **Q-08** @ivu — What must a missing-credential error contain, and which state follows? Default: device name and missing credential item (never the secret), and retry after the reconnect period. The following device state is Misconfigured (FDS-OPC-17.10, owner decision 2026-12-10). Is a missing password a credential error for UserName? Default: yes.
-- **Q-09** @ivu — Is encryption at rest a duty of the service or of the secret store? Default: of the secret store; the service never persists credentials itself.
+- ~~**Q-05**~~ Resolved in 0.9.0: one Error-level log entry per validation error, device state Misconfigured (FDS-OPC-02.5, 17.8). Whether this satisfies "show" is asked in Q-39.
+- ~~**Q-06**~~ Resolved in 0.9.0: change takes effect within 1 reconnect period, device changes may reconnect the session, tag-only changes do not (FDS-OPC-05.1, 05.2).
+- ~~**Q-07**~~ Resolved in 0.9.0: new attempt within 1 reconnect period after reconnection stopped (FDS-OPC-06.6).
+- ~~**Q-08**~~ Resolved in 0.9.0: error names device and missing item, never the secret, state Misconfigured, retry after 1 reconnect period, missing password is incomplete for UserName (FDS-OPC-04.5 … 04.8, 17.10).
+- ~~**Q-09**~~ Resolved in 0.9.0: encryption at rest is a duty of the secret store, the service never persists credentials (FDS-OPC-04.4, Out of scope).
 - ~~**Q-10**~~ Resolved in 0.5.0: no enforcement, warning at every connection attempt (FDS-OPC-24.1, 24.2).
 - **Q-11** @ivu — Which security policy is used for the configured security mode? Default: the most secure policy the server offers for that mode.
 - ~~**Q-12**~~ Resolved in 0.5.0: UserName with security mode None allowed, with warning (FDS-OPC-25).
-- **Q-13** @ivu — Are queue size and overflow policy per tag or per device, and what applies when unset? Default: per tag, server default when unset.
+- ~~**Q-13**~~ Resolved in 0.9.0: queue size and overflow policy are per device, server default when unset (FDS-OPC-10.8 … 10.11).
 - ~~**Q-14**~~ Resolved in 0.5.0: 3 s budget confirmed, Bad values carry last server contact (FDS-OPC-12.7).
-- **Q-15** @ivu — How is filtering done when the deadband is 0 or unset, and for non-numeric values? Default: every value change is published.
-- **Q-16** @ivu — How are arrays, structures, localized text, and date-time values converted? Default: arrays and structures give Bad quality, localized text becomes its text, date-time becomes a UTC timestamp.
-- **Q-17** @ivu — What broker slowness must FDS-OPC-15.4 tolerate? Default: broker acknowledgements delayed by up to 10 s.
+- ~~**Q-15**~~ Resolved in 0.9.0: every value change is published at deadband 0 or unset, and for non-numeric values (FDS-OPC-13.5, 13.6).
+- ~~**Q-16**~~ Resolved in 0.9.0: arrays and structures give Bad quality, localized text becomes its text, date-time becomes UTC, structure support deferred (FDS-OPC-14.11 … 14.14, Out of scope).
+- ~~**Q-17**~~ Resolved in 0.9.0: tolerate broker acknowledgements delayed by up to 10 s (FDS-OPC-15.4).
 - ~~**Q-18**~~ Resolved in 0.4.0: no outage buffering, current values published on return (FDS-OPC-15.8).
-- **Q-19** @ivu — Writes: timeout, treatment of writes to Input tags, and order of concurrent writes to the same tag? Default: a reply deadline of 5000 ms, writes to Input tags are rejected (FDS-OPC-16.13), and concurrent writes are processed in arrival order. Since 0.6.0 (owner decision 2026-12-10), a sent write without a server result at the reply deadline returns outcome unknown (FDS-OPC-16.18), and the status of an unsent write is asked in Q-40.
-- **Q-20** @ivu — Over which channel and within which time is the device state published? Default: a device state message on the message broker within 1 s (FDS-OPC-18.2).
-- **Q-21** @ivu — How must shutdown end when closing the session fails during shutdown (FDS-OPC-19.5)? Default: shutdown completes with exit code 0.
-- **Q-22** @ivu — What makes the service healthy? Default: liveness while the process responds, readiness while the device state is Connected.
-- **Q-23** @ivu — Which operations must produce traces? Default: one span per published batch and one per write request.
-- **Q-24** @ivu — What is the pass criterion for 10,000 tags, on which reference host, and at which change rate? Default: FDS-OPC-22.4 holds and no value change is lost with deadband 0, on a host with 4 vCPU and 8 GB RAM, with every tag changing once per second. For URS-SYS-23 (FDS-OPC-22.6): what CPU and memory budget applies per service instance, and what is the maximum number of active tags per device? Default: ≤ 1 % average CPU of the reference host and ≤ 128 MB memory per instance with 200 active tags, and at most 1,000 active tags per device. With that maximum, FDS-OPC-22.3 must be reduced from 10,000 to 1,000 active tags.
+- ~~**Q-19**~~ Resolved in 0.9.0: reply deadline 5000 ms, writes to Input tags rejected, concurrent writes in arrival order, sent write without result gives outcome unknown (FDS-OPC-16.9, 16.13, 16.15, 16.18). Unsent write asked in Q-40.
+- ~~**Q-20**~~ Resolved in 0.9.0: device state message on the message broker within 1 s (FDS-OPC-18.2).
+- ~~**Q-21**~~ Resolved in 0.9.0: shutdown completes with exit code 0 when closing the session fails (FDS-OPC-19.5).
+- ~~**Q-22**~~ Resolved in 0.9.0: liveness while the process responds, readiness while Connected (FDS-OPC-20.4, 20.5).
+- ~~**Q-23**~~ Resolved in 0.9.0: one span per published batch and one per write request (FDS-OPC-21.5, 21.6). Need asked in Q-36.
+- ~~**Q-24**~~ Resolved in 0.9.0: reference host 4 vCPU and 8 GB RAM, load reduced to 1,000 active tags, ≤ 1 % CPU and ≤ 128 MB per instance with 200 active tags, at most 1,000 active tags per device (FDS-OPC-22.8 … 22.11).
 - **Q-25** @ivu — `docs/requirements/README.md` now exists, but the area code `OPC` is not registered in it. Default: register `OPC` for the OPC UA device service. Not blocking for now, but the owner should consider [BLOCKING] because all IDs depend on the area code.
 - ~~**Q-26**~~ Resolved in 0.6.0: start command never overrides a disabled device (FDS-OPC-05.6 … 05.8).
-- **Q-27** @ivu — Does an invalid tag (for example scan rate ≤ 0 ms or deadband < 0) make the whole device configuration invalid, or only that tag? Default: only that tag is published with Bad quality, as in FDS-OPC-11.1.
+- ~~**Q-27**~~ Resolved in 0.9.0: an invalid tag makes only that tag invalid, published with Bad quality (FDS-OPC-02.9 … 02.11).
 - **Q-28** @ivu — What is the application certificate lifetime, and when is it renewed? Default: 12 months, renewal 7 days before expiry (FDS-OPC-07.7), and a warning every 24 h from 30 days before expiry (FDS-OPC-07.8), so that the new certificate can be trusted on the server in time. FDS-OPC-07.8 has no URS need behind it until SEC Q-04 is decided.
 - **Q-29** @ivu — Does auto-accept override a host name mismatch, an expired or not-yet-valid server certificate, or a revoked server certificate? Default: it does not, and auto-accept only overrides a missing trusted-list entry.
 - **Q-30** @ivu — Does the deadband apply to the raw or to the scaled value? Default: the raw value.
@@ -394,7 +416,8 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **Q-45** @ivu — After an overflow episode, does the service publish the current value of every active tag, regardless of change filtering, so that consumers do not keep a value whose change was discarded? Default: yes, as in FDS-OPC-15.8, and a matching line is added to group 15.
 - ~~**Q-46**~~ Resolved in 0.8.0: episode ends when the value queue is at most 50 % full.
 - **Q-47** @ivu — The value queue serves broker slowness, not outage buffering, which Q-18 ruled out. What happens to the value queue when the message broker becomes unavailable? Default: the service empties it without publishing its values and queues no values until the broker is available again, then FDS-OPC-15.8 applies. Discarding at outage start counts as no overflow episode.
-- **Q-48** @ivu — Must the value queue be large enough that no value is discarded while the broker delays acknowledgements as in FDS-OPC-15.4, at the load of FDS-OPC-22.3? Default: yes, so the value queue must hold at least 10 s of values at 10,000 value changes per second, and a matching line is added to group 15.
+- **Q-48** @ivu — Must the value queue be large enough that no value is discarded while the broker delays acknowledgements as in FDS-OPC-15.4, at the load of FDS-OPC-22.8? Default: yes, so the value queue must hold at least 10 s of values at 1,000 value changes per second, and a matching line is added to group 15.
+- **Q-49** @ivu — What does the service do when a device has more than 1,000 active tags (FDS-OPC-22.9)? Default: it monitors all of them and logs a warning naming the device and the count.
 
 ## Changelog
 
@@ -406,3 +429,4 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - 0.6.0 2026-12-10 @ivu — Added device state Misconfigured (17.8 … 17.13, 23.6), start never overrides disabled (05.6 … 05.8), 14.7, 14.8, 16.14 … 16.19, terms Reply deadline and Outcome unknown. Struck 03.6, 03.7. Resolved Q-04, Q-26. Added Q-40 … Q-44.
 - 0.7.0 2026-12-10 @ivu — Non-finite value gives Bad quality and no value (14.9), value queue discards oldest with one Warning per overflow episode (15.9 … 15.12). Added terms Non-finite value, Value queue, Overflow episode, and Q-45 … Q-48.
 - 0.8.0 2026-12-10 @ivu — Resolved Q-46 (episode ends at value queue ≤ 50 % full), added 14.10, shortened 22.5 with the term Sub-500 ms configuration, slimmed struck lines, resolved questions, and Changelog.
+- 0.9.0 2026-12-10 @ivu — Resolved Q-03, 05 … 09, 13, 15 … 17, 19 … 24, 27: added 01.6, 01.7, 02.11, 04.6 … 04.8, 10.8 … 10.11, 13.6, 14.11 … 14.14, 22.8 … 22.11, struck 10.5, 10.6, 22.3, two Out-of-scope items, Q-49.

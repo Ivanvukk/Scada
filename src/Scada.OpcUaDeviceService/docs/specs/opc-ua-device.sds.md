@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.6.0
+version: 0.7.0
 last_updated: 2026-12-10
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
+FDS 0.9.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -46,7 +46,7 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-01** (FDS-OPC-01.1) `OpcUaDeviceWorker.ExecuteAsync` shall call `IDeviceConfigurationProvider.GetConfigurationAsync` before the first connection attempt.
 - **SDS-OPC-02** (FDS-OPC-01.2) `ManagementServiceConfigurationProvider` [PROPOSED] shall implement `IDeviceConfigurationProvider` with a typed `HttpClient` calling `GET /api/devices/{id}/configuration` [PROPOSED] on `ManagementService:BaseUrl` [PROPOSED] over HTTPS.
 - **SDS-OPC-03** (FDS-OPC-01.2) The served device id shall come from config key `Device:Id` [PROPOSED], set per container by environment variable `Device__Id`.
-- **SDS-OPC-04** (FDS-OPC-01.2) `Program` shall register `ManagementServiceConfigurationProvider` outside Development and `AppSettingsDeviceConfigurationProvider` only in Development (see FDS Q-03).
+- **SDS-OPC-04** (FDS-OPC-01.2, 01.6, 01.7) `Program` shall register `ManagementServiceConfigurationProvider` outside Development and `AppSettingsDeviceConfigurationProvider` only in Development.
 - **SDS-OPC-05** (FDS-OPC-01.3) `OpcUaDeviceWorker` shall create no `OpcUaConnection` for a `Device.DeviceType` other than `DeviceType.OpcUa`.
 - **SDS-OPC-06** (FDS-OPC-01.4) While `Device.IsEnabled` is false, `OpcUaDeviceWorker` shall wait on its command channel without creating an `OpcUaConnection`, whatever the command override.
 - **SDS-OPC-07** (FDS-OPC-01.5) `OpcUaDeviceWorker` shall pass to `OpcUaConnection` only tags with `Tag.IsEnabled` true and `Tag.TagType` `Input` or `Output`.
@@ -59,8 +59,9 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-11** (FDS-OPC-02.7) `OpcUaDeviceValidator` shall add an error when `Device.ReconnectPeriod` is ≤ 0.
 - **SDS-OPC-12** (FDS-OPC-02.8) `OpcUaDeviceValidator` shall add an error when `Device.Authentication` is not a defined `DeviceAuthentication` value.
 - **SDS-OPC-13** (FDS-OPC-02.5) `OpcUaDeviceValidator.Validate` [PROPOSED] shall return the `Device` errors and every `OpcUaSettings.Validate` error in one list.
-- **SDS-OPC-14** (FDS-OPC-02.5) `OpcUaDeviceWorker` shall write one Error log entry per validation error with `{DeviceName}` and `{ValidationError}` (see FDS Q-05).
-- **SDS-OPC-15** (FDS-OPC-02.9, 02.10) `AddTagAsync` shall route a tag with `Tag.ScanRate` ≤ 0 or `Tag.Deadband` < 0 to the tag-error path instead of monitoring it (see FDS Q-27 and SDS Q-11).
+- **SDS-OPC-14** (FDS-OPC-02.5) `OpcUaDeviceWorker` shall write one Error log entry per validation error with `{DeviceName}` and `{ValidationError}`.
+- **SDS-OPC-15** (FDS-OPC-02.9, 02.10) `AddTagAsync` shall route a tag with `Tag.ScanRate` ≤ 0 or `Tag.Deadband` < 0 to the tag-error path instead of monitoring it (see SDS Q-11).
+- **SDS-OPC-256** (FDS-OPC-02.11) `OpcUaDeviceValidator.Validate` shall add no error for any tag, so an invalid tag leaves the device settings and every other tag valid.
 
 ### Configuration defaults
 
@@ -75,18 +76,19 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-21** (FDS-OPC-04.1) `OpcUaUserIdentityFactory` shall fetch the credential with `ICredentialProvider.GetCredentialAsync(Device.CredentialId)` only for `DeviceAuthentication.UserName` or `Certificate`.
 - **SDS-OPC-22** (FDS-OPC-04.1) `ConfigurationCredentialProvider` shall be the secret store adapter, reading section `Credentials:{CredentialId}` from user secrets in Development and environment variables in containers (see Q-17).
 - **SDS-OPC-23** (FDS-OPC-04.2) `OpcUaSettings` shall have no credential properties, so `Device.CredentialId` stays the only credential link in the device configuration.
-- **SDS-OPC-24** (FDS-OPC-04.3) Log calls and exception messages shall never take `DeviceCredential.Password`, `DeviceCredential.CertificatePassword`, or private-key material as an argument.
+- **SDS-OPC-24** (FDS-OPC-04.3, 04.8) Log calls and exception messages shall never take `DeviceCredential.Password`, `DeviceCredential.CertificatePassword`, or private-key material as an argument.
 - **SDS-OPC-25** (FDS-OPC-04.4) `PfxCertificateProvider` shall keep loading the user certificate with `X509KeyStorageFlags.EphemeralKeySet` and never add it to an OPC UA certificate store.
-- **SDS-OPC-26** (FDS-OPC-04.4) `OpcUaUserIdentityFactory` shall hold the `DeviceCredential` only as a local variable of `CreateAsync` and never serialize it (see FDS Q-09).
-- **SDS-OPC-27** (FDS-OPC-04.5) `OpcUaUserIdentityFactory` shall throw `CredentialException` [PROPOSED] naming `Device.Name` and the missing credential item (see FDS Q-08).
-- **SDS-OPC-28** (FDS-OPC-04.5) `OpcUaUserIdentityFactory` shall treat an empty `DeviceCredential.Password` as a missing item for `UserName` authentication (see FDS Q-08).
+- **SDS-OPC-26** (FDS-OPC-04.4) `OpcUaUserIdentityFactory` shall hold the `DeviceCredential` only as a local variable of `CreateAsync` and never serialize it.
+- **SDS-OPC-27** (FDS-OPC-04.5, 04.8) `OpcUaUserIdentityFactory` shall throw `CredentialException` [PROPOSED] naming `Device.Name` and the missing credential item, never a secret value.
+- **SDS-OPC-28** (FDS-OPC-04.5, 04.6) `OpcUaUserIdentityFactory` shall treat a null or empty `DeviceCredential.Password` as a missing item for `UserName` authentication.
+- **SDS-OPC-257** (FDS-OPC-04.7) After a `CredentialException`, the retry delay of SDS-OPC-208 shall equal `Device.ReconnectPeriod`, which is above 0 because validation precedes the credential check.
 
 ### Runtime configuration and control
 
 - **SDS-OPC-29** (FDS-OPC-05.1, 05.2, 05.4, 05.6, 05.7, 05.8) `ManagementMessageConsumer` [PROPOSED] (`Messaging/`) shall consume device-config, tag-config, start, and stop messages [PROPOSED] from queue `scada.device.{Device:Id}` [PROPOSED] (see Q-14).
 - **SDS-OPC-30** (FDS-OPC-05.1, 05.2, 05.4, 05.6, 05.7, 05.8) `ManagementMessageConsumer` shall write each message as a `DeviceCommand` [PROPOSED] into a single-reader `Channel<DeviceCommand>` that `OpcUaDeviceWorker` reads.
-- **SDS-OPC-31** (FDS-OPC-05.1) On a device-config command, `OpcUaDeviceWorker` shall close the current `OpcUaConnection` with `CloseAsync` and restart its loop with reloaded configuration without delay (see FDS Q-06 and SDS Q-05).
-- **SDS-OPC-32** (FDS-OPC-05.2) On a tag-config command, `OpcUaDeviceWorker` shall reload the configuration and pass the new active tags to `OpcUaConnection.ApplyTagsAsync` [PROPOSED] (see FDS Q-06).
+- **SDS-OPC-31** (FDS-OPC-05.1) On a device-config command, `OpcUaDeviceWorker` shall close the current `OpcUaConnection` with `CloseAsync` and restart its loop with reloaded configuration without delay (see SDS Q-05).
+- **SDS-OPC-32** (FDS-OPC-05.2) On a tag-config command, `OpcUaDeviceWorker` shall reload the configuration and pass the new active tags to `OpcUaConnection.ApplyTagsAsync` [PROPOSED].
 - **SDS-OPC-33** (FDS-OPC-05.2) `ApplyTagsAsync` shall diff tags by `Tag.Id`, remove the items of removed or changed tags, and add new or changed tags through `AddTagAsync` on the existing `ISubscription`.
 - **SDS-OPC-254** (FDS-OPC-05.2, 15.8) `ApplyTagsAsync` shall evict the current values of removed tags with `TagValuePipeline.RemoveTags` [PROPOSED], so SDS-OPC-103 and 235 never republish them.
 - **SDS-OPC-34** (FDS-OPC-05.8) While `Device.IsEnabled` is true and `State` is not `Misconfigured`, on a start command `OpcUaDeviceWorker` shall set a start override and start a connection attempt (see FDS Q-44).
@@ -102,7 +104,7 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-39** (FDS-OPC-06.3) `ConnectAsync` shall call `WithSessionName` with `Scada.` followed by `Device.Name`.
 - **SDS-OPC-40** (FDS-OPC-06.4) `ConnectAsync` shall call `WithReconnectPolicy` with `InitialDelay` and `MaxDelay` both equal to `Device.ReconnectPeriod`.
 - **SDS-OPC-41** (FDS-OPC-06.5, 06.6) When `ConnectAsync` throws or `Completion` completes, `OpcUaDeviceWorker` shall dispose the connection and wait `Device.ReconnectPeriod` minus the time elapsed since that event.
-- **SDS-OPC-42** (FDS-OPC-06.6) `OpcUaConnection.Completion` [PROPOSED] shall complete with reason `Disconnected` [PROPOSED] when `ManagedSession.ConnectionStateChanged` reports `ConnectionState.Disconnected` (see FDS Q-07 and SDS Q-20).
+- **SDS-OPC-42** (FDS-OPC-06.6) `OpcUaConnection.Completion` [PROPOSED] shall complete with reason `Disconnected` [PROPOSED] when `ManagedSession.ConnectionStateChanged` reports `ConnectionState.Disconnected` (see SDS Q-20).
 - **SDS-OPC-43** (FDS-OPC-06.7) On `stoppingToken` cancellation, `OpcUaDeviceWorker` shall call `OpcUaConnection.CloseAsync`, which calls `ManagedSession.CloseAsync`.
 - **SDS-OPC-179** (FDS-OPC-17.4, 17.7) `OpcUaConnection.DisposeAsync` shall close the `ManagedSession` within 1000 ms, then dispose it, without raising `StateChanged`.
 
@@ -143,8 +145,10 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-67** (FDS-OPC-10.2) The subscription options shall set `PublishingInterval` from `OpcUaSettings.PublishingInterval` and `PublishingEnabled` to true.
 - **SDS-OPC-68** (FDS-OPC-10.3) Each monitored item's options shall set `SamplingInterval` from `Tag.ScanRate`.
 - **SDS-OPC-69** (FDS-OPC-10.4) `DeadbandFilter.Reset` shall be called before monitored items are added and on every `ConnectionState.Connected` event.
-- **SDS-OPC-70** (FDS-OPC-10.5) `Tag.QueueSize` [PROPOSED] (`uint?` in `Scada.Domain`) shall set the monitored item's `QueueSize` option when not null (see FDS Q-13 and SDS Q-15).
-- **SDS-OPC-71** (FDS-OPC-10.6) `Tag.DiscardOldest` [PROPOSED] (`bool?` in `Scada.Domain`) shall set the monitored item's `DiscardOldest` option when not null (see FDS Q-13 and SDS Q-15).
+- ~~**SDS-OPC-70**~~ Removed in 0.7.0 — FDS-OPC-10.5 struck, queue size is per device (SDS-OPC-258).
+- ~~**SDS-OPC-71**~~ Removed in 0.7.0 — FDS-OPC-10.6 struck, overflow policy is per device (SDS-OPC-259).
+- **SDS-OPC-258** (FDS-OPC-10.8, 10.10) `OpcUaSettings.QueueSize` [PROPOSED] (`uint?`) shall set the `QueueSize` option of every monitored item added by `AddTagAsync` when not null, and no option when null (see SDS Q-15).
+- **SDS-OPC-259** (FDS-OPC-10.9, 10.11) `OpcUaSettings.DiscardOldest` [PROPOSED] (`bool?`) shall set the `DiscardOldest` option of every monitored item added by `AddTagAsync` when not null, true meaning discard-oldest, and no option when null (see SDS Q-15).
 - **SDS-OPC-72** (FDS-OPC-10.7) Each monitored item shall use `NodeId.Parse(Tag.Address)` as its node with attribute `Value`.
 - **SDS-OPC-185** (FDS-OPC-05.2, 10.1, 10.3, 10.7, 11.1, 11.4) `OpcUaConnection.AddTagAsync` [PROPOSED] shall be the only routine that adds a monitored item, called by both `ConnectAsync` and `ApplyTagsAsync`.
 - ~~**SDS-OPC-192**~~ Removed in 0.3.0 — filtering runs before the queue, no filter generation needed.
@@ -170,7 +174,7 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 
 ### Change filtering
 
-- **SDS-OPC-82** (FDS-OPC-13.1, 13.2) `DeadbandFilter.IsWithinDeadband` shall suppress a numeric value only while `Math.Abs(new − last)` is less than `Tag.Deadband` (see FDS Q-15, Q-30).
+- **SDS-OPC-82** (FDS-OPC-13.1, 13.2, 13.6) `DeadbandFilter.IsWithinDeadband` shall suppress a numeric value only while `Math.Abs(new − last)` is less than `Tag.Deadband`, whose default is 0 (see FDS Q-30).
 - **SDS-OPC-83** (FDS-OPC-13.3) `DeadbandFilter` shall suppress a value when `Equals(last, new)` holds and the quality is unchanged.
 - **SDS-OPC-84** (FDS-OPC-13.4) `DeadbandFilter.ShouldSend` shall pass any value whose quality differs from the last published quality of its tag.
 - **SDS-OPC-85** (FDS-OPC-13.5) `DeadbandFilter` shall pass a value that `TryToDouble` rejects as non-numeric whenever it differs from the last published value.
@@ -179,8 +183,8 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 ### Value conversion
 
 - **SDS-OPC-87** (FDS-OPC-14.1) `TagValueConverter.TryConvert` (`Processing/TagValueConverter.cs`) shall convert each value to the CLR type of `Tag.DataType` with `Convert.ChangeType` and `CultureInfo.InvariantCulture`, except for integer types (SDS-OPC-215 … 217) (see Q-19).
-- **SDS-OPC-88** (FDS-OPC-14.1) `TagValueConverter` shall map `LocalizedText` to its `Text` and `DateTime` to an ISO 8601 UTC string (see FDS Q-16).
-- **SDS-OPC-89** (FDS-OPC-14.1, 14.2) `TagValueConverter` shall report a conversion failure for arrays and `ExtensionObject` values (see FDS Q-16).
+- **SDS-OPC-88** (FDS-OPC-14.1, 14.13, 14.14) `TagValueConverter` shall map `LocalizedText` to its `Text` and `DateTime` to an ISO 8601 UTC string.
+- **SDS-OPC-89** (FDS-OPC-14.1, 14.2, 14.11, 14.12) `TagValueConverter` shall report a conversion failure for arrays and `ExtensionObject` values, which SDS-OPC-90 publishes with `Quality.Bad`.
 - **SDS-OPC-90** (FDS-OPC-14.2, 14.7, 14.9, 14.10) On a conversion failure, `TagValuePipeline.Process` shall publish `TagValueChanged` with `Quality.Bad`, a `null` value, and the value timestamp (see Q-10).
 - **SDS-OPC-91** (FDS-OPC-13.1, 14.1) `OnDataChangeNotificationAsync` shall pass each value to `TagValuePipeline.Process` (`Processing/TagValuePipeline.cs`), which converts, change-filters, and scales it in that order (see FDS Q-30).
 - **SDS-OPC-215** (FDS-OPC-14.8) For an integer type, `TagValueConverter` shall round a `float`, `double`, or `decimal` value with `Math.Round(x, MidpointRounding.AwayFromZero)`, never through `Convert.ChangeType`, which rounds half to even.
@@ -212,8 +216,8 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-243** (FDS-OPC-15.2) The `TagValueChanged` body shall carry `tagId`, `value`, `quality`, and `timestamp`, with `quality` 0 for Good, 1 for Bad, and 2 for Uncertain (see Q-14).
 - **SDS-OPC-98** (FDS-OPC-15.3) `TagValuePipeline` shall convert every timestamp to `DateTimeKind.Utc` before publishing, treating a timestamp of `DateTimeKind.Unspecified` as UTC (see ADR-0001).
 - **SDS-OPC-99** (FDS-OPC-15.4) `OnDataChangeNotificationAsync` shall pass each queued value returned by `TagValuePipeline.Process` to `TagValuePipeline.TryWrite`, leaving broker publication to the value reader (see ADR-0001).
-- **SDS-OPC-100** (FDS-OPC-15.4, 15.9) The value channel capacity shall come from `Publishing:QueueCapacity` (`PublishingOptions.QueueCapacity`), default 100,000, which holds 10 s at 10,000 changes per second (see FDS Q-17, Q-48, ADR-0001).
-- **SDS-OPC-101** (FDS-OPC-15.4, 22.3) The value reader shall publish up to `Publishing:MaxBatchSize` (`PublishingOptions.MaxBatchSize`) messages, default 500, then await their publisher confirmations together (see ADR-0001).
+- **SDS-OPC-100** (FDS-OPC-15.4, 15.9) The value channel capacity shall come from `Publishing:QueueCapacity` (`PublishingOptions.QueueCapacity`), default 100,000, which holds 10 s at 10,000 changes per second (see FDS Q-48, ADR-0001).
+- **SDS-OPC-101** (FDS-OPC-15.4, 22.8, 22.10) The value reader shall publish up to `Publishing:MaxBatchSize` (`PublishingOptions.MaxBatchSize`) messages, default 500, then await their publisher confirmations together (see ADR-0001).
 - **SDS-OPC-250** (FDS-OPC-15.1, 19.6) `ITagValuePublisher.PublishBatchAsync` shall return the number of messages the broker confirmed, replacing the single-message `PublishAsync`.
 - **SDS-OPC-102** (FDS-OPC-15.8) `RabbitMqTagValuePublisher` shall open its connection with `ConnectionFactory.AutomaticRecoveryEnabled` set to true (see ADR-0001).
 - **SDS-OPC-247** (FDS-OPC-15.1) `RabbitMqTagValuePublisher` shall connect to `RabbitMqOptions.Uri`, bound from config key `RabbitMq:Uri` with default `amqp://localhost:5672/`.
@@ -253,16 +257,16 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-107** (FDS-OPC-16.1) `OpcUaConnection.WriteAsync` [PROPOSED] shall call the Write service with one `WriteValue` for the tag's `NodeId`, attribute `Value`, and the converted `Variant`.
 - **SDS-OPC-108** (FDS-OPC-16.6) `WriteRequestHandler` [PROPOSED] shall reject a request whose `TagId` is not in the loaded configuration with reason `UnknownTag` [PROPOSED].
 - **SDS-OPC-109** (FDS-OPC-16.7) `WriteRequestHandler` shall reject a request for a tag with `Tag.IsEnabled` false with reason `TagDisabled` [PROPOSED].
-- **SDS-OPC-110** (FDS-OPC-16.13) `WriteRequestHandler` shall reject a request for a tag with `TagType.Input` with reason `InputTag` [PROPOSED] (see FDS Q-19).
+- **SDS-OPC-110** (FDS-OPC-16.13) `WriteRequestHandler` shall reject a request for a tag with `TagType.Input` with reason `InputTag` [PROPOSED].
 - **SDS-OPC-111** (FDS-OPC-16.2) `WriteRequestHandler` shall reject a request for a tag with `DataAccess.ReadOnly` with reason `ReadOnly` [PROPOSED].
 - **SDS-OPC-112** (FDS-OPC-16.5) `WriteRequestHandler` shall reject a request while `OpcUaDeviceWorker.State` is not `Connected` with reason `NotConnected` [PROPOSED].
 - **SDS-OPC-113** (FDS-OPC-16.10) `WriteRequestHandler` shall reject a request whose receipt time minus `RequestTimestamp` exceeds 5000 ms with reason `RequestTooOld` [PROPOSED] (see FDS Q-35).
 - **SDS-OPC-114** (FDS-OPC-16.3) For an Output tag, `AddTagAsync` shall read the node's `DataType` attribute and fill `OpcUaConnection.OutputDataTypes` [PROPOSED] before `Connected` is raised (see Q-12).
 - **SDS-OPC-115** (FDS-OPC-16.3) `WriteRequestHandler` shall convert the request value to the cached `BuiltInType` with `WriteValueConverter` [PROPOSED] and `CultureInfo.InvariantCulture`, except as SDS-OPC-220 and 222 state.
 - **SDS-OPC-116** (FDS-OPC-16.8) `WriteRequestHandler` shall reject a request whose value `WriteValueConverter` cannot convert with reason `ConversionFailed` [PROPOSED].
-- **SDS-OPC-117** (FDS-OPC-16.15) `WriteRequestHandler` shall start the write cutoff of each request at its receipt, timed with the injected `TimeProvider` (see FDS Q-19 and SDS Q-28).
+- **SDS-OPC-117** (FDS-OPC-16.15) `WriteRequestHandler` shall start the write cutoff of each request at its receipt, timed with the injected `TimeProvider` (see SDS Q-28).
 - **SDS-OPC-118** (FDS-OPC-16.15) `WriteValueResponse` [PROPOSED] shall carry a `Result` of `WriteResult` [PROPOSED] `ServerStatus`, `Rejected`, or `OutcomeUnknown`, plus the server `StatusCode` or the rejection reason where named.
-- **SDS-OPC-119** (FDS-OPC-16.9) `WriteRequestHandler` shall queue requests in one `Channel<WriteJob>` [PROPOSED] per tag, drained by one dispatcher task in consumer arrival order with dispatch concurrency 1 (see FDS Q-19).
+- **SDS-OPC-119** (FDS-OPC-16.9) `WriteRequestHandler` shall queue requests in one `Channel<WriteJob>` [PROPOSED] per tag, drained by one dispatcher task in consumer arrival order with dispatch concurrency 1.
 - **SDS-OPC-120** (FDS-OPC-16.17) The dispatcher shall call `OpcUaConnection.WriteAsync` only after its `CompareExchange` of the `WriteJob` state from `Pending` to `Dispatched` succeeds.
 - **SDS-OPC-121** (FDS-OPC-16.12) `WriteRequestConsumer` shall acknowledge each request on receipt and never requeue it.
 - **SDS-OPC-122** (FDS-OPC-16.12) `OpcUaConnection.WriteAsync` shall make exactly one Write service call with no retry policy (see Q-20).
@@ -305,7 +309,7 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 ### Device state reporting
 
 - **SDS-OPC-130** (FDS-OPC-18.1) `SetState` shall keep logging `Device state {Previous} -> {New}` at Information.
-- **SDS-OPC-131** (FDS-OPC-18.2) `DeviceStatePublisher` [PROPOSED] shall publish `DeviceStateMessage` [PROPOSED] to exchange `scada.device-state` [PROPOSED] on every `SetState` change (see FDS Q-20 and SDS Q-14).
+- **SDS-OPC-131** (FDS-OPC-18.2) `DeviceStatePublisher` [PROPOSED] shall publish `DeviceStateMessage` [PROPOSED] to exchange `scada.device-state` [PROPOSED] on every `SetState` change (see SDS Q-14).
 - **SDS-OPC-132** (FDS-OPC-18.3) `DeviceStatePublisher` shall republish the current state on each 500 ms `PeriodicTimer` tick (see FDS Q-37).
 - ~~**SDS-OPC-213**~~ Removed in 0.5.0 — enums are integers on the wire, see SDS-OPC-97 and 244.
 - **SDS-OPC-244** (FDS-OPC-18.2, 18.3) `DeviceStateMessage` shall carry `DeviceState` as its integer value, which is 5 for `Misconfigured` by SDS-OPC-202 (see Q-14).
@@ -316,7 +320,7 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-134** (FDS-OPC-19.2) After a validation failure, `OpcUaDeviceWorker` shall wait the retry delay before loading again (see Q-03).
 - **SDS-OPC-135** (FDS-OPC-19.3) The `ExecuteAsync` loop shall catch every exception except cancellation by `stoppingToken`, so the hosted service never ends early.
 - **SDS-OPC-136** (FDS-OPC-19.4) `OpcUaConnection.CloseAsync` shall wrap `ManagedSession.CloseAsync` in a `try`/`catch` block that logs the exception at Error.
-- **SDS-OPC-137** (FDS-OPC-19.5) `OpcUaConnection.CloseAsync` shall not rethrow a close failure (see FDS Q-21).
+- **SDS-OPC-137** (FDS-OPC-19.5) `OpcUaConnection.CloseAsync` shall not rethrow a close failure.
 - **SDS-OPC-138** (FDS-OPC-19.6) `OnDataChangeNotificationAsync` shall wrap the processing of each value in its own `try`/`catch` block and continue with the next value after logging.
 - **SDS-OPC-198** (FDS-OPC-19.6) `PublishBatchAsync` shall catch the publish or confirmation failure of each message on its own and continue with the other messages of the batch after logging.
 - **SDS-OPC-184** (FDS-OPC-19.1, 19.2) The retry delay shall start at 5000 ms and take `Device.ReconnectPeriod` only after a load whose `ReconnectPeriod` is > 0.
@@ -328,9 +332,9 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-141** (FDS-OPC-20.2) Every `catch` block that does not rethrow shall log at Error with the exception and `{DeviceName}`, except the per-message drops while the broker is down (SDS-OPC-238, 239).
 - **SDS-OPC-142** (FDS-OPC-20.3) `Logging:LogLevel:Opc.Ua` shall stay `Warning` in `appsettings.json`, filtering the SDK logs routed through `ServiceProviderTelemetryContext` (see Q-20).
 - **SDS-OPC-143** (FDS-OPC-20.4, 20.5) The project shall switch to `Microsoft.NET.Sdk.Web` [PROPOSED] and map `/health/live` and `/health/ready` [PROPOSED] with `MapHealthChecks`.
-- **SDS-OPC-144** (FDS-OPC-20.4) `DeviceStateHealthCheck` [PROPOSED], tagged `ready`, shall return Healthy only while `OpcUaDeviceWorker.State` is `Connected`, and Unhealthy in every other state including `Misconfigured` (see FDS Q-22).
-- **SDS-OPC-145** (FDS-OPC-20.5) `/health/live` shall use a predicate that excludes every registered check (see FDS Q-22).
-- **SDS-OPC-146** (FDS-OPC-20.6) The shipped deployment manifest [PROPOSED] shall use `/health/live` as liveness probe and `/health/ready` only as readiness probe (see FDS Q-22 and SDS Q-18).
+- **SDS-OPC-144** (FDS-OPC-20.4) `DeviceStateHealthCheck` [PROPOSED], tagged `ready`, shall return Healthy only while `OpcUaDeviceWorker.State` is `Connected`, and Unhealthy in every other state including `Misconfigured`.
+- **SDS-OPC-145** (FDS-OPC-20.5) `/health/live` shall use a predicate that excludes every registered check.
+- **SDS-OPC-146** (FDS-OPC-20.6) The shipped deployment manifest [PROPOSED] shall use `/health/live` as liveness probe and `/health/ready` only as readiness probe (see SDS Q-18).
 
 ### Metrics and traces
 
@@ -339,17 +343,18 @@ FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-149** (FDS-OPC-21.2) `Counter<long>` `scada.opcua.values.published` [PROPOSED] shall count confirmed value-changed messages, from which the backend derives values per second (see Q-16).
 - **SDS-OPC-150** (FDS-OPC-21.3) `Histogram<double>` `scada.opcua.publish.latency` [PROPOSED] shall record milliseconds from `QueuedTagValue.ReceivedAt` to the broker confirmation.
 - **SDS-OPC-151** (FDS-OPC-21.4) `ErrorCountingLoggerProvider` [PROPOSED] shall increment `Counter<long>` `scada.opcua.errors` [PROPOSED] for each entry at `LogLevel.Error` or higher.
-- **SDS-OPC-152** (FDS-OPC-21.5) The value reader shall wrap each batch in one `Activity` named `PublishBatch` [PROPOSED] (see FDS Q-23, Q-36).
-- **SDS-OPC-153** (FDS-OPC-21.6) `WriteRequestHandler` shall wrap each request in one `Activity` named `WriteValue` [PROPOSED] (see FDS Q-23, Q-36).
+- **SDS-OPC-152** (FDS-OPC-21.5) The value reader shall wrap each batch in one `Activity` named `PublishBatch` [PROPOSED] (see FDS Q-36).
+- **SDS-OPC-153** (FDS-OPC-21.6) `WriteRequestHandler` shall wrap each request in one `Activity` named `WriteValue` [PROPOSED] (see FDS Q-36).
 
 ### Deployment and performance
 
 - **SDS-OPC-154** (FDS-OPC-22.1) `Program` shall register one `OpcUaDeviceWorker` that serves the single `Device` returned for `Device:Id`.
 - **SDS-OPC-155** (FDS-OPC-22.2) The csproj shall set `ContainerRepository` to `scada/opcua-device-service` [PROPOSED] for `dotnet publish /t:PublishContainer`.
-- **SDS-OPC-156** (FDS-OPC-22.3) `ITagValuePublisher.PublishBatchAsync` shall publish every message of a batch before awaiting the first publisher confirmation (see FDS Q-24).
+- **SDS-OPC-156** (FDS-OPC-22.8) `ITagValuePublisher.PublishBatchAsync` shall publish every message of a batch before awaiting the first publisher confirmation.
+- **SDS-OPC-260** (FDS-OPC-22.9) `AddTagAsync` shall apply no client-side limit to the number of tags added, so 1,000 active tags per device are monitored (see FDS Q-49).
 - **SDS-OPC-157** (FDS-OPC-22.4) The value reader shall start a batch as soon as one value is readable and never wait on a timer to fill it.
 - **SDS-OPC-158** (FDS-OPC-22.5) `ConnectAsync` shall pass `PublishingInterval` and `ScanRate` to the SDK unchanged and add no client-side sampling or delay, so a sub-500 ms configuration meets the limit (see FDS Q-33, Q-34, Q-35).
-- **SDS-OPC-159** (FDS-OPC-22.6) The csproj shall set `ServerGarbageCollection` to false [PROPOSED] to bound memory and threads per instance (see FDS Q-24).
+- **SDS-OPC-159** (FDS-OPC-22.6, 22.11) The csproj shall set `ServerGarbageCollection` to false [PROPOSED] to bound memory and threads per instance.
 - **SDS-OPC-160** (FDS-OPC-22.7) After validation, `OpcUaDeviceWorker` shall log a Warning with `{DeviceName}` when `PublishingInterval` is above 500 ms (see FDS Q-32).
 - **SDS-OPC-186** (FDS-OPC-22.7) `AddTagAsync` shall log a Warning with `{TagName}` when `Tag.ScanRate` is above 500 ms (see FDS Q-32).
 - **SDS-OPC-245** (FDS-OPC-22.2) The container base image shall be a .NET 10 runtime image of version ≥ 10.0.16, set with `ContainerBaseImage` [PROPOSED] in the csproj (advisory GHSA-jhxf-6qff-p2jg).
@@ -428,7 +433,7 @@ enum WriteResult { ServerStatus = 0, Rejected = 1, OutcomeUnknown = 2 }
   - Rejection reasons (SDS-OPC-108 … 113, 116, 189, 221) have no type yet; if they become an enum, their numbers join this list.
   - `scada.tag-values` is a durable topic exchange declared by the publisher (SDS-OPC-249), with routing key `tag.{TagId}` (SDS-OPC-96).
   - Default: as stated here, to be fixed in ADR-0002.
-- **Q-15** @ivu — `Tag.QueueSize` and `Tag.DiscardOldest` change the shared `Scada.Domain` `Tag` type. Default: add them as proposed (per tag, see FDS Q-13). The owner has not yet decided whether this needs an ADR.
+- **Q-15** @ivu — `QueueSize` and `DiscardOldest` are added to the service-local `OpcUaSettings` (SDS-OPC-258, 259), so the shared `Scada.Domain` `Tag` type does not change. Default: no ADR, but ManagementService must offer both settings in the device settings JSON.
 - **Q-16** [RAISE TO FDS] @ivu — Does a counter, with the per-second rate computed by the metrics backend, satisfy FDS-OPC-21.2? Default: yes.
 - **Q-17** @ivu — Which secret store is used in production? Default: `ConfigurationCredentialProvider` over environment variables injected by the orchestrator.
 - **Q-18** @ivu — Which orchestrator runs the device containers? Plain Docker does not restart a container on a failed health check, which affects SDS-OPC-49, 50, and 146. Default: Kubernetes manifests under `deploy/opcua-device-service/` [PROPOSED].
@@ -462,4 +467,5 @@ enum WriteResult { ServerStatus = 0, Rejected = 1, OutcomeUnknown = 2 }
 - 0.3.0 2026-12-10 @ivu — Value queue moved after conversion, filtering, and scaling, replacing `RawTagValue` with `QueuedTagValue`, struck 192 … 194, added 197 … 199, rewrote 91, 99, 103, 138, 150, 182.
 - 0.4.0 2026-12-10 @ivu — Re-baselined on FDS 0.6.0: struck 19 and 20, added state `Misconfigured` (202 … 214, 225), start never overrides disabled (200, 201), integer conversion and overflow (215 … 222), outcome unknown (223, 224).
 - 0.5.0 2026-12-10 @ivu — Re-baselined on FDS 0.7.0 and the implemented pipeline: non-finite values (241, 242), value queue overflow (226 … 240), integer enums on the wire (243, 244), RabbitMQ per ADR-0001 (247 … 250), image and package pins (245, 246), 251 … 254.
+- 0.7.0 2026-12-10 @ivu — Re-baselined on FDS 0.9.0: added 256 … 260, struck 70 and 71 (per-device queue, 258, 259), repointed 101 and 156 to 22.8, cited new FDS lines in 04, 24, 27, 28, 82, 88, 89, 159, removed resolved FDS Q references, rewrote Q-15.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.
