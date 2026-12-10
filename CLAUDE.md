@@ -12,8 +12,9 @@ Work at one level at a time, using the matching subagent when available:
 | SDS | `src/<ProjectName>/docs/specs/<feature>.sds.md` | `sds-writer` |
 | Review | — | `spec-reviewer` |
 | Implementation | code and tests from an SDS, with one-line `// SDS-<AREA>-<NN> — <title, max 10 words>` comments | `software-engineer` (only when asked to implement) |
+| Verification | review of code and tests against the SDS and FDS, read-only | `tester` (after an implementation run, or when asked) |
 
-Spec agents run on Sonnet and do one simple job per run. The `software-engineer` runs on the session model.
+Spec agents run on Sonnet and do one simple job per run. The `software-engineer` and `tester` run on the session model.
 
 ---
 
@@ -32,7 +33,7 @@ Every agent run starts cold and re-reads specs and code, so the number of runs d
 ```text
 <repo-root>/
 ├── CLAUDE.md
-├── .claude/agents/                 ← urs-writer, fds-writer, sds-writer, spec-reviewer
+├── .claude/agents/                 ← urs-writer, fds-writer, sds-writer, spec-reviewer, software-engineer, tester
 ├── .claude/hooks/spec-guard.sh    ← enforces each subagent's file access
 ├── docs/
 │   ├── way-of-working-specifications.md

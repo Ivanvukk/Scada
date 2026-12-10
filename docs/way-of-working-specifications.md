@@ -160,6 +160,7 @@ Status: `Draft` → `In Review` → `Approved` → `Implemented` → (`Deprecate
 | FDS | **Approves** | **Writes, approves** | Supports | Reviews | `fds-writer` drafts |
 | SDS | — | **Approves** | **Writes** | — | `sds-writer` drafts |
 | Review | — | ✓ | ✓ | ✓ | `spec-reviewer` checks |
+| Code and tests | — | — | **Writes** | Verifies | `software-engineer` builds, `tester` verifies |
 | `[BLOCKING]` decisions | **Decides** | Decides (technical) | — | — | ✗ Never |
 
 ---

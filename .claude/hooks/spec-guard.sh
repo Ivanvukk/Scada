@@ -11,7 +11,9 @@
 #
 # Every path outside the repository is always blocked.
 #
-# Usage: .claude/hooks/spec-guard.sh <urs-writer|fds-writer|sds-writer|spec-reviewer|software-engineer>
+#   BASH_ALLOW_RE - optional ERE every Bash command segment must match. Unset means Bash is not checked.
+#
+# Usage: .claude/hooks/spec-guard.sh <urs-writer|fds-writer|sds-writer|spec-reviewer|software-engineer|tester>
 # Requires: bash, jq, GNU realpath.
 
 set -uo pipefail
@@ -41,8 +43,14 @@ case "$AGENT" in
         DENY_WRITE_RE='(^|/)docs/'
         READ_RE=''
         ;;
+    tester)
+        WRITE_RE=''          # read-only: reports findings, never fixes them
+        READ_RE=''
+        # Bash: each command segment must start with one of these
+        BASH_ALLOW_RE='^(dotnet (build|test|restore)|dotnet format( [^ ]+)? .*--verify-no-changes|python3 tools/spec-trace\.py|git (diff|log|show|status)|grep|ls|wc|head|tail|cat|cd)( |$)'
+        ;;
     *)
-        echo "spec-guard: unknown agent '$AGENT' (expected urs-writer, fds-writer, sds-writer, spec-reviewer or software-engineer)." >&2
+        echo "spec-guard: unknown agent '$AGENT' (expected urs-writer, fds-writer, sds-writer, spec-reviewer, software-engineer or tester)." >&2
         exit 2
         ;;
 esac
@@ -132,6 +140,25 @@ case "$tool" in
         target="$(field '.tool_input.path')"
         repo_path "$target" >/dev/null || block "'$target' is outside the repository."
         exit 0   # Glob only lists file names
+        ;;
+
+    Bash)
+        [[ -n "${BASH_ALLOW_RE:-}" ]] || exit 0
+        cmd="$(field '.tool_input.command')"
+        # no command substitution anywhere, not even inside quotes
+        SUBST_RE='(\$\(|`|<\()'
+        [[ "$cmd" =~ $SUBST_RE ]] && block "command substitution is not allowed."
+        # replace each quoted string as a whole (so | ; & > inside quotes are literal),
+        # strip harmless fd redirections, then refuse any '>' left
+        stripped="$(sed -E "s/'[^']*'|\"[^\"]*\"/Q/g; s/[0-9]*>&[0-9]+//g; s/[0-9]*> ?\/dev\/null//g" <<<"$cmd")"
+        [[ "$stripped" == *'>'* ]] && block "output redirection is not allowed. Run the command without '>'."
+        while IFS= read -r seg; do
+            seg="$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$seg")"
+            [[ -z "$seg" ]] && continue
+            [[ "$seg" =~ $BASH_ALLOW_RE ]] ||
+                block "'$seg' is not an allowed command. Allowed: build, test, format --verify-no-changes, spec-trace, read-only git, and grep/ls/wc/head/tail/cat."
+        done < <(sed -E 's/(&&|\|\||;|\||&|\n)/\n/g' <<<"$stripped")
+        exit 0
         ;;
 
     *)
