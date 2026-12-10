@@ -35,4 +35,44 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 3, Level = LogLevel.Warning,
         Message = "Start command for device {DeviceName} ignored because the device is disabled")]
     public static partial void StartIgnoredDisabled(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs that the application certificate expires soon.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="notAfter">End of the validity period in UTC.</param>
+    // SDS-OPC-53 — Warning with the expiry date
+    [LoggerMessage(EventId = 4, Level = LogLevel.Warning,
+        Message = "Application certificate expires at {NotAfter:O}")]
+    public static partial void ApplicationCertificateExpiring(ILogger logger, DateTime notAfter);
+
+    /// <summary>
+    /// Logs that untrusted server certificates are accepted automatically.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-OPC-174 — Auto-accept warning at attempt start
+    [LoggerMessage(EventId = 5, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} has auto-accept of untrusted server certificates on")]
+    public static partial void AutoAcceptOn(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs that the device connects with security mode None.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-OPC-175 — Security mode None warning at attempt start
+    [LoggerMessage(EventId = 6, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} has security mode None set")]
+    public static partial void SecurityModeNone(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs that a user name and password are used without message security.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-OPC-176, SDS-OPC-177 — Unencrypted credentials warning at attempt start
+    [LoggerMessage(EventId = 7, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} uses UserName authentication with security mode None, the user name and password may cross the network unencrypted")]
+    public static partial void UserNameWithoutSecurity(ILogger logger, string deviceName);
 }

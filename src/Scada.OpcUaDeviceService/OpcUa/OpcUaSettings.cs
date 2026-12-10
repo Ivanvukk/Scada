@@ -4,6 +4,7 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 /// OPC UA specific device settings, stored as JSON in <see cref="Scada.Domain.Devices.Device.Settings"/>.
 /// Tag addresses for OPC UA devices are NodeIds (e.g., "ns=2;s=Tank01.Level").
 /// </summary>
+// SDS-OPC-23 — No credential properties, Device.CredentialId is the only link
 public sealed class OpcUaSettings
 {
     /// <summary>

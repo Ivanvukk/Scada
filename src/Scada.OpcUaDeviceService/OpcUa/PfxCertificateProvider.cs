@@ -17,13 +17,16 @@ public sealed class PfxCertificateProvider : ICertificateProvider
     /// </summary>
     /// <param name="path">Path to the .pfx file.</param>
     /// <param name="password">Password of the .pfx file, if any.</param>
+    // SDS-OPC-65 — FileNotFoundException and CryptographicException propagate unchanged
     public PfxCertificateProvider(string path, string? password)
     {
         if (!File.Exists(path))
         {
+            // SDS-OPC-24 — Exception names the path, never the password
             throw new FileNotFoundException("User certificate file not found.", path);
         }
 
+        // SDS-OPC-25 — Ephemeral key, never added to a certificate store
         _certificate = new Certificate(path, password ?? string.Empty, X509KeyStorageFlags.EphemeralKeySet);
         Identifier = new CertificateIdentifier { Thumbprint = _certificate.Thumbprint };
     }

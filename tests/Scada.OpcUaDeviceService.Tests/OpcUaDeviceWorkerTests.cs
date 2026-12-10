@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Configuration;
@@ -350,6 +352,45 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
 
         await EventuallyState(DeviceState.Misconfigured);
         Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("-> Faulted"));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-09.4")]
+    [Trait("Requirement", "FDS-OPC-09.5")]
+    [Trait("Requirement", "SDS-OPC-63")]
+    [Trait("Requirement", "SDS-OPC-64")]
+    public async Task Rejected_user_identity_is_faulted_and_logs_the_server_status_code()
+    {
+        NextConnection = () => new FakeOpcUaConnection { ConnectFailure = new ServiceResultException(StatusCodes.BadIdentityTokenRejected) };
+
+        await StartAsync();
+
+        await EventuallyState(DeviceState.Faulted);
+        await Eventually(() => _log.Properties.Any(p => p.Any(kv => kv.Key == "StatusCode")));
+        var statusCode = _log.Properties.SelectMany(p => p).First(kv => kv.Key == "StatusCode").Value;
+        Assert.Equal((StatusCode)StatusCodes.BadIdentityTokenRejected, Assert.IsType<StatusCode>(statusCode));
+        Assert.Contains(_log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("BadIdentityTokenRejected"));
+    }
+
+    public static TheoryData<Exception> UnreadableCertificateFailures() => new()
+    {
+        new FileNotFoundException("User certificate file not found.", "user.pfx"),
+        new CryptographicException("The specified network password is not correct.")
+    };
+
+    [Theory]
+    [MemberData(nameof(UnreadableCertificateFailures))]
+    [Trait("Requirement", "FDS-OPC-09.6")]
+    [Trait("Requirement", "FDS-OPC-09.7")]
+    [Trait("Requirement", "SDS-OPC-65")]
+    public async Task Unreadable_user_certificate_is_faulted(Exception failure)
+    {
+        NextConnection = () => new FakeOpcUaConnection { ConnectFailure = failure };
+
+        await StartAsync();
+
+        await EventuallyState(DeviceState.Faulted);
+        Assert.Contains(_log.Entries, e => e.Level == LogLevel.Error && ReferenceEquals(e.Exception, failure));
     }
 
     [Fact]

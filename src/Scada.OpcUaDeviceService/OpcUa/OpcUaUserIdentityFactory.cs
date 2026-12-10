@@ -17,6 +17,7 @@ public sealed class OpcUaUserIdentityFactory(ICredentialProvider credentialProvi
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The identity, or <c>null</c> for anonymous access.</returns>
     /// <exception cref="CredentialException">The required credential is missing or incomplete.</exception>
+    // SDS-OPC-26 — Credential held only as a local, never serialized
     public async Task<IUserIdentity?> CreateAsync(Device device, CancellationToken cancellationToken)
     {
         var credential = await GetCheckedCredentialAsync(device, cancellationToken);
@@ -27,9 +28,11 @@ public sealed class OpcUaUserIdentityFactory(ICredentialProvider credentialProvi
 
         switch (device.Authentication)
         {
+            // SDS-OPC-60 — User name and UTF-8 password bytes
             case DeviceAuthentication.UserName:
                 return new UserIdentity(credential.UserName!, Encoding.UTF8.GetBytes(credential.Password!));
 
+            // SDS-OPC-61 — Certificate identity from the PKCS#12 file
             case DeviceAuthentication.Certificate:
                 var provider = new PfxCertificateProvider(credential.CertificatePath!, credential.CertificatePassword);
                 var passwordProvider = new CertificatePasswordProvider((credential.CertificatePassword ?? string.Empty).AsSpan());

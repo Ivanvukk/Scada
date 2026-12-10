@@ -1,10 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Opc.Ua;
 using Opc.Ua.Client.Subscriptions;
 using Opc.Ua.Client.Subscriptions.MonitoredItems;
+using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Tests.Fakes;
@@ -17,12 +21,14 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     private readonly ServiceProvider _services = new ServiceCollection().AddLogging().BuildServiceProvider();
     private TagValuePipeline? _started;
 
-    private OpcUaConnection CreateConnection(TagValuePipeline pipeline)
+    private OpcUaConnection CreateConnection(TagValuePipeline pipeline, ICredentialProvider? credentials = null,
+        ILogger<OpcUaConnection>? logger = null)
     {
         var telemetry = new ServiceProviderTelemetryContext(_services);
         var environment = new HostingEnvironment { ContentRootPath = Path.GetTempPath() };
-        return new OpcUaConnection(new OpcUaApplicationFactory(environment, telemetry), telemetry, pipeline, _factory.Filter,
-            _factory.Time, NullLogger<OpcUaConnection>.Instance);
+        var applicationFactory = new OpcUaApplicationFactory(environment, Options.Create(new OpcUaOptions()), telemetry, _factory.Time);
+        return new OpcUaConnection(applicationFactory, new OpcUaUserIdentityFactory(credentials ?? new FakeCredentialProvider()), telemetry,
+            pipeline, _factory.Filter, _factory.Time, logger ?? NullLogger<OpcUaConnection>.Instance);
     }
 
     private async Task StartAsync(TagValuePipeline pipeline)
@@ -79,6 +85,65 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         var options = ItemOptions(new OpcUaSettings());
 
         Assert.Equal((defaults.QueueSize, defaults.DiscardOldest), (options.QueueSize, options.DiscardOldest));
+    }
+
+    public static TheoryData<OpcUaSecurityMode, MessageSecurityMode> SecurityModes() => new()
+    {
+        { OpcUaSecurityMode.None, MessageSecurityMode.None },
+        { OpcUaSecurityMode.Sign, MessageSecurityMode.Sign },
+        { OpcUaSecurityMode.SignAndEncrypt, MessageSecurityMode.SignAndEncrypt }
+    };
+
+    [Theory]
+    [MemberData(nameof(SecurityModes))]
+    [Trait("Requirement", "FDS-OPC-06.1")]
+    [Trait("Requirement", "SDS-OPC-37")]
+    public void Session_connects_to_the_configured_endpoint_with_the_configured_security_mode(OpcUaSecurityMode mode, MessageSecurityMode expected)
+    {
+        var settings = new OpcUaSettings { EndpointUrl = "opc.tcp://plc01:4840", SecurityMode = mode };
+
+        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), settings);
+
+        Assert.Equal(("opc.tcp://plc01:4840", expected), (arguments.EndpointUrl, arguments.SecurityMode));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-06.2")]
+    [Trait("Requirement", "SDS-OPC-38")]
+    public void Session_requests_the_configured_session_timeout()
+    {
+        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), new OpcUaSettings { SessionTimeout = 45000 });
+
+        Assert.Equal(TimeSpan.FromMilliseconds(45000), arguments.SessionTimeout);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-06.3")]
+    [Trait("Requirement", "SDS-OPC-39")]
+    public void Session_is_named_scada_followed_by_the_device_name()
+    {
+        var device = FakeDeviceConfigurationProvider.ValidDevice();
+        device.Name = "Boiler_7";
+
+        var arguments = OpcUaConnection.SessionArguments(device, new OpcUaSettings());
+
+        Assert.Equal("Scada.Boiler_7", arguments.SessionName);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-06.4")]
+    [Trait("Requirement", "SDS-OPC-40")]
+    public void Reconnect_attempts_are_spaced_by_the_reconnect_period()
+    {
+        var device = FakeDeviceConfigurationProvider.ValidDevice();
+        device.ReconnectPeriod = 7500;
+        var defaults = new Opc.Ua.Client.ReconnectPolicyOptions();
+
+        var options = OpcUaConnection.ReconnectOptions(defaults, device);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(7500), options.InitialDelay);
+        Assert.Equal(TimeSpan.FromMilliseconds(7500), options.MaxDelay);
+        Assert.Equal(defaults with { InitialDelay = options.InitialDelay, MaxDelay = options.MaxDelay }, options);
     }
 
     [Fact]
@@ -190,5 +255,91 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         await connection.CloseAsync(CancellationToken.None);
         Assert.Equal([Scada.Domain.Devices.DeviceState.Stopped], states);
         Assert.False(connection.Completion.IsCompleted);
+    }
+
+    private static Device UserNameDevice()
+    {
+        var device = FakeDeviceConfigurationProvider.ValidDevice();
+        device.Authentication = DeviceAuthentication.UserName;
+        device.CredentialId = Guid.NewGuid();
+        return device;
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-04.5")]
+    [Trait("Requirement", "SDS-OPC-62")]
+    public async Task Connect_creates_the_identity_from_the_factory_after_raising_connecting()
+    {
+        var connection = CreateConnection(_factory.Create());
+        var states = new List<DeviceState>();
+        connection.StateChanged += states.Add;
+
+        var ex = await Assert.ThrowsAsync<CredentialException>(() =>
+            connection.ConnectAsync(UserNameDevice(), new OpcUaSettings(), [], CancellationToken.None));
+
+        Assert.Equal("Credential", ex.MissingItem);
+        Assert.Equal([DeviceState.Connecting], states);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-09.6")]
+    [Trait("Requirement", "SDS-OPC-62")]
+    [Trait("Requirement", "SDS-OPC-65")]
+    public async Task Missing_user_certificate_file_leaves_connect_unchanged()
+    {
+        var device = UserNameDevice();
+        device.Authentication = DeviceAuthentication.Certificate;
+        var credentials = new FakeCredentialProvider(new DeviceCredential { CertificatePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".pfx") });
+        var connection = CreateConnection(_factory.Create(), credentials);
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => connection.ConnectAsync(device, new OpcUaSettings(), [], CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-24.1")]
+    [Trait("Requirement", "FDS-OPC-24.2")]
+    [Trait("Requirement", "FDS-OPC-25.1")]
+    [Trait("Requirement", "FDS-OPC-25.2")]
+    [Trait("Requirement", "SDS-OPC-174")]
+    [Trait("Requirement", "SDS-OPC-175")]
+    [Trait("Requirement", "SDS-OPC-176")]
+    [Trait("Requirement", "SDS-OPC-177")]
+    public async Task Every_attempt_start_warns_about_auto_accept_security_mode_none_and_unencrypted_credentials()
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var settings = new OpcUaSettings { SecurityMode = OpcUaSecurityMode.None, AutoAcceptUntrustedCertificates = true };
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var connection = CreateConnection(_factory.Create(), logger: log);
+            await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(UserNameDevice(), settings, [], CancellationToken.None));
+        }
+
+        var warnings = log.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message).ToArray();
+        Assert.Equal(6, warnings.Length);
+        Assert.All(warnings, w => Assert.Contains("PLC_1", w));
+        Assert.Equal(2, warnings.Count(w => w.Contains("auto-accept", StringComparison.Ordinal)));
+        Assert.Equal(2, warnings.Count(w => w.Contains("security mode None set", StringComparison.Ordinal)));
+        Assert.Equal(2, warnings.Count(w => w.Contains("user name and password may cross the network unencrypted", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(OpcUaSecurityMode.SignAndEncrypt, DeviceAuthentication.UserName, 0)]
+    [InlineData(OpcUaSecurityMode.Sign, DeviceAuthentication.UserName, 0)]
+    [InlineData(OpcUaSecurityMode.None, DeviceAuthentication.Certificate, 1)]
+    [Trait("Requirement", "FDS-OPC-24.2")]
+    [Trait("Requirement", "FDS-OPC-25.1")]
+    [Trait("Requirement", "SDS-OPC-175")]
+    [Trait("Requirement", "SDS-OPC-176")]
+    public async Task Secure_settings_add_no_warning(OpcUaSecurityMode mode, DeviceAuthentication authentication, int warnings)
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var device = UserNameDevice();
+        device.Authentication = authentication;
+        var connection = CreateConnection(_factory.Create(), logger: log);
+
+        await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(device, new OpcUaSettings { SecurityMode = mode }, [], CancellationToken.None));
+
+        Assert.Equal(warnings, log.Count(LogLevel.Warning));
     }
 }

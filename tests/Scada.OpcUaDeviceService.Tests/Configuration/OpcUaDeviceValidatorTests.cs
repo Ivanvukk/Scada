@@ -60,4 +60,19 @@ public sealed class OpcUaDeviceValidatorTests
 
         Assert.DoesNotContain(parameters, p => p.ParameterType.ToString().Contains("Tag", StringComparison.Ordinal));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-25.3")]
+    [Trait("Requirement", "SDS-OPC-178")]
+    public void User_name_with_security_mode_none_is_valid()
+    {
+        var device = FakeDeviceConfigurationProvider.ValidDevice();
+        device.Authentication = DeviceAuthentication.UserName;
+        device.CredentialId = Guid.NewGuid();
+        DeviceSettingsSerializer.Serialize(device, new OpcUaSettings { EndpointUrl = "opc.tcp://localhost:4840", SecurityMode = OpcUaSecurityMode.None });
+
+        var errors = OpcUaDeviceValidator.Validate(device, out _);
+
+        Assert.Empty(errors);
+    }
 }

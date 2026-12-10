@@ -21,6 +21,9 @@ internal sealed class ListLogger<T> : ILogger<T>
         }
     }
 
+    /// <summary>Structured properties of every entry, in log order.</summary>
+    public ConcurrentQueue<IReadOnlyList<KeyValuePair<string, object?>>> Properties { get; } = new();
+
     public int Count(LogLevel level) => Entries.Count(e => e.Level == level);
 
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
@@ -30,6 +33,7 @@ internal sealed class ListLogger<T> : ILogger<T>
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
         Entries.Enqueue((logLevel, exception, formatter(state, exception)));
+        Properties.Enqueue(state as IReadOnlyList<KeyValuePair<string, object?>> ?? []);
         _levels.Writer.TryWrite(logLevel);
     }
 }

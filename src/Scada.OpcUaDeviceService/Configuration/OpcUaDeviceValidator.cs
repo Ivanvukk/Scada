@@ -25,7 +25,7 @@ public static class OpcUaDeviceValidator
             errors.Add("ReconnectPeriod must be greater than 0.");
         }
 
-        // SDS-OPC-12 — Authentication must be a defined value
+        // SDS-OPC-12, SDS-OPC-178 — Only defined values, UserName with None stays valid
         if (!Enum.IsDefined(device.Authentication))
         {
             errors.Add($"Authentication '{device.Authentication}' is not a defined authentication mode.");

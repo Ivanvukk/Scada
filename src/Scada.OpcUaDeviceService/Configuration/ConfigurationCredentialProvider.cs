@@ -8,6 +8,7 @@ namespace Scada.OpcUaDeviceService.Configuration;
 /// (<c>dotnet user-secrets set "Credentials:{id}:Password" "..."</c>) and
 /// environment variables (<c>Credentials__{id}__Password</c>) in containers.
 /// </summary>
+// SDS-OPC-22 — Secret store adapter over section Credentials:{CredentialId}
 public sealed class ConfigurationCredentialProvider(IConfiguration configuration) : ICredentialProvider
 {
     /// <inheritdoc />

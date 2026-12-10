@@ -1,4 +1,3 @@
-using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 
@@ -25,10 +24,10 @@ public interface IOpcUaConnection : IAsyncDisposable
     /// </summary>
     /// <param name="device">Device to connect to.</param>
     /// <param name="settings">OPC UA settings of the device.</param>
-    /// <param name="identity">User identity, or <c>null</c> for anonymous access.</param>
     /// <param name="tags">Active tags to monitor.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task ConnectAsync(Device device, OpcUaSettings settings, IUserIdentity? identity, IReadOnlyList<Tag> tags, CancellationToken cancellationToken);
+    // SDS-OPC-62 — No identity parameter, the connection creates it
+    Task ConnectAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken cancellationToken);
 
     /// <summary>
     /// Applies a new set of active tags on the existing subscription without reconnecting.

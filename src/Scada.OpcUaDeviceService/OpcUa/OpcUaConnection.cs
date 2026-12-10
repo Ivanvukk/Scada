@@ -15,6 +15,7 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 /// </summary>
 public sealed class OpcUaConnection(
     OpcUaApplicationFactory applicationFactory,
+    OpcUaUserIdentityFactory identityFactory,
     ITelemetryContext telemetry,
     TagValuePipeline pipeline,
     DeadbandFilter deadbandFilter,
@@ -30,6 +31,7 @@ public sealed class OpcUaConnection(
     private ISubscription? _subscription;
     // SDS-OPC-258, SDS-OPC-259 — Device settings applied to every added item
     private OpcUaSettings? _settings;
+    private Device? _device;
     // SDS-OPC-42 — Completion of the connection
     private readonly TaskCompletionSource<ConnectionEndReason> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -41,28 +43,31 @@ public sealed class OpcUaConnection(
     public Task<ConnectionEndReason> Completion => _completion.Task;
 
     /// <inheritdoc />
-    public async Task ConnectAsync(Device device, OpcUaSettings settings, IUserIdentity? identity, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
+    public async Task ConnectAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
     {
         // SDS-OPC-124 — Connecting as the first action
         StateChanged?.Invoke(DeviceState.Connecting);
 
         _settings = settings;
+        _device = device;
+        LogInsecureSettings();
+
+        // SDS-OPC-62 — Identity from the injected factory after Connecting
+        var identity = await identityFactory.CreateAsync(device, cancellationToken);
         var configuration = await applicationFactory.CreateAsync(settings, cancellationToken);
 
+        var arguments = SessionArguments(device, settings);
         var builder = new ManagedSessionBuilder(configuration, telemetry)
             // SDS-OPC-37 — Endpoint, security mode, null policy
-            .UseEndpoint(settings.EndpointUrl, OpcUaMapper.ToMessageSecurityMode(settings.SecurityMode), null!)
+            .UseEndpoint(arguments.EndpointUrl, arguments.SecurityMode, null!)
             // SDS-OPC-39 — Session name Scada.{Device.Name}
-            .WithSessionName($"Scada.{device.Name}")
+            .WithSessionName(arguments.SessionName)
             // SDS-OPC-38 — Session timeout in milliseconds
-            .WithSessionTimeout(TimeSpan.FromMilliseconds(settings.SessionTimeout))
+            .WithSessionTimeout(arguments.SessionTimeout)
             // SDS-OPC-40 — Reconnect delays equal to the reconnect period
-            .WithReconnectPolicy(policy => policy with
-            {
-                InitialDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod),
-                MaxDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod)
-            });
+            .WithReconnectPolicy(policy => ReconnectOptions(policy, device));
 
+        // SDS-OPC-59 — Anonymous session when the factory returns null
         if (identity is not null)
         {
             builder = builder.WithUserIdentity(identity);
@@ -89,6 +94,44 @@ public sealed class OpcUaConnection(
         // SDS-OPC-125 — Connected only after subscription and items exist
         StateChanged?.Invoke(DeviceState.Connected);
     }
+
+    /// <summary>
+    /// Session builder arguments taken from the device and its settings.
+    /// </summary>
+    /// <param name="EndpointUrl">Endpoint URL of the server.</param>
+    /// <param name="SecurityMode">Message security mode of the endpoint.</param>
+    /// <param name="SessionName">Name of the session.</param>
+    /// <param name="SessionTimeout">Requested session timeout.</param>
+    internal readonly record struct SessionBuilderArguments(
+        string EndpointUrl, MessageSecurityMode SecurityMode, string SessionName, TimeSpan SessionTimeout);
+
+    /// <summary>
+    /// Returns the session builder arguments of a device.
+    /// </summary>
+    /// <param name="device">Device to connect.</param>
+    /// <param name="settings">OPC UA settings of the device.</param>
+    /// <returns>The arguments for <see cref="ManagedSessionBuilder"/>.</returns>
+    internal static SessionBuilderArguments SessionArguments(Device device, OpcUaSettings settings) => new(
+        // SDS-OPC-37 — Endpoint URL and mapped security mode
+        settings.EndpointUrl,
+        OpcUaMapper.ToMessageSecurityMode(settings.SecurityMode),
+        // SDS-OPC-39 — Session name Scada.{Device.Name}
+        $"Scada.{device.Name}",
+        // SDS-OPC-38 — Session timeout in milliseconds
+        TimeSpan.FromMilliseconds(settings.SessionTimeout));
+
+    /// <summary>
+    /// Sets the reconnect delays of the SDK reconnect policy from the device's reconnect period.
+    /// </summary>
+    /// <param name="options">SDK default reconnect policy options.</param>
+    /// <param name="device">Device to connect.</param>
+    /// <returns>The reconnect policy options for the session.</returns>
+    // SDS-OPC-40 — Initial and maximum delay equal to the reconnect period
+    internal static ReconnectPolicyOptions ReconnectOptions(ReconnectPolicyOptions options, Device device) => options with
+    {
+        InitialDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod),
+        MaxDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod)
+    };
 
     /// <inheritdoc />
     // SDS-OPC-33 — Diff by Tag.Id on the existing subscription
@@ -268,12 +311,45 @@ public sealed class OpcUaConnection(
             deadbandFilter.Reset();
         }
 
+        // SDS-OPC-174, SDS-OPC-175, SDS-OPC-176 — Warnings at a reconnect start
+        if (e.NewState == ConnectionState.Reconnecting)
+        {
+            LogInsecureSettings();
+        }
+
         StateChanged?.Invoke(OpcUaMapper.ToDeviceState(e.NewState));
 
         // SDS-OPC-42 — Reconnection stopped completes Completion
         if (e.NewState == ConnectionState.Disconnected)
         {
             _completion.TrySetResult(ConnectionEndReason.Disconnected);
+        }
+    }
+
+    /// <summary>
+    /// Logs a warning for each insecure setting of the device.
+    /// </summary>
+    // SDS-OPC-174, SDS-OPC-175, SDS-OPC-176 — Insecure setting warnings at attempt start
+    internal void LogInsecureSettings()
+    {
+        if (_device is not { } device || _settings is not { } settings)
+        {
+            return;
+        }
+
+        if (settings.AutoAcceptUntrustedCertificates)
+        {
+            OpcUaLog.AutoAcceptOn(logger, device.Name);
+        }
+
+        if (settings.SecurityMode == OpcUaSecurityMode.None)
+        {
+            OpcUaLog.SecurityModeNone(logger, device.Name);
+
+            if (device.Authentication == DeviceAuthentication.UserName)
+            {
+                OpcUaLog.UserNameWithoutSecurity(logger, device.Name);
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Configuration;
@@ -365,8 +366,8 @@ public sealed class OpcUaDeviceWorker(
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _connectionEndedAt = timeProvider.GetTimestamp();
-                logger.LogError(ex, "Connecting device {DeviceName} failed, retrying in {Delay} ms", device.Name, device.ReconnectPeriod);
-                // SDS-OPC-127 — Faulted after a failed connection attempt
+                LogConnectFailure(device, ex);
+                // SDS-OPC-63, SDS-OPC-65, SDS-OPC-127 — Faulted after a failed connection attempt
                 SetState(DeviceState.Faulted);
                 return Step.RetryConnect;
             }
@@ -406,8 +407,20 @@ public sealed class OpcUaDeviceWorker(
 
     private async Task ConnectAsync(IOpcUaConnection connection, Device device, CancellationToken cancellationToken)
     {
-        var identity = await identityFactory.CreateAsync(device, cancellationToken);
-        await connection.ConnectAsync(device, _settings!, identity, _activeTags, cancellationToken);
+        await connection.ConnectAsync(device, _settings!, _activeTags, cancellationToken);
+    }
+
+    // SDS-OPC-64 — Server status code as structured property
+    private void LogConnectFailure(Device device, Exception exception)
+    {
+        if (exception is ServiceResultException serviceResult)
+        {
+            logger.LogError(exception, "Connecting device {DeviceName} failed with {StatusCode}, retrying in {Delay} ms",
+                device.Name, serviceResult.StatusCode, device.ReconnectPeriod);
+            return;
+        }
+
+        logger.LogError(exception, "Connecting device {DeviceName} failed, retrying in {Delay} ms", device.Name, device.ReconnectPeriod);
     }
 
     private static async Task CancelConnectAsync(CancellationTokenSource connectCancellation, Task connect)

@@ -9,7 +9,13 @@ using Scada.OpcUaDeviceService.Processing;
 var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services.AddSingleton<ITelemetryContext>(sp => new ServiceProviderTelemetryContext(sp));
+// SDS-OPC-48 — PKI root from section OpcUa
+builder.Services.AddOptions<OpcUaOptions>()
+    .Bind(builder.Configuration.GetSection(OpcUaOptions.SectionName))
+    .ValidateOnStart();
 builder.Services.AddSingleton<OpcUaApplicationFactory>();
+// SDS-OPC-53 — Application certificate expiry warnings
+builder.Services.AddHostedService<CertificateExpiryMonitor>();
 builder.Services.AddSingleton<DeadbandFilter>();
 builder.Services.AddSingleton<OpcUaUserIdentityFactory>();
 builder.Services.AddSingleton<IDeviceConfigurationProvider, AppSettingsDeviceConfigurationProvider>();

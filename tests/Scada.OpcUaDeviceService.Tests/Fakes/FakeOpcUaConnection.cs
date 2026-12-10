@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.OpcUa;
@@ -34,7 +33,7 @@ internal sealed class FakeOpcUaConnection : IOpcUaConnection
 
     public Task<ConnectionEndReason> Completion => _completion.Task;
 
-    public async Task ConnectAsync(Device device, OpcUaSettings settings, IUserIdentity? identity, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
+    public async Task ConnectAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
     {
         StateChanged?.Invoke(DeviceState.Connecting);
         if (ConnectFailure is not null)

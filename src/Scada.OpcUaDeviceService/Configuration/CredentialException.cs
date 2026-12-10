@@ -12,6 +12,7 @@ public sealed class CredentialException : Exception
     /// </summary>
     /// <param name="deviceName">Name of the device.</param>
     /// <param name="missingItem">Missing credential item, for example <c>Password</c>.</param>
+    // SDS-OPC-24 — Message takes no secret value
     public CredentialException(string deviceName, string missingItem)
         : base($"Credential of device '{deviceName}' is missing {missingItem}.")
     {
