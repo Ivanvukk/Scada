@@ -28,5 +28,11 @@ public enum DeviceState
     /// <summary>
     /// Device failed and will retry after a delay.
     /// </summary>
-    Faulted
+    Faulted,
+
+    /// <summary>
+    /// Configuration is invalid, so the device does not connect until a valid configuration is received.
+    /// </summary>
+    // SDS-OPC-202, SDS-OPC-225 — Misconfigured appended after Faulted
+    Misconfigured
 }

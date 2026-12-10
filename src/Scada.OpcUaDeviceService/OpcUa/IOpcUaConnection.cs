@@ -1,0 +1,46 @@
+using Opc.Ua;
+using Scada.Domain.Devices;
+using Scada.Domain.Tags;
+
+namespace Scada.OpcUaDeviceService.OpcUa;
+
+/// <summary>
+/// Session to one OPC UA server, as used by <see cref="OpcUaDeviceWorker"/>.
+/// </summary>
+// SDS-OPC-41, SDS-OPC-43 — Connection boundary driven by the worker
+public interface IOpcUaConnection : IAsyncDisposable
+{
+    /// <summary>
+    /// Raised when the device state changes.
+    /// </summary>
+    event Action<DeviceState>? StateChanged;
+
+    /// <summary>
+    /// Completes when the connection has ended and will not recover by itself.
+    /// </summary>
+    Task<ConnectionEndReason> Completion { get; }
+
+    /// <summary>
+    /// Connects to the server and subscribes to the given tags.
+    /// </summary>
+    /// <param name="device">Device to connect to.</param>
+    /// <param name="settings">OPC UA settings of the device.</param>
+    /// <param name="identity">User identity, or <c>null</c> for anonymous access.</param>
+    /// <param name="tags">Active tags to monitor.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task ConnectAsync(Device device, OpcUaSettings settings, IUserIdentity? identity, IReadOnlyList<Tag> tags, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Applies a new set of active tags on the existing subscription without reconnecting.
+    /// </summary>
+    /// <param name="tags">New active tags.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Closes the session on the server and raises <see cref="StateChanged"/> with <see cref="DeviceState.Stopped"/>.
+    /// Never throws for a close failure.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task CloseAsync(CancellationToken cancellationToken);
+}

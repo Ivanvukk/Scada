@@ -1,9 +1,9 @@
+using System.Collections.Concurrent;
 using Opc.Ua;
 using Opc.Ua.Client;
 using Opc.Ua.Client.Subscriptions;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
-using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.Processing;
 
 namespace Scada.OpcUaDeviceService.OpcUa;
@@ -15,37 +15,44 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 public sealed class OpcUaConnection(
     OpcUaApplicationFactory applicationFactory,
     ITelemetryContext telemetry,
-    ITagValuePublisher publisher,
+    TagValuePipeline pipeline,
     DeadbandFilter deadbandFilter,
-    ILogger<OpcUaConnection> logger) : ISubscriptionNotificationHandler, IAsyncDisposable
+    TimeProvider timeProvider,
+    ILogger<OpcUaConnection> logger) : ISubscriptionNotificationHandler, IOpcUaConnection
 {
-    private readonly Dictionary<string, Tag> _tagsByItemName = [];
+    // SDS-OPC-179 — Close budget of DisposeAsync
+    internal static readonly TimeSpan DisposeCloseTimeout = TimeSpan.FromMilliseconds(1000);
+
+    // SDS-OPC-197 — Lock-free tag lookup from the notification callback
+    private readonly ConcurrentDictionary<string, Tag> _tagsByItemName = new();
     private ManagedSession? _session;
     private ISubscription? _subscription;
+    // SDS-OPC-42 — Completion of the connection
+    private readonly TaskCompletionSource<ConnectionEndReason> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>
-    /// Raised when the device state changes.
-    /// </summary>
+    /// <inheritdoc />
     public event Action<DeviceState>? StateChanged;
 
-    /// <summary>
-    /// Connects to the server and subscribes to the given tags.
-    /// </summary>
-    /// <param name="device">Device to connect to.</param>
-    /// <param name="settings">OPC UA settings of the device.</param>
-    /// <param name="identity">User identity, or <c>null</c> for anonymous access.</param>
-    /// <param name="tags">Tags to monitor. <see cref="Tag.Address"/> holds the NodeId.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <inheritdoc />
+    // SDS-OPC-42 — Completes with Disconnected when reconnection stopped
+    public Task<ConnectionEndReason> Completion => _completion.Task;
+
+    /// <inheritdoc />
     public async Task ConnectAsync(Device device, OpcUaSettings settings, IUserIdentity? identity, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
     {
+        // SDS-OPC-124 — Connecting as the first action
         StateChanged?.Invoke(DeviceState.Connecting);
 
         var configuration = await applicationFactory.CreateAsync(settings, cancellationToken);
 
         var builder = new ManagedSessionBuilder(configuration, telemetry)
+            // SDS-OPC-37 — Endpoint, security mode, null policy
             .UseEndpoint(settings.EndpointUrl, OpcUaMapper.ToMessageSecurityMode(settings.SecurityMode), null!)
+            // SDS-OPC-39 — Session name Scada.{Device.Name}
             .WithSessionName($"Scada.{device.Name}")
+            // SDS-OPC-38 — Session timeout in milliseconds
             .WithSessionTimeout(TimeSpan.FromMilliseconds(settings.SessionTimeout))
+            // SDS-OPC-40 — Reconnect delays equal to the reconnect period
             .WithReconnectPolicy(policy => policy with
             {
                 InitialDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod),
@@ -66,50 +73,144 @@ public sealed class OpcUaConnection(
             PublishingEnabled = true
         });
 
+        // SDS-OPC-69 — Reset the filter before monitored items are added
+        deadbandFilter.Reset();
+
         foreach (var tag in tags)
         {
-            var itemName = tag.Id.ToString();
-            if (_subscription.TryAddMonitoredItem(itemName, NodeId.Parse(tag.Address), options => options with
-                {
-                    SamplingInterval = TimeSpan.FromMilliseconds(tag.ScanRate)
-                }, out _))
-            {
-                _tagsByItemName[itemName] = tag;
-            }
-            else
-            {
-                logger.LogWarning("Could not monitor tag {TagName} at {Address}", tag.Name, tag.Address);
-            }
+            await AddTagAsync(_subscription, tag, cancellationToken);
         }
 
         logger.LogInformation("Connected to {EndpointUrl}, monitoring {Count} tags", settings.EndpointUrl, _tagsByItemName.Count);
+        // SDS-OPC-125 — Connected only after subscription and items exist
         StateChanged?.Invoke(DeviceState.Connected);
     }
 
     /// <inheritdoc />
-    public async ValueTask OnDataChangeNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime,
+    // SDS-OPC-33 — Diff by Tag.Id on the existing subscription
+    public async Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
+    {
+        if (_subscription is not { } subscription)
+        {
+            return;
+        }
+
+        var wanted = new Dictionary<string, Tag>(tags.Count);
+        foreach (var tag in tags)
+        {
+            wanted[ItemName(tag)] = tag;
+        }
+
+        var removedIds = new List<Guid>();
+        foreach (var (name, current) in _tagsByItemName)
+        {
+            var removed = !wanted.TryGetValue(name, out var next);
+            if (!removed && !IsChanged(current, next!))
+            {
+                wanted.Remove(name);
+                continue;
+            }
+
+            if (subscription.MonitoredItems.TryGetMonitoredItemByName(name, out var item) && item is not null)
+            {
+                subscription.MonitoredItems.TryRemove(item.ClientHandle);
+            }
+
+            _tagsByItemName.TryRemove(name, out _);
+            if (removed)
+            {
+                removedIds.Add(current.Id);
+            }
+        }
+
+        // SDS-OPC-254 — Evict current values of removed tags
+        pipeline.RemoveTags(removedIds);
+
+        foreach (var tag in wanted.Values)
+        {
+            await AddTagAsync(subscription, tag, cancellationToken);
+        }
+
+        logger.LogInformation("Applied tag configuration, monitoring {Count} tags", _tagsByItemName.Count);
+    }
+
+    // SDS-OPC-33 — A changed tag differs in a monitored or processed property
+    private static bool IsChanged(Tag current, Tag next)
+        => current.Address != next.Address
+            || current.ScanRate != next.ScanRate
+            || current.Deadband != next.Deadband
+            || current.DataType != next.DataType
+            || current.TagType != next.TagType
+            || current.RawMin != next.RawMin
+            || current.RawMax != next.RawMax
+            || current.ScaledMin != next.ScaledMin
+            || current.ScaledMax != next.ScaledMax
+            || current.Name != next.Name;
+
+    /// <summary>
+    /// Adds the monitored item of one tag to the subscription.
+    /// </summary>
+    /// <param name="subscription">Subscription of the session.</param>
+    /// <param name="tag">Active tag to monitor.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-OPC-185 — Only routine that adds a monitored item
+    internal ValueTask AddTagAsync(ISubscription subscription, Tag tag, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (subscription.TryAddMonitoredItem(ItemName(tag), NodeId.Parse(tag.Address), options => options with
+        {
+            SamplingInterval = TimeSpan.FromMilliseconds(tag.ScanRate)
+        }, out _))
+        {
+            TrackTag(tag);
+        }
+        else
+        {
+            logger.LogWarning("Could not monitor tag {TagName} at {Address}", tag.Name, tag.Address);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Remembers a monitored tag, so its notifications reach the pipeline.
+    /// </summary>
+    /// <param name="tag">Tag whose monitored item was added.</param>
+    internal void TrackTag(Tag tag) => _tagsByItemName[ItemName(tag)] = tag;
+
+    private static string ItemName(Tag tag) => tag.Id.ToString();
+
+    /// <inheritdoc />
+    // SDS-OPC-197 — Returns synchronously: no I/O, no await, no lock
+    public ValueTask OnDataChangeNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime,
         ReadOnlyMemory<DataValueChange> notification, PublishState publishStateMask, IReadOnlyList<string> stringTable)
     {
-        for (var i = 0; i < notification.Length; i++)
+        var receivedAt = timeProvider.GetUtcNow().UtcDateTime;
+        var changes = notification.Span;
+        for (var i = 0; i < changes.Length; i++)
         {
-            var change = notification.Span[i];
-            if (!_tagsByItemName.TryGetValue(change.MonitoredItem?.Name ?? string.Empty, out var tag))
+            // SDS-OPC-138 — Each value in its own try/catch
+            try
             {
-                continue;
+                if (!_tagsByItemName.TryGetValue(changes[i].MonitoredItem?.Name ?? string.Empty, out var tag))
+                {
+                    continue;
+                }
+
+                // SDS-OPC-91, SDS-OPC-99 — Process, then queue for the value reader
+                var queued = pipeline.Process(tag, changes[i].Value, publishTime, receivedAt);
+                if (queued is not null)
+                {
+                    pipeline.TryWrite(queued);
+                }
             }
-
-            var dataValue = change.Value;
-            var value = dataValue.WrappedValue.AsBoxedObject();
-            var quality = OpcUaMapper.ToQuality(dataValue.StatusCode);
-
-            if (!deadbandFilter.ShouldSend(tag, value, quality))
+            catch (Exception ex)
             {
-                continue;
+                logger.LogError(ex, "Processing value {Index} of notification {SequenceNumber} failed", i, sequenceNumber);
             }
-
-            var timestamp = dataValue.SourceTimestamp.IsNull ? publishTime : dataValue.SourceTimestamp.ToDateTime();
-            await publisher.PublishAsync(new TagValueChanged(tag.Id, value, quality, timestamp), CancellationToken.None);
         }
+
+        return ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -135,27 +236,88 @@ public sealed class OpcUaConnection(
         logger.LogInformation("Connection state {Previous} -> {New}", e.PreviousState, e.NewState);
         if (e.NewState == ConnectionState.Connected)
         {
-            // Send every value again after reconnect, so consumers get fresh quality.
+            // SDS-OPC-69 — Reset the filter on every Connected event
             deadbandFilter.Reset();
         }
 
         StateChanged?.Invoke(OpcUaMapper.ToDeviceState(e.NewState));
+
+        // SDS-OPC-42 — Reconnection stopped completes Completion
+        if (e.NewState == ConnectionState.Disconnected)
+        {
+            _completion.TrySetResult(ConnectionEndReason.Disconnected);
+        }
     }
 
     /// <inheritdoc />
+    // SDS-OPC-43, SDS-OPC-128 — Close the session, then raise Stopped
+    public async Task CloseAsync(CancellationToken cancellationToken)
+    {
+        var session = DetachSession();
+        if (session is not null)
+        {
+            // SDS-OPC-136, SDS-OPC-137 — Log a close failure at Error, never rethrow
+            try
+            {
+                await session.CloseAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Closing the session failed");
+            }
+
+            await DisposeSessionAsync(session);
+        }
+
+        StateChanged?.Invoke(DeviceState.Stopped);
+    }
+
+    /// <inheritdoc />
+    // SDS-OPC-179 — Close within 1000 ms, dispose, raise no StateChanged
     public async ValueTask DisposeAsync()
     {
-        if (_session is null)
+        var session = DetachSession();
+        if (session is null)
         {
             return;
         }
 
-        _session.ConnectionStateChanged -= OnConnectionStateChanged;
-        await _session.CloseAsync(CancellationToken.None);
-        await _session.DisposeAsync();
-        _session = null;
+        try
+        {
+            using var timeout = new CancellationTokenSource(DisposeCloseTimeout, timeProvider);
+            await session.CloseAsync(timeout.Token).WaitAsync(DisposeCloseTimeout, timeProvider);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Closing the session on dispose failed");
+        }
+
+        await DisposeSessionAsync(session);
+    }
+
+    // Unsubscribes first, so closing raises no state change from the SDK.
+    private ManagedSession? DetachSession()
+    {
+        var session = Interlocked.Exchange(ref _session, null);
+        if (session is not null)
+        {
+            session.ConnectionStateChanged -= OnConnectionStateChanged;
+        }
+
         _subscription = null;
         _tagsByItemName.Clear();
-        StateChanged?.Invoke(DeviceState.Stopped);
+        return session;
+    }
+
+    private async ValueTask DisposeSessionAsync(ManagedSession session)
+    {
+        try
+        {
+            await session.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Disposing the session failed");
+        }
     }
 }

@@ -16,32 +16,22 @@ public sealed class OpcUaUserIdentityFactory(ICredentialProvider credentialProvi
     /// <param name="device">Device whose authentication is used.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The identity, or <c>null</c> for anonymous access.</returns>
+    /// <exception cref="CredentialException">The required credential is missing or incomplete.</exception>
     public async Task<IUserIdentity?> CreateAsync(Device device, CancellationToken cancellationToken)
     {
-        if (device.Authentication == DeviceAuthentication.None)
+        var credential = await GetCheckedCredentialAsync(device, cancellationToken);
+        if (credential is null)
         {
             return null;
         }
 
-        var credential = await GetCredentialAsync(device, cancellationToken);
-
         switch (device.Authentication)
         {
             case DeviceAuthentication.UserName:
-                if (string.IsNullOrEmpty(credential.UserName))
-                {
-                    throw new InvalidOperationException($"Credential for device '{device.Name}' has no UserName.");
-                }
-
-                return new UserIdentity(credential.UserName, Encoding.UTF8.GetBytes(credential.Password ?? string.Empty));
+                return new UserIdentity(credential.UserName!, Encoding.UTF8.GetBytes(credential.Password!));
 
             case DeviceAuthentication.Certificate:
-                if (string.IsNullOrEmpty(credential.CertificatePath))
-                {
-                    throw new InvalidOperationException($"Credential for device '{device.Name}' has no CertificatePath.");
-                }
-
-                var provider = new PfxCertificateProvider(credential.CertificatePath, credential.CertificatePassword);
+                var provider = new PfxCertificateProvider(credential.CertificatePath!, credential.CertificatePassword);
                 var passwordProvider = new CertificatePasswordProvider((credential.CertificatePassword ?? string.Empty).AsSpan());
                 return await UserIdentity.CreateAsync(provider.Identifier, passwordProvider, provider, cancellationToken);
 
@@ -50,15 +40,51 @@ public sealed class OpcUaUserIdentityFactory(ICredentialProvider credentialProvi
         }
     }
 
-    private async Task<DeviceCredential> GetCredentialAsync(Device device, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads the device's credential and checks that every item its authentication mode requires is present.
+    /// </summary>
+    /// <param name="device">Device whose credential is checked.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="CredentialException">The required credential is missing or incomplete.</exception>
+    // SDS-OPC-205 — Credential pre-check before connecting
+    public Task CheckCredentialAsync(Device device, CancellationToken cancellationToken)
+        => GetCheckedCredentialAsync(device, cancellationToken);
+
+    // SDS-OPC-21 — Fetch the credential only for UserName or Certificate
+    private async Task<DeviceCredential?> GetCheckedCredentialAsync(Device device, CancellationToken cancellationToken)
     {
-        if (device.CredentialId is not { } credentialId)
+        if (device.Authentication is not (DeviceAuthentication.UserName or DeviceAuthentication.Certificate))
         {
-            throw new InvalidOperationException(
-                $"Device '{device.Name}' uses {device.Authentication} authentication but has no CredentialId.");
+            return null;
         }
 
-        return await credentialProvider.GetCredentialAsync(credentialId, cancellationToken)
-            ?? throw new InvalidOperationException($"Credential {credentialId} for device '{device.Name}' was not found.");
+        // SDS-OPC-27 — Name the device and the missing credential item
+        if (device.CredentialId is not { } credentialId)
+        {
+            throw new CredentialException(device.Name, nameof(Device.CredentialId));
+        }
+
+        var credential = await credentialProvider.GetCredentialAsync(credentialId, cancellationToken)
+            ?? throw new CredentialException(device.Name, "Credential");
+
+        if (device.Authentication == DeviceAuthentication.UserName)
+        {
+            if (string.IsNullOrEmpty(credential.UserName))
+            {
+                throw new CredentialException(device.Name, nameof(DeviceCredential.UserName));
+            }
+
+            // SDS-OPC-28 — Empty password is a missing item
+            if (string.IsNullOrEmpty(credential.Password))
+            {
+                throw new CredentialException(device.Name, nameof(DeviceCredential.Password));
+            }
+        }
+        else if (string.IsNullOrEmpty(credential.CertificatePath))
+        {
+            throw new CredentialException(device.Name, nameof(DeviceCredential.CertificatePath));
+        }
+
+        return credential;
     }
 }

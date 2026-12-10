@@ -37,6 +37,7 @@ public static class OpcUaMapper
     /// <summary>
     /// Maps the OPC UA session connection state to the device state.
     /// </summary>
+    // SDS-OPC-126 — Reconnecting and Failover to Reconnecting, Disconnected to Faulted
     public static DeviceState ToDeviceState(ConnectionState state) => state switch
     {
         ConnectionState.Connecting => DeviceState.Connecting,

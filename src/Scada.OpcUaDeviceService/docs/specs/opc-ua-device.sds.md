@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.5.0
+version: 0.6.0
 last_updated: 2026-12-10
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
+FDS 0.8.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -31,7 +31,7 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **Value channel:** the bounded `Channel<QueuedTagValue>` of `TagValuePipeline`, from `OnDataChangeNotificationAsync` to the value reader. It is the FDS value queue.
 - **Value reader, Bad reader:** the two reader tasks of `TagValuePipeline`, one for the value channel and one for the priority channel.
 - **Current value:** the last converted value, quality, and timestamp of a tag, held by `TagValuePipeline` (SDS-OPC-104).
-- **Overflow episode:** as in the FDS, ending at the first value written into the value channel without a drop (FDS Q-46 default).
+- **Overflow episode:** as in the FDS, ending when the value channel holds at most 50 % of `Publishing:QueueCapacity` (SDS-OPC-230).
 - **Drop counters** [PROPOSED]**:** the total drop counter and the episode drop counter of `TagValuePipeline`, both incremented by the `itemDropped` callback of the value channel (SDS-OPC-227).
 - **Republish-pending flag** [PROPOSED]**:** a `TagValuePipeline` flag, set when an overflow episode ends and cleared by the republish of SDS-OPC-235.
 - **Broker-down flag** [PROPOSED]**:** a `TagValuePipeline` flag, set from construction and on `BrokerUnavailable` until the next `BrokerAvailable` (SDS-OPC-237, 240).
@@ -67,8 +67,8 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-16** (FDS-OPC-03.1) `Device.ReconnectPeriod` shall keep its initializer of 5000 ms, which applies when the configuration omits the property.
 - **SDS-OPC-17** (FDS-OPC-03.2, 03.4, 03.5) `OpcUaSettings` shall keep its initializers `SecurityMode = SignAndEncrypt`, `SessionTimeout = 60000`, and `AutoAcceptUntrustedCertificates = false`.
 - **SDS-OPC-18** (FDS-OPC-03.3) The `OpcUaSettings.PublishingInterval` initializer shall change from 1000 ms to 500 ms.
-- ~~**SDS-OPC-19** (FDS-OPC-03.6) `appsettings.json` shall set `Device:Settings:SecurityMode` to `SignAndEncrypt` instead of today's `None` (see Q-23).~~ Removed in 0.4.0 — FDS-OPC-03.6 struck in FDS 0.6.0 (Q-23 resolved): the shipped production configuration is the defaults, implemented by SDS-OPC-17.
-- ~~**SDS-OPC-20** (FDS-OPC-03.7) `appsettings.json` shall keep `Device:Settings:AutoAcceptUntrustedCertificates` at `false`, with `true` set only in `appsettings.Development.json` (see Q-23).~~ Removed in 0.4.0 — FDS-OPC-03.7 struck in FDS 0.6.0 (Q-23 resolved): the shipped production configuration is the defaults, implemented by SDS-OPC-17.
+- ~~**SDS-OPC-19**~~ Removed in 0.4.0 — FDS-OPC-03.6 struck, defaults apply.
+- ~~**SDS-OPC-20**~~ Removed in 0.4.0 — FDS-OPC-03.7 struck, defaults apply.
 
 ### Credentials
 
@@ -147,9 +147,9 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-71** (FDS-OPC-10.6) `Tag.DiscardOldest` [PROPOSED] (`bool?` in `Scada.Domain`) shall set the monitored item's `DiscardOldest` option when not null (see FDS Q-13 and SDS Q-15).
 - **SDS-OPC-72** (FDS-OPC-10.7) Each monitored item shall use `NodeId.Parse(Tag.Address)` as its node with attribute `Value`.
 - **SDS-OPC-185** (FDS-OPC-05.2, 10.1, 10.3, 10.7, 11.1, 11.4) `OpcUaConnection.AddTagAsync` [PROPOSED] shall be the only routine that adds a monitored item, called by both `ConnectAsync` and `ApplyTagsAsync`.
-- ~~**SDS-OPC-192** (FDS-OPC-10.4) `DeadbandFilter.Reset` shall increment the filter generation [PROPOSED].~~ Removed in 0.3.0 — owner decision 2026-12-10: filtering runs in the notification callback before the queue, so values from before a reconnect never reach the filter.
-- ~~**SDS-OPC-193** (FDS-OPC-10.4) `OnDataChangeNotificationAsync` shall stamp each `RawTagValue` with the current filter generation.~~ Removed in 0.3.0 — owner decision 2026-12-10: filtering runs in the notification callback before the queue, so values from before a reconnect never reach the filter.
-- ~~**SDS-OPC-194** (FDS-OPC-10.4) `DeadbandFilter.ShouldSend` shall not record a value whose filter generation is older than the current one.~~ Removed in 0.3.0 — owner decision 2026-12-10: filtering runs in the notification callback before the queue, so values from before a reconnect never reach the filter.
+- ~~**SDS-OPC-192**~~ Removed in 0.3.0 — filtering runs before the queue, no filter generation needed.
+- ~~**SDS-OPC-193**~~ Removed in 0.3.0 — filtering runs before the queue, no filter generation needed.
+- ~~**SDS-OPC-194**~~ Removed in 0.3.0 — filtering runs before the queue, no filter generation needed.
 
 ### Tag errors
 
@@ -181,7 +181,7 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-87** (FDS-OPC-14.1) `TagValueConverter.TryConvert` (`Processing/TagValueConverter.cs`) shall convert each value to the CLR type of `Tag.DataType` with `Convert.ChangeType` and `CultureInfo.InvariantCulture`, except for integer types (SDS-OPC-215 … 217) (see Q-19).
 - **SDS-OPC-88** (FDS-OPC-14.1) `TagValueConverter` shall map `LocalizedText` to its `Text` and `DateTime` to an ISO 8601 UTC string (see FDS Q-16).
 - **SDS-OPC-89** (FDS-OPC-14.1, 14.2) `TagValueConverter` shall report a conversion failure for arrays and `ExtensionObject` values (see FDS Q-16).
-- **SDS-OPC-90** (FDS-OPC-14.2, 14.7, 14.9) On a conversion failure, `TagValuePipeline.Process` shall publish `TagValueChanged` with `Quality.Bad`, a `null` value, and the value timestamp (see Q-10).
+- **SDS-OPC-90** (FDS-OPC-14.2, 14.7, 14.9, 14.10) On a conversion failure, `TagValuePipeline.Process` shall publish `TagValueChanged` with `Quality.Bad`, a `null` value, and the value timestamp (see Q-10).
 - **SDS-OPC-91** (FDS-OPC-13.1, 14.1) `OnDataChangeNotificationAsync` shall pass each value to `TagValuePipeline.Process` (`Processing/TagValuePipeline.cs`), which converts, change-filters, and scales it in that order (see FDS Q-30).
 - **SDS-OPC-215** (FDS-OPC-14.8) For an integer type, `TagValueConverter` shall round a `float`, `double`, or `decimal` value with `Math.Round(x, MidpointRounding.AwayFromZero)`, never through `Convert.ChangeType`, which rounds half to even.
 - **SDS-OPC-216** (FDS-OPC-14.8) For an integer type, `TagValueConverter` shall parse a `string` value as `decimal` with `CultureInfo.InvariantCulture` before the rounding of SDS-OPC-215.
@@ -192,12 +192,13 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-242** (FDS-OPC-14.9) `TagValueConverter.TryConvert` shall report a conversion failure when its `float` or `double` result is non-finite, which covers strings such as `"NaN"` and `"Infinity"`.
 - **SDS-OPC-252** (FDS-OPC-14.1) For an integer type, `TagValueConverter` shall convert a `bool` value to 1 for true and 0 for false.
 - **SDS-OPC-253** (FDS-OPC-14.1, 14.7) `TagValueConverter` shall map `DataType.Byte` to `System.Byte`, so values outside 0 to 255 are out of range (see Q-19).
+- **SDS-OPC-255** (FDS-OPC-14.10) When `LinearScaler.TryScale` returns a non-finite result, `TagValuePipeline.Process` shall treat it as a conversion failure, which SDS-OPC-90 publishes with `Quality.Bad` and a `null` value.
 
 ### Scaling
 
 - **SDS-OPC-92** (FDS-OPC-14.3) `LinearScaler.TryScale(Tag tag, double raw, out double scaled)` (`Processing/LinearScaler.cs`) shall compute `ScaledMin + (raw − RawMin) × (ScaledMax − ScaledMin) / (RawMax − RawMin)` as `double` (see Q-13).
 - **SDS-OPC-93** (FDS-OPC-14.3) `LinearScaler` shall apply only when `RawMin`, `RawMax`, `ScaledMin`, and `ScaledMax` are all set.
-- ~~**SDS-OPC-94** (FDS-OPC-14.3) `TagValuePipeline` shall publish Bad for a tag whose `RawMin` equals `RawMax` or that has only some of the four ranges set (see FDS Q-02).~~ Removed in 0.2.0 — FDS 0.5.0 added 14.4 and 14.5, replaced by SDS-OPC-169 and 170.
+- ~~**SDS-OPC-94**~~ Removed in 0.2.0 — replaced by SDS-OPC-169 and 170.
 - **SDS-OPC-169** (FDS-OPC-14.4) `AddTagAsync` shall route a tag whose `RawMin` equals `RawMax` to the tag-error path instead of monitoring it (see Q-11).
 - **SDS-OPC-170** (FDS-OPC-14.5) `AddTagAsync` shall route a tag with some but not all of `RawMin`, `RawMax`, `ScaledMin`, and `ScaledMax` set to the tag-error path instead of monitoring it (see Q-11).
 - **SDS-OPC-171** (FDS-OPC-14.6) `LinearScaler` shall not clamp the result for a raw value outside `RawMin` to `RawMax`.
@@ -219,7 +220,7 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-248** (FDS-OPC-15.1) Broker credentials in `RabbitMq:Uri` shall come only from environment variable `RabbitMq__Uri` or user secrets, never from an `appsettings` file.
 - **SDS-OPC-103** (FDS-OPC-15.8) On `ITagValuePublisher.BrokerAvailable`, `TagValuePipeline` shall scale the current value of every active tag and write it into the value channel without calling `DeadbandFilter` (see Q-09, ADR-0001).
 - **SDS-OPC-104** (FDS-OPC-15.8) `TagValuePipeline` shall keep the last converted value, quality, and timestamp of every active tag as its current value (see ADR-0001).
-- **SDS-OPC-105** (FDS-OPC-19.6, 20.2) While the broker connection is closed, `RabbitMqTagValuePublisher` shall drop messages and log one Error entry per outage (see Q-08, ADR-0001).
+- **SDS-OPC-105** (FDS-OPC-19.6, 20.2) `RabbitMqTagValuePublisher` shall log one Error entry per outage when the broker connection shuts down, on the `BrokerUnavailable` path of SDS-OPC-236 (see Q-08, ADR-0001).
 - **SDS-OPC-195** (FDS-OPC-15.8) If the broker is unreachable at start, then `RabbitMqTagValuePublisher` shall retry `CreateConnectionAsync` every 5000 ms (`ConnectRetryDelay`) until it succeeds (see ADR-0001).
 - **SDS-OPC-196** (FDS-OPC-15.8) `RabbitMqTagValuePublisher` shall raise `BrokerAvailable` after its first successful connection and on every `IConnection.RecoverySucceededAsync` (see ADR-0001).
 - **SDS-OPC-197** (FDS-OPC-15.4, 22.4) `OnDataChangeNotificationAsync` shall return without I/O, without an `await`, and without taking any lock other than those inside `ConcurrentDictionary` and the value channel.
@@ -231,10 +232,10 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-227** (FDS-OPC-15.10, 15.11, 15.12) `TagValuePipeline` shall pass an `itemDropped` callback to `Channel.CreateBounded`, which increments both drop counters with `Interlocked.Increment`.
 - **SDS-OPC-228** (FDS-OPC-15.10) When its increment takes the episode drop counter from 0 to 1, the `itemDropped` callback shall log `OpcUaLog.ValueQueueOverflowStarted` [PROPOSED] at Warning with `{DeviceName}`.
 - **SDS-OPC-229** (FDS-OPC-15.11) The `itemDropped` callback shall log nothing when its increment takes the episode drop counter above 1.
-- **SDS-OPC-230** (FDS-OPC-15.12) When the total drop counter is unchanged across a successful `ChannelWriter.TryWrite`, `TagValuePipeline.TryWrite` shall swap the episode drop counter to 0 with `Interlocked.Exchange` (see FDS Q-46).
+- **SDS-OPC-230** (FDS-OPC-15.12) When `TagValuePipeline.EndsOverflowEpisode` reports, after a successful `ChannelWriter.TryWrite`, that the value channel holds at most 50 % of `Publishing:QueueCapacity`, `TagValuePipeline.TryWrite` shall swap the episode drop counter to 0 with `Interlocked.Exchange`.
 - **SDS-OPC-231** (FDS-OPC-15.12) When that swap returns a count above 0, `OpcUaLog.ValueQueueOverflowEnded` [PROPOSED] shall log a Warning with `{DeviceName}` and `{DroppedCount}`.
 - **SDS-OPC-232** (FDS-OPC-15.10, 15.12) Every write into the value channel, including the republishes of SDS-OPC-103 and 235, shall go through `TagValuePipeline.TryWrite`.
-- **SDS-OPC-233** (FDS-OPC-15.10, 15.12) `OpcUaDeviceWorker` shall set `TagValuePipeline.DeviceName` [PROPOSED] to `Device.Name` after each configuration load, for the `{DeviceName}` of the overflow Warnings.
+- **SDS-OPC-233** (FDS-OPC-15.10, 15.12) `OpcUaDeviceWorker` shall set `TagValuePipeline.DeviceName` to `Device.Name` after each configuration load, for the `{DeviceName}` of the overflow Warnings.
 - **SDS-OPC-234** (FDS-OPC-15.9) When the swap of SDS-OPC-230 returns a count above 0, `TagValuePipeline` shall set the republish-pending flag (see FDS Q-45).
 - **SDS-OPC-235** (FDS-OPC-15.9) When the value channel is empty and the republish-pending flag is set, the value reader shall clear it and republish every current value as SDS-OPC-103 does (see FDS Q-45).
 
@@ -306,7 +307,7 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-130** (FDS-OPC-18.1) `SetState` shall keep logging `Device state {Previous} -> {New}` at Information.
 - **SDS-OPC-131** (FDS-OPC-18.2) `DeviceStatePublisher` [PROPOSED] shall publish `DeviceStateMessage` [PROPOSED] to exchange `scada.device-state` [PROPOSED] on every `SetState` change (see FDS Q-20 and SDS Q-14).
 - **SDS-OPC-132** (FDS-OPC-18.3) `DeviceStatePublisher` shall republish the current state on each 500 ms `PeriodicTimer` tick (see FDS Q-37).
-- ~~**SDS-OPC-213** (FDS-OPC-18.2, 18.3) `MessageSerializer.Options` shall serialize `DeviceState` with `JsonStringEnumConverter`, so `DeviceStateMessage` carries `Misconfigured` as the string `"Misconfigured"` (see Q-14).~~ Removed in 0.5.0 — owner decision @ivu 2026-12-10: every enum on the wire is its integer value, replaced by SDS-OPC-97 and 244.
+- ~~**SDS-OPC-213**~~ Removed in 0.5.0 — enums are integers on the wire, see SDS-OPC-97 and 244.
 - **SDS-OPC-244** (FDS-OPC-18.2, 18.3) `DeviceStateMessage` shall carry `DeviceState` as its integer value, which is 5 for `Misconfigured` by SDS-OPC-202 (see Q-14).
 
 ### Error handling
@@ -324,7 +325,7 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 
 - **SDS-OPC-139** (FDS-OPC-20.1) `OpcUaLog` [PROPOSED] `[LoggerMessage]` methods shall log every attempt start, attempt outcome, and SDK connection-state change with `{DeviceName}`, `{EndpointUrl}`, and `{Outcome}` (see Q-20).
 - **SDS-OPC-140** (FDS-OPC-20.1, 20.2) `Program` shall add the JSON console formatter with `AddJsonConsole`, so template properties appear as JSON fields.
-- **SDS-OPC-141** (FDS-OPC-20.2) Every `catch` block that does not rethrow shall log at Error with the exception and `{DeviceName}`, except the per-message drops of SDS-OPC-105.
+- **SDS-OPC-141** (FDS-OPC-20.2) Every `catch` block that does not rethrow shall log at Error with the exception and `{DeviceName}`, except the per-message drops while the broker is down (SDS-OPC-238, 239).
 - **SDS-OPC-142** (FDS-OPC-20.3) `Logging:LogLevel:Opc.Ua` shall stay `Warning` in `appsettings.json`, filtering the SDK logs routed through `ServiceProviderTelemetryContext` (see Q-20).
 - **SDS-OPC-143** (FDS-OPC-20.4, 20.5) The project shall switch to `Microsoft.NET.Sdk.Web` [PROPOSED] and map `/health/live` and `/health/ready` [PROPOSED] with `MapHealthChecks`.
 - **SDS-OPC-144** (FDS-OPC-20.4) `DeviceStateHealthCheck` [PROPOSED], tagged `ready`, shall return Healthy only while `OpcUaDeviceWorker.State` is `Connected`, and Unhealthy in every other state including `Misconfigured` (see FDS Q-22).
@@ -347,7 +348,7 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-155** (FDS-OPC-22.2) The csproj shall set `ContainerRepository` to `scada/opcua-device-service` [PROPOSED] for `dotnet publish /t:PublishContainer`.
 - **SDS-OPC-156** (FDS-OPC-22.3) `ITagValuePublisher.PublishBatchAsync` shall publish every message of a batch before awaiting the first publisher confirmation (see FDS Q-24).
 - **SDS-OPC-157** (FDS-OPC-22.4) The value reader shall start a batch as soon as one value is readable and never wait on a timer to fill it.
-- **SDS-OPC-158** (FDS-OPC-22.5) `ConnectAsync` shall pass `PublishingInterval` and `ScanRate` to the SDK unchanged and add no client-side sampling or delay (see FDS Q-33, Q-34, Q-35).
+- **SDS-OPC-158** (FDS-OPC-22.5) `ConnectAsync` shall pass `PublishingInterval` and `ScanRate` to the SDK unchanged and add no client-side sampling or delay, so a sub-500 ms configuration meets the limit (see FDS Q-33, Q-34, Q-35).
 - **SDS-OPC-159** (FDS-OPC-22.6) The csproj shall set `ServerGarbageCollection` to false [PROPOSED] to bound memory and threads per instance (see FDS Q-24).
 - **SDS-OPC-160** (FDS-OPC-22.7) After validation, `OpcUaDeviceWorker` shall log a Warning with `{DeviceName}` when `PublishingInterval` is above 500 ms (see FDS Q-32).
 - **SDS-OPC-186** (FDS-OPC-22.7) `AddTagAsync` shall log a Warning with `{TagName}` when `Tag.ScanRate` is above 500 ms (see FDS Q-32).
@@ -383,72 +384,21 @@ FDS 0.7.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 
 Value path: SDK callback `OnDataChangeNotificationAsync` → `TagValuePipeline.Process` (convert → filter → scale, CPU only) → `TagValuePipeline.TryWrite` (broker-down check, episode end) → value channel of `QueuedTagValue` (`DropOldest`, `itemDropped` → drop counters) → value reader → `RabbitMqTagValuePublisher.PublishBatchAsync` (batched confirms). Only broker I/O sits behind the value channel. Bad publications: `SetState` → `PublishAllBadAsync(tags, timestamp)` → priority channel → Bad reader.
 
-Deferred by the owner on 2026-12-10 ("leave for now"): the implementation shares one `IChannel` between both readers behind a `SemaphoreSlim`, so a Bad batch can wait for a value batch in flight. SDS-OPC-181 stays the target for the next implementation batch.
+Deferred by the owner on 2026-12-10: the implementation shares one `IChannel` between both readers behind a `SemaphoreSlim`, so a Bad batch can wait. SDS-OPC-181 stays the next-batch target.
 
-Timing budget for FDS-OPC-12.6 (3 s from loss, confirmed by FDS Q-14): silence detection ≤ 2000 ms + one 100 ms watchdog tick (SDS-OPC-167) = ≤ 2100 ms, then the Bad publication ≤ 800 ms (SDS-OPC-180), leaving ≥ 100 ms margin. The same 800 ms meets FDS-OPC-23.6 (1 s). The write cutoff of 4500 ms leaves 500 ms of the 5000 ms reply deadline in FDS-OPC-16.15 for the reply to reach the requester (see Q-28).
-
-Worker loop per configuration load: load (failure → `Faulted`, SDS-OPC-211) → configuration checks (failure → `Misconfigured`, SDS-OPC-203 … 206) → disabled or stop override → wait (`Stopped`) → otherwise connection attempt (`Connecting`). Write reply at the write cutoff: state `Pending` → `Rejected`/`Timeout` (SDS-OPC-189), state `Dispatched` → `OutcomeUnknown` (SDS-OPC-191), and a later server result → Warning only (SDS-OPC-224).
+Timing budget: FDS-OPC-12.6 (3 s) = silence detection ≤ 2100 ms (SDS-OPC-167) + Bad publication ≤ 800 ms (SDS-OPC-180). The write cutoff of 4500 ms leaves 500 ms of the 5000 ms reply deadline (see Q-28).
 
 ```csharp
-// OpcUaConnection (changed and [PROPOSED] members, not yet in OpcUa/OpcUaConnection.cs)
-Task ConnectAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken ct); // IUserIdentity? removed
-Task AddTagAsync(Tag tag, CancellationToken ct);
-Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken ct);
-Task CloseAsync(CancellationToken ct);                // only raiser of StateChanged(Stopped)
-Task<ConnectionEndReason> Completion { get; }         // Disconnected | ServerSilent
-DateTime LastServerContact { get; }
-void OpcUaDeviceWorker.SetState(DeviceState state, DateTime? badTimestamp = null); // [PROPOSED] signature
-// TagValuePipeline (Processing/TagValuePipeline.cs)
-QueuedTagValue? Process(Tag tag, DataValue value, DateTime publishTime, DateTime receivedAt); // null when filtered out
-bool TryWrite(QueuedTagValue value);                  // false while the broker-down flag is set
-Task PublishAllBadAsync(IReadOnlyCollection<Tag> tags, DateTime timestamp); // completes when every Bad is confirmed
-string DeviceName { get; set; }                       // [PROPOSED] SDS-OPC-233
-void RemoveTags(IReadOnlyCollection<Guid> tagIds);    // [PROPOSED] SDS-OPC-254
-// ITagValuePublisher (Messaging/ITagValuePublisher.cs), PublishAsync removed
-ValueTask<int> PublishBatchAsync(IReadOnlyList<TagValueChanged> messages, CancellationToken ct); // confirmed count
-event Action? BrokerAvailable;
-event Action? BrokerUnavailable;                      // [PROPOSED] SDS-OPC-236
-ValueTask<int> PublishPriorityBatchAsync(IReadOnlyList<TagValueChanged> messages, CancellationToken ct); // [PROPOSED] SDS-OPC-181
-// Existing: QueuedTagValue, TagValueConverter, DeadbandFilter, LinearScaler (Processing/)
-sealed record QueuedTagValue(TagValueChanged Message, DateTime ReceivedAt);
-static bool TryConvert(Variant value, DataType dataType, out object? result); // false on a conversion failure
-bool ShouldSend(Tag tag, object? value, Quality quality);
-static bool TryScale(Tag tag, double raw, out double scaled);
-// [PROPOSED]
-Task OpcUaUserIdentityFactory.CheckCredentialAsync(Device device, CancellationToken ct); // throws CredentialException
+// [PROPOSED] signatures
+Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken ct);              // OpcUaConnection
+Task<ConnectionEndReason> Completion { get; }                                    // Disconnected | ServerSilent
+void SetState(DeviceState state, DateTime? badTimestamp = null);                 // OpcUaDeviceWorker
+bool EndsOverflowEpisode();                                                      // TagValuePipeline, SDS-OPC-230
+void RemoveTags(IReadOnlyCollection<Guid> tagIds);                               // TagValuePipeline, SDS-OPC-254
+ValueTask<int> PublishPriorityBatchAsync(IReadOnlyList<TagValueChanged> m, CancellationToken ct); // SDS-OPC-181
+Task OpcUaUserIdentityFactory.CheckCredentialAsync(Device device, CancellationToken ct);
 enum WriteResult { ServerStatus = 0, Rejected = 1, OutcomeUnknown = 2 }
 ```
-
-Coverage, one row per FDS group, listing every SDS line that names a line of the group. Existing files are under `src/Scada.OpcUaDeviceService/` unless they start with `Scada.Domain/` (under `src/Scada.Domain/`).
-
-| FDS group | FDS lines | SDS lines | Main types/files |
-|---|---|---|---|
-| 01 Configuration loading | 01.1–01.5 | 01–07, 210 | `OpcUaDeviceWorker.cs`, `Configuration/IDeviceConfigurationProvider.cs`, `Configuration/AppSettingsDeviceConfigurationProvider.cs`, `ManagementServiceConfigurationProvider` [PROPOSED] |
-| 02 Settings validation | 02.1–02.10 | 08–15 | `OpcUa/OpcUaSettings.cs`, `OpcUa/OpcUaSecurityMode.cs`, `Scada.Domain/Devices/DeviceSettingsSerializer.cs`, `OpcUaDeviceValidator` [PROPOSED] |
-| 03 Configuration defaults | 03.1–03.5 (03.6, 03.7 struck) | 16–18 (19, 20 struck) | `Scada.Domain/Devices/Device.cs`, `OpcUa/OpcUaSettings.cs` |
-| 04 Credentials | 04.1–04.5 | 21–28, 62, 205 | `OpcUa/OpcUaUserIdentityFactory.cs`, `Configuration/ICredentialProvider.cs`, `Configuration/ConfigurationCredentialProvider.cs`, `OpcUa/PfxCertificateProvider.cs`, `Scada.Domain/Devices/DeviceCredential.cs`, `CredentialException` [PROPOSED] |
-| 05 Runtime configuration and control | 05.1, 05.2, 05.4–05.8 (05.3 struck) | 29–36, 185, 200, 201, 210, 254 | `OpcUaDeviceWorker.cs`, `ManagementMessageConsumer` [PROPOSED], `DeviceCommand` [PROPOSED], `OpcUaLog` [PROPOSED] |
-| 06 Connection and session | 06.1–06.7 | 37–43, 168 | `OpcUa/OpcUaConnection.cs`, `OpcUa/OpcUaMapper.cs`, `OpcUaDeviceWorker.cs`, `ConnectionEndReason` [PROPOSED] |
-| 07 Application certificate | 07.1–07.8 | 44–53 | `OpcUa/OpcUaApplicationFactory.cs`, `CertificateExpiryMonitor` [PROPOSED], container definition [PROPOSED] |
-| 08 Server trust | 08.1–08.8 | 48, 49, 54–58 | `OpcUa/OpcUaApplicationFactory.cs` (SDK `CertificateValidator`) |
-| 09 Authentication | 09.1–09.7 | 59–65 | `OpcUa/OpcUaUserIdentityFactory.cs`, `OpcUa/PfxCertificateProvider.cs`, `OpcUa/OpcUaConnection.cs` |
-| 10 Data acquisition | 10.1–10.7 | 66–72, 185 | `OpcUa/OpcUaConnection.cs`, `Processing/DeadbandFilter.cs`, `Scada.Domain/Tags/Tag.cs` |
-| 11 Tag errors | 11.1–11.5 | 73–77, 185 | `OpcUa/OpcUaConnection.cs`, `Processing/TagValuePipeline.cs` |
-| 12 Quality and timestamps | 12.1–12.7 | 78–81, 166, 172, 173, 180, 181 | `OpcUa/OpcUaMapper.cs`, `OpcUa/OpcUaConnection.cs`, `OpcUaDeviceWorker.cs`, `Processing/TagValuePipeline.cs` |
-| 13 Change filtering | 13.1–13.5 | 82–86, 91, 183 | `Processing/DeadbandFilter.cs`, `Processing/TagValuePipeline.cs` |
-| 14 Value conversion | 14.1, 14.2, 14.7, 14.8, 14.9 | 87–91, 215–219, 241, 242, 252, 253 | `Processing/TagValueConverter.cs`, `Processing/TagValuePipeline.cs`, `Scada.Domain/Tags/DataType.cs` |
-| 14 Scaling | 14.3–14.6 | 92, 93, 169–171 | `Processing/LinearScaler.cs`, `OpcUa/OpcUaConnection.cs` |
-| 15 Publishing | 15.1–15.4, 15.8–15.12 (15.5–15.7 struck) | 95–105, 195–197, 199, 226–240, 243, 246–250, 254 | `Messaging/ITagValuePublisher.cs`, `Messaging/TagValueChanged.cs`, `Messaging/RabbitMqTagValuePublisher.cs`, `Messaging/RabbitMqOptions.cs`, `Messaging/MessageContracts.cs`, `Processing/TagValuePipeline.cs`, `Processing/QueuedTagValue.cs`, `Processing/PublishingOptions.cs`, `OpcUa/OpcUaConnection.cs`, `OpcUaLog` [PROPOSED] |
-| 16 Writing | 16.1–16.3, 16.5–16.10, 16.12–16.19 (16.4, 16.11 struck) | 97, 106–122, 187–191, 220–224 | `WriteRequestConsumer` [PROPOSED], `WriteRequestHandler` [PROPOSED], `WriteJob` [PROPOSED], `WriteValueConverter` [PROPOSED], `WriteValueResponse` [PROPOSED], `WriteResult` [PROPOSED], `OpcUaLog` [PROPOSED], `OpcUa/OpcUaConnection.cs` |
-| 17 Device state | 17.1–17.13 | 123–129, 168, 179, 202–211, 214, 225 | `OpcUaDeviceWorker.cs`, `OpcUa/OpcUaConnection.cs`, `OpcUa/OpcUaMapper.cs`, `OpcUa/OpcUaUserIdentityFactory.cs`, `Scada.Domain/Devices/DeviceState.cs` |
-| 18 Device state reporting | 18.1–18.3 | 97, 130–132, 244 (213 struck) | `OpcUaDeviceWorker.cs`, `DeviceStatePublisher` [PROPOSED], `DeviceStateMessage` [PROPOSED], `Messaging/MessageContracts.cs` (`MessageSerializer`) |
-| 19 Error handling | 19.1–19.6 | 105, 133–138, 184, 198, 208, 250 | `OpcUaDeviceWorker.cs`, `OpcUa/OpcUaConnection.cs`, `Processing/TagValuePipeline.cs`, `Messaging/RabbitMqTagValuePublisher.cs` |
-| 20 Logging and health | 20.1–20.6 | 105, 139–146 | `Program.cs`, `appsettings.json`, `OpcUaLog` [PROPOSED], `DeviceStateHealthCheck` [PROPOSED] |
-| 21 Metrics and traces | 21.1–21.6 | 147–153 | `Program.cs`, `ErrorCountingLoggerProvider` [PROPOSED], OpenTelemetry instruments [PROPOSED] |
-| 22 Deployment and performance | 22.1–22.7 | 101, 154–160, 186, 197, 245, 246 | `Program.cs`, `Scada.OpcUaDeviceService.csproj`, `Processing/TagValuePipeline.cs`, `OpcUa/OpcUaConnection.cs` |
-| 23 Bad quality on loss and stop | 23.2–23.6 (23.1 struck) | 161–168, 173, 180–183, 212, 251 | `OpcUaDeviceWorker.cs`, `OpcUa/OpcUaConnection.cs`, `Processing/TagValuePipeline.cs` |
-| 24 Insecure setting warnings | 24.1, 24.2 | 174, 175 | `OpcUa/OpcUaConnection.cs`, `OpcUaLog` [PROPOSED] |
-| 25 UserName without protection | 25.1–25.3 | 176–178 | `OpcUaLog` [PROPOSED], `OpcUaDeviceValidator` [PROPOSED] |
 
 ## Out of scope
 
@@ -458,12 +408,12 @@ Coverage, one row per FDS group, listing every SDS line that names a line of the
 
 ## Open questions
 
-- ~~**Q-01** [BLOCKING] @ivu — Group *Scaling* (SDS-OPC-92 … 94) depends on FDS Q-02 [BLOCKING]: if TagService scales, these lines are struck. Default: keep them as Draft until FDS Q-02 is decided.~~ Resolved in 0.2.0 — owner decision 2026-12-10 (FDS Q-02): scaling stays in this service, SDS-OPC-169 … 171 added for FDS-OPC-14.4 … 14.6.
-- ~~**Q-02** [RAISE TO FDS] @ivu — Group FDS-OPC-17 names no device state for a configuration load failure, invalid settings, or a non-OPC UA device type (SDS-OPC-05, 133, 134). Default: Faulted, as in FDS Q-04 and Q-05.~~ Resolved in 0.4.0 — owner decision @ivu 2026-12-10: new device state `Misconfigured` in the shared `Scada.Domain.Devices.DeviceState` enum (approved shared change) for invalid settings, a non-OPC UA type, and a missing credential, and Faulted for a load failure (FDS-OPC-17.8 … 17.13, SDS-OPC-202 … 214, 225).
+- ~~**Q-01**~~ Resolved in 0.2.0: scaling stays in this service (SDS-OPC-169 … 171).
+- ~~**Q-02**~~ Resolved in 0.4.0: new state `Misconfigured` for invalid configuration, Faulted for a load failure (SDS-OPC-202 … 214, 225).
 - **Q-03** [RAISE TO FDS] @ivu — Which delay applies to the FDS-OPC-19.2 retry when the reconnect period itself is invalid (≤ 0)? Default: the last valid reconnect period, or 5000 ms if none (SDS-OPC-134, 184).
 - **Q-04** [RAISE TO FDS] @ivu — FDS-OPC-23.4 cannot hold when the publishing interval exceeds 1000 ms, and FDS-OPC-23.5 cannot hold when it exceeds 2000 ms. What applies? Default: `KeepAliveCount` 1 and a silence limit of max(2000 ms, 2 × publishing interval).
 - **Q-05** [RAISE TO FDS] @ivu — Which device state applies when the service itself tears down the session after a server silence (FDS-OPC-23.5), after reconnection stopped (FDS-OPC-06.6), or on a device configuration change (FDS-OPC-05.1, SDS-OPC-31)? FDS-OPC-17.7 would give Stopped. Default: keep Reconnecting (silence) or Faulted (reconnection stopped) until the next Connecting, and for a configuration change close with Stopped, then Connecting.
-- ~~**Q-06** [RAISE TO FDS] @ivu — What happens when the value queue is full, because broker acknowledgements are delayed by more than 10 s or the change rate exceeds the queue capacity? Default: discard the oldest queued values, log one Error per episode, and publish the current values (as in FDS-OPC-15.8) once the queue has drained. Since 0.3.0 a discarded value has already been recorded by `DeadbandFilter` (SDS-OPC-86), so without that republish a tag can stay stale until its value changes by the deadband.~~ Resolved in 0.5.0 — FDS 0.7.0 answers it: discard oldest (FDS-OPC-15.9) with one Warning at the start and a Warning with the count at the end of an overflow episode (FDS-OPC-15.10 … 15.12), implemented by SDS-OPC-226 … 233. The republish after an episode follows the FDS Q-45 default (SDS-OPC-234, 235), still open in the FDS.
+- ~~**Q-06**~~ Resolved in 0.5.0: discard oldest with Warnings per overflow episode (SDS-OPC-226 … 235).
 - **Q-07** [RAISE TO FDS] @ivu — FDS-OPC-23.6 (Bad within 1 s) conflicts with up to 10 s of queued values (FDS-OPC-15.4), which would also publish stale Good values after the Bad. May queued values older than the Bad be discarded? Default: yes (SDS-OPC-182). The 800 ms budget of SDS-OPC-180 also assumes the broker confirms within it, which FDS-OPC-15.4 does not guarantee.
 - **Q-08** [RAISE TO FDS] @ivu — While the broker is unavailable, values are dropped. Does FDS-OPC-20.2 require one Error entry per dropped value, or one per outage? Default: one per outage (SDS-OPC-105).
 - **Q-09** [RAISE TO FDS] @ivu — In FDS-OPC-15.8, is the "current value" the last value received from the server, or a fresh read from the server? Default: the last received value, including a Bad quality published by the service.
@@ -495,20 +445,21 @@ Coverage, one row per FDS group, listing every SDS line that names a line of the
   - That `ManagedSession` never calls `OnDataChangeNotificationAsync` with a notification from before a reconnect after raising `ConnectionState.Connected`, which SDS-OPC-69 relies on for FDS-OPC-10.4.
 - **Q-21** [RAISE TO FDS] @ivu — SDS-OPC-45 stops creating the ECC application certificates that `CreateDefaultApplicationCertificates` creates today, so ECC security policies become unavailable. Default: RSA only, as in FDS-OPC-07.2.
 - **Q-22** [RAISE TO FDS] @ivu — Which timestamp do the Bad values carry when the connection is lost before any notification or keep-alive message arrived since the device entered Connected (FDS-OPC-12.7)? Default: the time of entering Connected (SDS-OPC-173).
-- ~~**Q-23** [RAISE TO FDS] @ivu — In production the device settings come from ManagementService (SDS-OPC-04), so the `Device` section of `appsettings.json` is never read there. What does "production configuration shipped with the service" mean in FDS-OPC-03.6 and 03.7? Default: the defaults in `OpcUaSettings` (FDS-OPC-03.2, 03.5) plus the ManagementService device template, with SDS-OPC-19 and 20 kept for Development only.~~ Resolved in 0.4.0 — owner decision @ivu 2026-12-10: the shipped production configuration is the defaults, FDS-OPC-03.6 and 03.7 are struck, and SDS-OPC-19 and 20 are struck.
-- ~~**Q-24** [RAISE TO FDS] @ivu — FDS-OPC-01.4 forbids connecting a disabled device, while FDS-OPC-05.3 and FDS Q-26 let a start command override this (SDS-OPC-06, 34). Default: FDS-OPC-01.4 gains "unless a start command has been received since process start".~~ Resolved in 0.4.0 — owner decision @ivu 2026-12-10: a start command never overrides a disabled device (FDS-OPC-05.6 … 05.8). SDS-OPC-06 and 34 rewritten, SDS-OPC-200 and 201 added.
+- ~~**Q-23**~~ Resolved in 0.4.0: shipped production configuration is the defaults, SDS-OPC-19 and 20 struck.
+- ~~**Q-24**~~ Resolved in 0.4.0: a start command never overrides a disabled device (SDS-OPC-06, 34, 200, 201).
 - **Q-25** [RAISE TO FDS] @ivu — Where auto-accept is on, is a server certificate with unknown revocation status (`BadCertificateRevocationUnknown`, `BadCertificateIssuerRevocationUnknown`) or an incomplete chain (`BadCertificateChainIncomplete`) accepted? Default: refused, as only `BadCertificateUntrusted` is accepted (SDS-OPC-55, 58).
-- ~~**Q-26** [RAISE TO FDS] @ivu — How are values rounded and how is overflow handled when converting to an integer tag data type or server data type (SDS-OPC-87, 115)? Default: round to nearest with midpoints to even, and overflow is a conversion failure (Bad quality on read, `ConversionFailed` on write).~~ Resolved in 0.4.0 — owner decision @ivu 2026-12-10: overflow gives Bad quality on read (FDS-OPC-14.7) and a rejected write (FDS-OPC-16.14), and rounding is half away from zero (FDS-OPC-14.8, write side per FDS Q-41 default). Implemented by SDS-OPC-215 … 222.
-- ~~**Q-27** [RAISE TO FDS] @ivu — What is replied when the Write service call is still in flight at the reply deadline (SDS-OPC-191)? Default: `BadTimeout` at the deadline, the later server result is discarded and logged at Warning, while the server may still apply the value.~~ Resolved in 0.4.0 — owner decision @ivu 2026-12-10: outcome unknown (FDS-OPC-16.18), with the late result logged at Warning (FDS-OPC-16.19). SDS-OPC-191 rewritten, SDS-OPC-223 and 224 added.
+- ~~**Q-26**~~ Resolved in 0.4.0: overflow is Bad or rejected, rounding half away from zero (SDS-OPC-215 … 222).
+- ~~**Q-27**~~ Resolved in 0.4.0: write in flight at the cutoff gives outcome unknown (SDS-OPC-191, 223, 224).
 - **Q-28** [RAISE TO FDS] @ivu — FDS-OPC-16.15 … 16.19 use the reply deadline (5000 ms) both as the time to return the reply and as the cutoff between sent and unsent writes. The SDS decides at a 4500 ms write cutoff so the reply reaches the requester in time, so a write ready at 4600 ms is rejected and a result at 4700 ms gives outcome unknown and a late-result Warning. Default: FDS reads "by the reply deadline" in 16.16 … 16.19 as "by 4500 ms after receipt".
 - **Q-29** [RAISE TO FDS] @ivu — When a start command arrives while the device is disabled (FDS-OPC-05.6), does it still end a stop command (FDS-OPC-05.5), so that the device connects once it is enabled? Default: no, the start command is ignored entirely and a new start command is needed after enabling (SDS-OPC-200).
 - **Q-30** [RAISE TO FDS] @ivu — FDS-OPC-17.13 (Misconfigured → Connecting on a valid configuration of an enabled device) conflicts with FDS-OPC-05.5 when a stop command is in force. Default: the stop command wins and the device enters Stopped, as FDS Q-42 (a) proposes for a disabled device (SDS-OPC-209, 210).
-- **Q-31** [RAISE TO FDS] @ivu — `LinearScaler` can turn a finite value into a non-finite one, for example a raw value near `double.MaxValue` with a scale factor above 1. FDS-OPC-14.9 names only received values, and `MessageSerializer.Options` cannot write NaN or ±Infinity, so such a message would fail to serialize and be lost with an Error entry (SDS-OPC-198). Default: a non-finite scaled value is published with Bad quality and no value, as in FDS-OPC-14.9.
+- ~~**Q-31**~~ Resolved in 0.6.0: a non-finite scaled value is published Bad with no value (FDS-OPC-14.10, SDS-OPC-255).
 
 ## Changelog
 
-- 0.1.0 2026-12-10 @ivu — Initial draft (drafted by sds-writer) against FDS 0.4.0: SDS-OPC-01 … 168 cover every live FDS line, a coverage table is in Notes, and Q-01 … Q-21 are open.
-- 0.2.0 2026-12-10 @ivu — Re-baselined on FDS 0.5.0 and applied spec review (drafted by sds-writer). Owner decisions of 2026-12-10: scaling stays here (Q-01 resolved, 94 struck, 169 … 171 added for 14.4 … 14.6), Bad timestamp is the last server contact (81 re-traced to 12.7, 172, 173 added), warnings for insecure settings (174 … 178 for groups 24 and 25, no UserName-with-None check existed to remove), and 74, 80, 165 … 168 checked against the confirmed FDS Q-14 defaults. Review fixes: 800 ms Bad budget with own reader and channel (180 … 183), ServerSilent keeps Reconnecting (127, 168), only `CloseAsync` raises Stopped (128, 179), retry delay ignores periods ≤ 0 (133, 134, 184), one per-tag add routine (185, 186, 15, 33, 73, 76, 114, 187), atomic write state with a 4500 ms deadline (117, 120, 188 … 191), filter generation and record at filter time (86, 192 … 194), broker start retry and first-connect republish (103, 195, 196), bounded Bad wait on stop and shutdown (163, 164), and edits to 06, 27, 31, 34, 36, 37, 41, 42, 50, 53, 55, 56, 58, 59, 62, 97, 98, 129, 132, 137, 139, 141, 145, 151, 156, 160 … 162, 166, 167. Added Terms, Out of scope, and Q-22 … Q-27, extended Q-05, Q-07, Q-10, Q-11, Q-14, Q-15, Q-20, reclassified Q-16, Q-19, Q-21 as [RAISE TO FDS], and rebuilt the coverage table from the line references.
-- 0.3.0 2026-12-10 @ivu — Owner decision of 2026-12-10 (drafted by sds-writer): the value queue moves after conversion, filtering, and scaling, which run CPU-only in `OnDataChangeNotificationAsync`, so only broker I/O sits behind the value channel. Struck 192 … 194 and the filter generation term (FDS-OPC-10.4 stays covered by 69). `RawTagValue` [PROPOSED] is replaced by `QueuedTagValue` [PROPOSED], kept for `ReceivedAt` (150, 182) because `TagValueChanged` is the message contract. Rewrote 91, 99, 103, 138, 150, 182, named the existing `LinearScaler.TryScale` in 92, and added 197 (non-blocking callback), 198 (per-message publish isolation, FDS-OPC-19.6), and 199 (multi-writer channel options, as the callback and `BrokerAvailable` both write). Added the Queued value and Value channel terms, extended Q-06 and Q-20, and updated Notes and the coverage table.
-- 0.4.0 2026-12-10 @ivu — Re-baselined on FDS 0.6.0 (drafted by sds-writer), applying owner decisions of 2026-12-10 on Q-02, Q-23, Q-24, Q-26, and Q-27 (all resolved). Struck 19 and 20 (FDS 03.6, 03.7 struck). Re-traced 29, 30, 34 (05.3 → 05.8), 117, 118, 190 (16.4 → 16.15), 120, 188, 189 (16.4, 16.11 → 16.16 … 16.18), and 161, 162, 180 … 183 (23.1 → 23.6). Added device state `Misconfigured` as an approved shared change to `Scada.Domain.Devices.DeviceState` (202 … 214, 225), start command never overrides disabled (06, 34 rewritten, 200, 201), out-of-range and half-away-from-zero conversion (215 … 222), and outcome unknown with late-result logging (191 rewritten, 223, 224). Edited 05, 36, 87, 115, 127, 129, 133, 144, 148, and 189. Designed to FDS Q-40 … Q-44 defaults, replaced the 4500 ms "Reply deadline" term by Write cutoff, added the Configuration checks and Integer type terms, added Q-28 … Q-30, updated Q-07, Q-10, Q-14, Notes, and the coverage table.
-- 0.5.0 2026-12-10 @ivu — Re-baselined on FDS 0.7.0 and the implemented value pipeline (drafted by sds-writer). FDS 0.7.0: non-finite values are conversion failures (241, 242, 90 re-traced to 14.7 and 14.9), and value queue overflow with `DropOldest`, `itemDropped` drop counters, and one Warning at the start and end of each episode (226 … 233), designed to the FDS Q-45 (republish after an episode, 234, 235), Q-46 (episode end), Q-47 (empty the queue at outage start, 236 … 240), and Q-48 (100 re-traced) defaults. Q-06 resolved. Owner decisions of 2026-12-10: enums are integers on the wire (97 rewritten for all messages, 213 struck, 243, 244 added, Q-14 lists the numbers), `RabbitMQ.Client` 7.3.0 per ADR-0001 cited in 95 … 105, 195, 196 with ADR-0002 as follow-up, and the .NET runtime ≥ 10.0.16 base image and `System.Text.Json` 11.0.1 pin for advisory GHSA-jhxf-6qff-p2jg (245, 246). Implementer feedback accepted as design fixes: `RabbitMq:Uri` with credentials from environment or user secrets only (247, 248), durable topic exchange declaration (249), `PublishBatchAsync` with confirmed count and `BrokerAvailable` replacing `PublishAsync` (250, Notes), `PublishAllBadAsync(tags, timestamp)` with the worker passing the tags (212, 162, Notes), timestamp fallback in `TagValuePipeline.Process` (79), unconfirmed Bad bounded only by 163 and 164 (251), 181 restated as the next-batch target for the deferred separate Bad `IChannel`, unspecified timestamp kind as UTC (98), Boolean to integer (252), `DataType.Byte` as `System.Byte` (253, Q-19 updated), and eviction of removed tags' current values (254). Also allowed the value channel's internal lock in 197 and rewrote 96 and 99 to the code names. Removed `[PROPOSED]` from `TagValuePipeline`, `Process`, `PublishAllBadAsync`, `TagValueConverter`, `QueuedTagValue`, the value channel, `Publishing:QueueCapacity`, `Publishing:MaxBatchSize`, `RabbitMqTagValuePublisher`, `RabbitMQ.Client`, `scada.tag-values`, `tag.{TagId}`, `MessageSerializer.Options`, `PublishBatchAsync`, `BrokerAvailable`, and the 5000 ms start retry. Added the terms Non-finite value, Current value, Overflow episode, Drop counters, Republish-pending flag, and Broker-down flag, added Q-31, and updated Notes and the coverage table.
+- 0.1.0 2026-12-10 @ivu — Initial draft against FDS 0.4.0, SDS-OPC-01 … 168 covering every live FDS line.
+- 0.2.0 2026-12-10 @ivu — Re-baselined on FDS 0.5.0 with spec review fixes: scaling stays here (169 … 171), Bad timestamp is last server contact (172, 173), insecure-setting warnings (174 … 178), Bad reader budget (180 … 183), write state (188 … 191).
+- 0.3.0 2026-12-10 @ivu — Value queue moved after conversion, filtering, and scaling, replacing `RawTagValue` with `QueuedTagValue`, struck 192 … 194, added 197 … 199, rewrote 91, 99, 103, 138, 150, 182.
+- 0.4.0 2026-12-10 @ivu — Re-baselined on FDS 0.6.0: struck 19 and 20, added state `Misconfigured` (202 … 214, 225), start never overrides disabled (200, 201), integer conversion and overflow (215 … 222), outcome unknown (223, 224).
+- 0.5.0 2026-12-10 @ivu — Re-baselined on FDS 0.7.0 and the implemented pipeline: non-finite values (241, 242), value queue overflow (226 … 240), integer enums on the wire (243, 244), RabbitMQ per ADR-0001 (247 … 250), image and package pins (245, 246), 251 … 254.
+- 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.
