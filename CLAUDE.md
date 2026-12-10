@@ -38,6 +38,11 @@ Work at one level at a time, using the matching subagent when available:
 
 ---
 
+## Scope: a product, not a site
+We build a SCADA **product**; we don't operate a plant. Specs state what the product must do or enable. Site procedures (announcing downtime, alarm philosophy, staffing) and site performance figures that depend on customer configuration (for example the alarm rate per operator) are not product requirements. Where a site needs them, specify the supporting product capability instead (for example "measure and report the alarm rate").
+
+---
+
 ## Writing rules (summary)
 - **One line, one `shall`,** using the EARS patterns: *When … / While … / If …, then … / Where …, the `<system>` shall …*
 - No `;`, no "and/or", no "etc.", and no vague words. Use numbers with units.

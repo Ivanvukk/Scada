@@ -4,8 +4,8 @@ level: URS
 area: SYS
 status: Draft
 owner: "@ivu"
-version: 0.2.0
-last_updated: 2026-12-09
+version: 0.3.0
+last_updated: 2026-12-10
 ---
 
 # System-wide — User Requirements
@@ -27,6 +27,7 @@ The roles, shared terms, and quality needs that apply to the whole SCADA system 
 ### Other terms
 - **Site:** one plant installation of the system.
 - **Device:** a PLC or other field controller that the system reads values from or writes values to.
+- **Connection (of a device):** the system's ability to read values from the device. It counts as lost whenever the system cannot read the device, whether the cause lies in the device, the network, or the SCADA system itself.
 - **Tag:** one named process signal of a device, for example a tank level.
 - **Value:** the reading of one tag at one moment.
 - **Raw value:** a value as read from the device, before any averaging or summarizing.
@@ -63,7 +64,7 @@ The roles, shared terms, and quality needs that apply to the whole SCADA system 
 - **URS-SYS-10** The system shall be available at least 99.5 % of each calendar month, not counting planned downtime.
 - ~~**URS-SYS-11** Each planned downtime shall be announced to all users at least the announcement period before it starts.~~ Removed in 0.2.0 — announcing planned downtime is a site procedure, not a product requirement.
 - **URS-SYS-12** When the cause of an outage is removed, the system shall meet all requirements of this URS again within 1 min without user action.
-- **URS-SYS-13** If an outage lasts at most 1 h, then the system shall store in history every value it read from devices during the outage.
+- ~~**URS-SYS-13** If an outage lasts at most 1 h, then the system shall store in history every value it read from devices during the outage.~~ Removed in 0.3.0 — during an outage the system cannot read devices either, so there are no values to store; the resulting gap is covered by URS-SYS-16.
 
 ### Data retention and integrity
 - **URS-SYS-14** The system shall keep raw values in history for at least 1 year.
@@ -101,3 +102,4 @@ None.
 ## Changelog
 - 0.1.0 2026-12-09 @ivu — Initial draft with roles, terms, and system-wide quality needs as decided by the owner.
 - 0.2.0 2026-12-09 @ivu — Resolved Q-01 (dropped), Q-02, Q-03, Q-04 (moot), Q-05, and Q-06 as decided by the owner. Removed URS-SYS-11 and URS-SYS-25, and the term "Announcement period", because the product URS covers the SCADA product, not site procedures or site performance. Defined "Write-permitted role", excluded planned downtime from URS-SYS-10, narrowed URS-SYS-20 to successful logins, and added URS-SYS-26 to URS-SYS-28.
+- 0.3.0 2026-12-10 @ivu — Removed URS-SYS-13 as decided by the owner, because an outage leaves no device values to store. Kept the term "Outage" (used by URS-SYS-12). Added the term "Connection (of a device)" so that URS-SYS-05 also covers losing the device connection through a fault inside the SCADA system.
