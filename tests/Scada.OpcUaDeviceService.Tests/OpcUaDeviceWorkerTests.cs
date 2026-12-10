@@ -298,6 +298,48 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-OPC-04.7")]
+    [Trait("Requirement", "SDS-OPC-257")]
+    [Trait("Requirement", "SDS-OPC-208")]
+    public async Task Missing_credential_is_read_again_after_one_reconnect_period()
+    {
+        var device = FakeDeviceConfigurationProvider.ValidDevice();
+        device.Authentication = DeviceAuthentication.UserName;
+        device.CredentialId = Guid.NewGuid();
+        device.ReconnectPeriod = 7000;
+        _config.Configuration = new DeviceConfiguration(device, []);
+
+        await StartAsync();
+
+        await EventuallyState(DeviceState.Misconfigured);
+        Assert.Equal(TimeSpan.FromMilliseconds(7000), await _time.NextTimerAsync());
+        _config.Configuration = new DeviceConfiguration(FakeDeviceConfigurationProvider.ValidDevice(), []);
+        _time.Fake.Advance(TimeSpan.FromMilliseconds(7000));
+
+        await EventuallyState(DeviceState.Connected);
+        Assert.Equal(2, _config.LoadCount);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-02.11")]
+    [Trait("Requirement", "SDS-OPC-256")]
+    public async Task Invalid_tag_leaves_the_device_valid_and_connecting()
+    {
+        var zeroScanRate = FakeDeviceConfigurationProvider.ActiveTag();
+        zeroScanRate.ScanRate = 0;
+        var negativeDeadband = FakeDeviceConfigurationProvider.ActiveTag();
+        negativeDeadband.Deadband = -1;
+        var valid = FakeDeviceConfigurationProvider.ActiveTag();
+        _config.Configuration = new DeviceConfiguration(FakeDeviceConfigurationProvider.ValidDevice(), [zeroScanRate, negativeDeadband, valid]);
+
+        await StartAsync();
+
+        await EventuallyState(DeviceState.Connected);
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("invalid configuration"));
+        Assert.Equal([zeroScanRate.Id, negativeDeadband.Id, valid.Id], LastConnection.ConnectedTags!.Select(t => t.Id));
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-OPC-17.10")]
     [Trait("Requirement", "SDS-OPC-206")]
     public async Task Credential_exception_from_connecting_is_misconfigured_not_faulted()

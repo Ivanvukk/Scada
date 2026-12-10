@@ -20,12 +20,14 @@ public sealed class OpcUaUserIdentityFactoryTests
         { null, null, "CredentialId" },
         { Guid.NewGuid(), null, "Credential" },
         { Guid.NewGuid(), new DeviceCredential { Password = "x" }, "UserName" },
-        { Guid.NewGuid(), new DeviceCredential { UserName = "operator", Password = "" }, "Password" }
+        { Guid.NewGuid(), new DeviceCredential { UserName = "operator", Password = "" }, "Password" },
+        { Guid.NewGuid(), new DeviceCredential { UserName = "operator", Password = null }, "Password" }
     };
 
     [Theory]
     [MemberData(nameof(MissingItems))]
     [Trait("Requirement", "FDS-OPC-04.5")]
+    [Trait("Requirement", "FDS-OPC-04.6")]
     [Trait("Requirement", "FDS-OPC-17.10")]
     [Trait("Requirement", "SDS-OPC-27")]
     [Trait("Requirement", "SDS-OPC-28")]
@@ -50,5 +52,24 @@ public sealed class OpcUaUserIdentityFactoryTests
 
         await factory.CheckCredentialAsync(UserNameDevice(Guid.NewGuid()), CancellationToken.None);
         await factory.CheckCredentialAsync(FakeDeviceConfigurationProvider.ValidDevice(), CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-04.8")]
+    [Trait("Requirement", "SDS-OPC-24")]
+    [Trait("Requirement", "SDS-OPC-27")]
+    public async Task Credential_error_never_contains_a_secret()
+    {
+        var userName = new OpcUaUserIdentityFactory(new FakeCredentialProvider(new DeviceCredential { Password = "pw-secret-1" }));
+        var certificateDevice = UserNameDevice(Guid.NewGuid());
+        certificateDevice.Authentication = DeviceAuthentication.Certificate;
+        var certificate = new OpcUaUserIdentityFactory(new FakeCredentialProvider(new DeviceCredential { CertificatePassword = "pfx-secret-2" }));
+
+        var first = await Assert.ThrowsAsync<CredentialException>(() => userName.CheckCredentialAsync(UserNameDevice(Guid.NewGuid()), CancellationToken.None));
+        var second = await Assert.ThrowsAsync<CredentialException>(() => certificate.CheckCredentialAsync(certificateDevice, CancellationToken.None));
+
+        Assert.Equal(("UserName", "CertificatePath"), (first.MissingItem, second.MissingItem));
+        Assert.DoesNotContain("pw-secret-1", first.ToString());
+        Assert.DoesNotContain("pfx-secret-2", second.ToString());
     }
 }

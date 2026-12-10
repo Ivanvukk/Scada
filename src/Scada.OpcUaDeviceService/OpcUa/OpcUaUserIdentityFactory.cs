@@ -74,7 +74,7 @@ public sealed class OpcUaUserIdentityFactory(ICredentialProvider credentialProvi
                 throw new CredentialException(device.Name, nameof(DeviceCredential.UserName));
             }
 
-            // SDS-OPC-28 — Empty password is a missing item
+            // SDS-OPC-28 — Null or empty password is a missing item
             if (string.IsNullOrEmpty(credential.Password))
             {
                 throw new CredentialException(device.Name, nameof(DeviceCredential.Password));

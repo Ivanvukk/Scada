@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Opc.Ua;
 using Opc.Ua.Client;
 using Opc.Ua.Client.Subscriptions;
+using MonitoredItemOptions = Opc.Ua.Client.Subscriptions.MonitoredItems.MonitoredItemOptions;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Processing;
@@ -27,6 +28,8 @@ public sealed class OpcUaConnection(
     private readonly ConcurrentDictionary<string, Tag> _tagsByItemName = new();
     private ManagedSession? _session;
     private ISubscription? _subscription;
+    // SDS-OPC-258, SDS-OPC-259 — Device settings applied to every added item
+    private OpcUaSettings? _settings;
     // SDS-OPC-42 — Completion of the connection
     private readonly TaskCompletionSource<ConnectionEndReason> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -43,6 +46,7 @@ public sealed class OpcUaConnection(
         // SDS-OPC-124 — Connecting as the first action
         StateChanged?.Invoke(DeviceState.Connecting);
 
+        _settings = settings;
         var configuration = await applicationFactory.CreateAsync(settings, cancellationToken);
 
         var builder = new ManagedSessionBuilder(configuration, telemetry)
@@ -153,14 +157,12 @@ public sealed class OpcUaConnection(
     /// <param name="subscription">Subscription of the session.</param>
     /// <param name="tag">Active tag to monitor.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    // SDS-OPC-185 — Only routine that adds a monitored item
+    // SDS-OPC-185, SDS-OPC-260 — Only routine that adds a monitored item, no tag limit
     internal ValueTask AddTagAsync(ISubscription subscription, Tag tag, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (subscription.TryAddMonitoredItem(ItemName(tag), NodeId.Parse(tag.Address), options => options with
-        {
-            SamplingInterval = TimeSpan.FromMilliseconds(tag.ScanRate)
-        }, out _))
+        var settings = _settings;
+        if (subscription.TryAddMonitoredItem(ItemName(tag), NodeId.Parse(tag.Address), options => ItemOptions(options, tag, settings), out _))
         {
             TrackTag(tag);
         }
@@ -170,6 +172,32 @@ public sealed class OpcUaConnection(
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Sets the monitored item options of one tag from the tag and the device settings.
+    /// </summary>
+    /// <param name="options">Options initialized with the tag's node id.</param>
+    /// <param name="tag">Active tag to monitor.</param>
+    /// <param name="settings">Device settings, or <c>null</c> before a connection was made.</param>
+    /// <returns>The options for the monitored item.</returns>
+    internal static MonitoredItemOptions ItemOptions(MonitoredItemOptions options, Tag tag, OpcUaSettings? settings)
+    {
+        options = options with { SamplingInterval = TimeSpan.FromMilliseconds(tag.ScanRate) };
+
+        // SDS-OPC-258 — Queue size only when configured
+        if (settings?.QueueSize is { } queueSize)
+        {
+            options = options with { QueueSize = queueSize };
+        }
+
+        // SDS-OPC-259 — Overflow policy only when configured
+        if (settings?.DiscardOldest is { } discardOldest)
+        {
+            options = options with { DiscardOldest = discardOldest };
+        }
+
+        return options;
     }
 
     /// <summary>

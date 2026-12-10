@@ -33,6 +33,19 @@ public sealed class OpcUaSettings
     public bool AutoAcceptUntrustedCertificates { get; set; }
 
     /// <summary>
+    /// Server queue size requested for every monitored item, or <c>null</c> for the server default.
+    /// </summary>
+    // SDS-OPC-258 — Device-wide monitored item queue size
+    public uint? QueueSize { get; set; }
+
+    /// <summary>
+    /// Queue overflow policy requested for every monitored item: <c>true</c> discards the oldest value,
+    /// <c>false</c> the newest, <c>null</c> keeps the server default.
+    /// </summary>
+    // SDS-OPC-259 — Device-wide monitored item overflow policy
+    public bool? DiscardOldest { get; set; }
+
+    /// <summary>
     /// Checks the settings and returns all problems found.
     /// </summary>
     /// <returns>Validation errors; empty when the settings are valid.</returns>

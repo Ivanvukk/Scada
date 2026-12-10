@@ -50,4 +50,14 @@ public sealed class OpcUaDeviceValidatorTests
         Assert.Empty(errors);
         Assert.Equal("opc.tcp://localhost:4840", settings!.EndpointUrl);
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-02.11")]
+    [Trait("Requirement", "SDS-OPC-256")]
+    public void Validation_takes_no_tags_so_an_invalid_tag_adds_no_error()
+    {
+        var parameters = typeof(OpcUaDeviceValidator).GetMethod(nameof(OpcUaDeviceValidator.Validate))!.GetParameters();
+
+        Assert.DoesNotContain(parameters, p => p.ParameterType.ToString().Contains("Tag", StringComparison.Ordinal));
+    }
 }

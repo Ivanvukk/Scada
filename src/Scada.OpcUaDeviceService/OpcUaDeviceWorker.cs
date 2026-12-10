@@ -115,7 +115,7 @@ public sealed class OpcUaDeviceWorker(
         _device = device;
         // SDS-OPC-233 — Device name for the overflow Warnings
         pipeline.DeviceName = device.Name;
-        // SDS-OPC-184 — Retry delay takes a positive reconnect period
+        // SDS-OPC-184, SDS-OPC-257 — Retry delay takes a positive reconnect period
         if (device.ReconnectPeriod > 0)
         {
             _retryDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod);

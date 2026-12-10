@@ -170,6 +170,7 @@ public sealed class TagValueConverterTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "FDS-OPC-14.13")]
     [Trait("Requirement", "SDS-OPC-88")]
     public void Localized_text_is_converted_to_its_text()
     {
@@ -180,6 +181,7 @@ public sealed class TagValueConverterTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "FDS-OPC-14.14")]
     [Trait("Requirement", "SDS-OPC-88")]
     public void Date_time_is_converted_to_an_iso_8601_utc_string()
     {
@@ -192,6 +194,7 @@ public sealed class TagValueConverterTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "FDS-OPC-14.11")]
     [Trait("Requirement", "FDS-OPC-14.2")]
     [Trait("Requirement", "SDS-OPC-89")]
     public void Arrays_are_conversion_failures()
@@ -204,6 +207,7 @@ public sealed class TagValueConverterTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "FDS-OPC-14.12")]
     [Trait("Requirement", "FDS-OPC-14.2")]
     [Trait("Requirement", "SDS-OPC-89")]
     public void Extension_objects_are_conversion_failures()

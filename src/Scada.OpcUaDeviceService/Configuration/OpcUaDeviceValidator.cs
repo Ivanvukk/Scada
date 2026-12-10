@@ -14,7 +14,7 @@ public static class OpcUaDeviceValidator
     /// <param name="device">Device to validate.</param>
     /// <param name="settings">The deserialized settings, or <c>null</c> when they cannot be read.</param>
     /// <returns>Validation errors; empty when the configuration is valid.</returns>
-    // SDS-OPC-13 — Device and settings errors in one list
+    // SDS-OPC-13, SDS-OPC-256 — Device and settings errors in one list, none per tag
     public static IReadOnlyList<string> Validate(Device device, out OpcUaSettings? settings)
     {
         var errors = new List<string>();

@@ -447,6 +447,22 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
         Assert.False(_factory.Publisher.TryGetBatch(out _));
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.11")]
+    [Trait("Requirement", "FDS-OPC-14.12")]
+    [Trait("Requirement", "SDS-OPC-89")]
+    [Trait("Requirement", "SDS-OPC-90")]
+    public void Array_and_structure_values_are_published_bad_with_no_value()
+    {
+        var pipeline = _factory.Create();
+
+        var array = Process(pipeline, PipelineFactory.NewTag(DataType.Double), new Variant(new ArrayOf<double>(new[] { 1.0, 2.0 })));
+        var structure = Process(pipeline, PipelineFactory.NewTag(DataType.String), new Variant(new ExtensionObject()));
+
+        Assert.Equal((Quality.Bad, (object?)null), (array!.Message.Quality, array.Message.Value));
+        Assert.Equal((Quality.Bad, (object?)null), (structure!.Message.Quality, structure.Message.Value));
+    }
+
     [Theory]
     [InlineData(double.NaN, DataType.Boolean)]
     [InlineData(double.PositiveInfinity, DataType.Float)]

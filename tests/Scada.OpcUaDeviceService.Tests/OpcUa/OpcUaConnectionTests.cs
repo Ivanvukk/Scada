@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Opc.Ua;
 using Opc.Ua.Client.Subscriptions;
+using Opc.Ua.Client.Subscriptions.MonitoredItems;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.Processing;
@@ -46,6 +47,56 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
     private ValueTask Notify(OpcUaConnection connection, params DataValueChange[] changes)
         => connection.OnDataChangeNotificationAsync(null!, 1, _factory.Now, changes, default, []);
+
+    private static MonitoredItemOptions ItemOptions(OpcUaSettings? settings)
+        => OpcUaConnection.ItemOptions(new MonitoredItemOptions { StartNodeId = NodeId.Parse("ns=2;s=Level") },
+            new Tag { ScanRate = 250 }, settings);
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-10.8")]
+    [Trait("Requirement", "FDS-OPC-10.9")]
+    [Trait("Requirement", "SDS-OPC-258")]
+    [Trait("Requirement", "SDS-OPC-259")]
+    public void Configured_queue_size_and_overflow_policy_are_requested_for_the_monitored_item()
+    {
+        var discardOldest = ItemOptions(new OpcUaSettings { QueueSize = 10, DiscardOldest = true });
+        var discardNewest = ItemOptions(new OpcUaSettings { QueueSize = 1, DiscardOldest = false });
+
+        Assert.Equal((10u, true), (discardOldest.QueueSize, discardOldest.DiscardOldest));
+        Assert.Equal((1u, false), (discardNewest.QueueSize, discardNewest.DiscardOldest));
+        Assert.Equal(TimeSpan.FromMilliseconds(250), discardOldest.SamplingInterval);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-10.10")]
+    [Trait("Requirement", "FDS-OPC-10.11")]
+    [Trait("Requirement", "SDS-OPC-258")]
+    [Trait("Requirement", "SDS-OPC-259")]
+    public void Unconfigured_queue_size_and_overflow_policy_keep_the_sdk_defaults()
+    {
+        var defaults = new MonitoredItemOptions { StartNodeId = NodeId.Parse("ns=2;s=Level") };
+
+        var options = ItemOptions(new OpcUaSettings());
+
+        Assert.Equal((defaults.QueueSize, defaults.DiscardOldest), (options.QueueSize, options.DiscardOldest));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-22.9")]
+    [Trait("Requirement", "SDS-OPC-260")]
+    public async Task One_thousand_active_tags_are_all_added_as_monitored_items()
+    {
+        var connection = CreateConnection(_factory.Create());
+        var subscription = new RecordingSubscription();
+        var tags = Enumerable.Range(0, 1000).Select(i => new Tag { Id = Guid.NewGuid(), Address = $"ns=2;i={i + 1}", ScanRate = 1000 }).ToList();
+
+        foreach (var tag in tags)
+        {
+            await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+        }
+
+        Assert.Equal(tags.Select(t => t.Id.ToString()), subscription.Added.Select(a => a.Name));
+    }
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-15.4")]
