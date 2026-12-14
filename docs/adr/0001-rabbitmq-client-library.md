@@ -9,7 +9,7 @@
 
 Device services publish tag value changes to RabbitMQ (`.doc/Infrastructure.md`). They also receive configuration changes, start and stop commands, and write requests from it. The OPC UA device service has demanding, very specific messaging rules (FDS `opc-ua-device.fds.md`, SDS `opc-ua-device.sds.md`):
 
-- High throughput with low latency: 10,000 value changes per second, each published within 100 ms of the server notification (FDS-OPC-22.3, 22.4).
+- High throughput with low latency: 1,000 value changes per second, each published within 100 ms of the server notification (FDS-OPC-22.8, 22.4; FDS-OPC-22.3 with 10,000 was struck in FDS 0.9.0).
 - Publisher confirms, batch publishing, and per-message failure isolation (SDS-OPC-98 … 105, 198).
 - No buffering during a broker outage. Only current values are republished when the broker returns (FDS-OPC-15.8, owner decision 2026-12-10).
 - Bad-quality values overtake queued values, and stale queued values are dropped (FDS-OPC-23.6, SDS-OPC-162, 182).

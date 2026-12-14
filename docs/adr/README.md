@@ -5,3 +5,4 @@ One file per decision: `NNNN-short-title.md`. Numbers are permanent. A supersede
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0001](0001-rabbitmq-client-library.md) | Use RabbitMQ.Client behind our own interfaces for device service messaging | Accepted | 2026-12-10 |
+| [0002](0002-message-wire-contract.md) | Message wire contract between device services and the other services | Accepted | 2026-12-14 |

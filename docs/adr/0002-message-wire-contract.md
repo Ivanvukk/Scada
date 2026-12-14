@@ -1,0 +1,152 @@
+# ADR-0002: Message wire contract between device services and the other services
+
+- **Status:** Accepted
+- **Date:** 2026-12-14
+- **Decided by:** @ivu
+- **Applies to:** every service that sends or receives the messages below: device services (first: `Scada.OpcUaDeviceService`), TagService, HistorianService, AlarmService, and ManagementService.
+- **Follows:** [ADR-0001](0001-rabbitmq-client-library.md), which chose the client library and made the wire contract library-neutral.
+
+## Context
+
+ADR-0001 left the concrete names and message bodies to a follow-up ADR. Until now they are only `[PROPOSED]` in the OPC UA device SDS (`opc-ua-device.sds.md`, open question Q-14). Several services must use exactly the same names, fields, and enum numbers, and some of them may use another client library (ADR-0001, *Scope*). Without one shared record, every service would copy the contract from one service's design, and a change in that design would silently break the others.
+
+Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3), which AlarmService needs to raise the configuration-error alarm (URS-DAQ-09), and loading the configuration from ManagementService (FDS-OPC-01.2).
+
+## Decision
+
+### 1. General rules
+
+1. Bodies are UTF-8 JSON with content type `application/json` (ADR-0001).
+2. Field names are camelCase. Readers ignore fields they do not know.
+3. **Every enum is sent as its integer value**, never as text (owner decision 2026-12-10). The numbers in section 4 are part of the contract and never change. New values are only appended. A reader that receives an unknown number treats it as unknown and does not fail.
+4. Timestamps are ISO 8601 in UTC with a `Z` suffix, for example `2026-12-14T09:30:00.125Z`.
+5. Ids (`tagId`, `deviceId`) are GUIDs in their standard text form.
+6. AMQP properties used: `content-type`, `message-id`, `timestamp`, and, for request and reply, `correlation-id` and `reply-to`. Command messages also set `type` to the message name of section 3.
+7. A change that removes or renames a field, changes a field's type, or renumbers an enum value is breaking. It needs a new ADR.
+
+### 2. Exchanges and queues
+
+**`scada.tag-values`**: tag values from device services
+
+- Kind: topic exchange, durable.
+- Declared by: the publishing device service.
+- Routing key: `tag.{tagId}`.
+- Messages: `TagValueChanged`.
+- Readers: TagService, HistorianService, and AlarmService. Each binds its own queue.
+- Delivery: transient (delivery mode 1). Messages are kept in memory only.
+- Reader queues: classic queues, never quorum queues, because quorum queues write every message to disk.
+
+**`scada.device-state`**: device state and heartbeat
+
+- Kind: topic exchange, durable.
+- Declared by: the publishing device service.
+- Routing key: `device.{deviceId}`.
+- Messages: `DeviceStateMessage`.
+- Readers: AlarmService, ManagementService, and the component that watches for silent services.
+- Delivery: transient (delivery mode 1). The next message, at most 1 s later, replaces a lost one.
+
+**`scada.device.{deviceId}`**: commands to one device service
+
+- Kind: queue, durable.
+- Declared by: the device service it belongs to.
+- Sent through: the default exchange.
+- Messages: `DeviceConfigurationChanged`, `TagConfigurationChanged`, `StartDevice`, `StopDevice`.
+- Reader: that device service only.
+
+**`scada.device.{deviceId}.write`**: write requests to one device service
+
+- Kind: queue, non-durable.
+- Declared by: the device service it belongs to.
+- Sent through: the default exchange.
+- Messages: `WriteValueRequest`. The reply, `WriteValueResponse`, goes to the request's `reply-to`.
+- Reader: that device service only.
+
+A write is never repeated (FDS-OPC-16.12, ADR-0001): the device service acknowledges a write request on receipt, before it writes, so the broker never redelivers it.
+
+Why tag values and device state are transient: only the current value matters, and nothing is buffered while the broker is down (FDS-OPC-15.8). A value kept on disk across a broker restart would be stale when it arrives. Writing about 10,000 messages per second to disk (FDS-OPC-22.6) would also make the broker's disk the bottleneck and endanger the 100 ms publish limit (FDS-OPC-22.4). The exchanges stay durable: that keeps only their definition and bindings across a restart and costs nothing per message.
+
+### 3. Message bodies
+
+**`TagValueChanged`** on `scada.tag-values`: one value of one tag.
+
+```json
+{ "tagId": "…", "value": 12.5, "quality": 0, "timestamp": "2026-12-14T09:30:00.125Z" }
+```
+
+`value` is a JSON number, boolean, or string, or `null` when `quality` is Bad (SDS Q-10). A scaled value is a number (SDS Q-13).
+
+**`DeviceStateMessage`** on `scada.device-state`: sent on every state change and at least every 1 s as a heartbeat (FDS-OPC-18.2, 18.3).
+
+```json
+{ "deviceId": "…", "state": 5, "timestamp": "2026-12-14T09:30:00.000Z" }
+```
+
+**Commands** on `scada.device.{deviceId}`, from ManagementService. The `type` property names the message. The bodies carry no configuration. The device service loads the current configuration over HTTPS (section 5), so ManagementService stays the only source of configuration.
+
+```json
+{ "deviceId": "…" }
+```
+
+**`WriteValueRequest`** on `scada.device.{deviceId}.write`, from TagService:
+
+```json
+{ "tagId": "…", "value": 42, "requestTimestamp": "2026-12-14T09:30:00.000Z" }
+```
+
+**`WriteValueResponse`** to `reply-to`, with the request's `correlation-id`, within the reply deadline of 5000 ms (FDS-OPC-16.15):
+
+```json
+{ "result": 0, "statusCode": 0, "reason": null }
+```
+
+`statusCode` is the OPC UA status code from the server when `result` is ServerStatus. Otherwise it is `null`. `reason` is set only when `result` is Rejected.
+
+### 4. Enum values on the wire
+
+- **`Quality`:** Good 0, Bad 1, Uncertain 2.
+- **`DeviceState`:** Stopped 0, Connecting 1, Connected 2, Reconnecting 3, Faulted 4, Misconfigured 5.
+- **`WriteResult`:** ServerStatus 0, Rejected 1, OutcomeUnknown 2.
+- **`WriteRejectReason`:** UnknownTag 0, TagDisabled 1, InputTag 2, ReadOnly 3, NotConnected 4, RequestTooOld 5, ConversionFailed 6, OutOfRange 7, Timeout 8.
+
+`OutcomeUnknown` is a result, never a rejection reason (SDS-OPC-223). If SDS Q-12 adds `ServerDataTypeUnknown`, it becomes `WriteRejectReason` 9.
+
+### 5. Configuration endpoint
+
+- `GET /api/devices/{deviceId}/configuration` on ManagementService, over HTTPS.
+- It returns the device and the device's tags as one JSON document, following the rules of section 1.
+- A device service calls it at start, after each `DeviceConfigurationChanged` or `TagConfigurationChanged`, and while Misconfigured (FDS-OPC-17.21).
+
+### 6. Where the contract lives
+
+This ADR is the source of truth. Each service keeps the names in one place of its own (ADR-0001, point 3). In the OPC UA device service that place is `Messaging/MessageContracts.cs`. Each service tests its serialized bodies against the examples above.
+
+## Decided with this ADR
+
+These points were new in this ADR, not yet in any spec, and accepted by the owner on 2026-12-14:
+
+1. **Routing key `device.{deviceId}`** on `scada.device-state`. Readers can bind to one device or to all (`device.*`).
+2. **`DeviceStateMessage` body:** `deviceId`, `state` and `timestamp`, with no error text. The reason for Misconfigured stays in the logs (URS-DAQ-10).
+3. **Command bodies carry only `deviceId`.** The device service reloads the configuration over HTTPS.
+4. **`WriteRejectReason` as an enum with the numbers above.** The order follows the SDS lines SDS-OPC-108 … 113, 116, 221, 189.
+5. **Queue durability:** the command queue is durable, so a stop command is not lost while the service restarts. The write queue is non-durable, because a write after a restart would exceed the reply deadline anyway.
+6. **No authentication scheme is decided here** for the HTTPS endpoint or for broker users. That needs a separate decision.
+
+## Consequences
+
+- **Positive:**
+  - Every service, whatever its client library, implements the same documented contract.
+  - The OPC UA SDS can drop `[PROPOSED]` from these names and close Q-14.
+  - The device state message and configuration loading can be implemented.
+- **Negative:**
+  - Changing a name or an enum number now needs an ADR.
+  - Each service keeps its own copy of the names and checks it against this ADR with tests.
+  - There is no shared contracts package yet.
+- **Neutral:** a shared contracts package (for example `Scada.Contracts`) can come later without changing the wire format.
+
+## Follow-up
+
+- Update the OPC UA SDS:
+  - cite ADR-0002 in the messaging lines (SDS-OPC-96, 97, 106, 118, 131, 243, 244, 249);
+  - remove `[PROPOSED]` from the names fixed here;
+  - resolve Q-14.
+- Specify the same contract in the TagService, AlarmService, HistorianService, and ManagementService specs when they are written.
