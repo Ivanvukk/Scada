@@ -8,6 +8,12 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 public sealed class OpcUaSettings
 {
     /// <summary>
+    /// Silence limit in milliseconds at or below which the settings are invalid.
+    /// </summary>
+    // SDS-OPC-267 — Lower bound of the silence limit
+    internal const int MinSilenceLimit = 1000;
+
+    /// <summary>
     /// Server endpoint URL (e.g., "opc.tcp://plc01:4840").
     /// </summary>
     public string EndpointUrl { get; set; } = string.Empty;
@@ -15,23 +21,34 @@ public sealed class OpcUaSettings
     /// <summary>
     /// Message security mode. The most secure matching endpoint is selected.
     /// </summary>
+    // SDS-OPC-17 — Default security mode SignAndEncrypt
     public OpcUaSecurityMode SecurityMode { get; set; } = OpcUaSecurityMode.SignAndEncrypt;
 
     /// <summary>
     /// Interval in milliseconds at which the server sends subscription notifications.
     /// </summary>
-    public int PublishingInterval { get; set; } = 1000;
+    // SDS-OPC-18 — Default publishing interval 500 ms
+    public int PublishingInterval { get; set; } = 500;
 
     /// <summary>
     /// Session timeout in milliseconds.
     /// </summary>
+    // SDS-OPC-17 — Default session timeout 60000 ms
     public int SessionTimeout { get; set; } = 60000;
 
     /// <summary>
     /// Whether untrusted server certificates are accepted automatically.
     /// Use only for development.
     /// </summary>
+    // SDS-OPC-17 — Auto-accept off by default
     public bool AutoAcceptUntrustedCertificates { get; set; }
+
+    /// <summary>
+    /// Longest time in milliseconds without a notification or keep-alive message from the server
+    /// before the connection is treated as lost.
+    /// </summary>
+    // SDS-OPC-266 — Default silence limit 2000 ms
+    public int SilenceLimit { get; set; } = 2000;
 
     /// <summary>
     /// Server queue size requested for every monitored item, or <c>null</c> for the server default.
@@ -50,6 +67,7 @@ public sealed class OpcUaSettings
     /// Checks the settings and returns all problems found.
     /// </summary>
     /// <returns>Validation errors; empty when the settings are valid.</returns>
+    // SDS-OPC-08 — Endpoint scheme, publishing interval, and session timeout checks
     public IReadOnlyList<string> Validate()
     {
         var errors = new List<string>();
@@ -68,6 +86,24 @@ public sealed class OpcUaSettings
         if (SessionTimeout <= 0)
         {
             errors.Add("SessionTimeout must be greater than 0.");
+        }
+
+        // SDS-OPC-09 — Security mode must be a defined value
+        if (!Enum.IsDefined(SecurityMode))
+        {
+            errors.Add($"SecurityMode '{SecurityMode}' is not None, Sign, or SignAndEncrypt.");
+        }
+
+        // SDS-OPC-267 — Silence limit above the 1000 ms keep-alive interval
+        if (SilenceLimit <= MinSilenceLimit)
+        {
+            errors.Add($"SilenceLimit must be greater than {MinSilenceLimit} ms.");
+        }
+
+        // SDS-OPC-270 — Silence limit above two publishing intervals
+        if ((long)SilenceLimit <= 2L * PublishingInterval)
+        {
+            errors.Add("SilenceLimit must be greater than 2 x PublishingInterval.");
         }
 
         return errors;
