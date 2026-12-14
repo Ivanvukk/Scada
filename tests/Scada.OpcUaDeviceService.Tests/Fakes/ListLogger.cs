@@ -33,7 +33,8 @@ internal sealed class ListLogger<T> : ILogger<T>
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
         Entries.Enqueue((logLevel, exception, formatter(state, exception)));
-        Properties.Enqueue(state as IReadOnlyList<KeyValuePair<string, object?>> ?? []);
+        // Copy: source-generated log states may be pooled and cleared after the call.
+        Properties.Enqueue(state is IEnumerable<KeyValuePair<string, object?>> properties ? properties.ToArray() : []);
         _levels.Writer.TryWrite(logLevel);
     }
 }
