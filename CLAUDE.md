@@ -83,6 +83,7 @@ We build a SCADA **product**; we don't operate a plant. Specs state what the pro
 - Add behavior in an SDS that is not in the FDS. Raise it as `[RAISE TO FDS]` instead.
 - Set `status: Approved`, or resolve a `[BLOCKING]` question yourself.
 - Put secrets, connection strings, or real personal data in a spec.
+- Run a git command that changes the repository, the index, or a remote (for example commit, add, reset, restore, stash, checkout, rebase, merge, tag, push) unless the user explicitly asks for that action. Approval of one git action does not cover the next. Read-only commands (status, log, diff, show) are allowed.
 
 ### Ask before
 - Changing a spec that is `In Review`, `Approved`, or `Implemented`.
