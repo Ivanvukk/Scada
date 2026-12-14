@@ -18,6 +18,12 @@ public interface ITagValuePublisher
     event Action? BrokerUnavailable;
 
     /// <summary>
+    /// Name of the served device, for the <c>{DeviceName}</c> of Error entries.
+    /// </summary>
+    // SDS-OPC-141, SDS-OPC-278 — Device name for publisher Error entries
+    string DeviceName { get; set; }
+
+    /// <summary>
     /// Publishes every message of the batch, then awaits their confirmations together.
     /// A failure of one message does not stop the others.
     /// </summary>

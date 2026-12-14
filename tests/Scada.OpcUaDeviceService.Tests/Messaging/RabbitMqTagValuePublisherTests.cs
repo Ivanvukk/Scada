@@ -20,6 +20,8 @@ public sealed class RabbitMqTagValuePublisherTests
     [Fact]
     [Trait("Requirement", "FDS-OPC-19.6")]
     [Trait("Requirement", "SDS-OPC-198")]
+    [Trait("Requirement", "FDS-OPC-20.2")]
+    [Trait("Requirement", "SDS-OPC-141")]
     public async Task Failure_of_one_message_does_not_stop_the_other_messages_of_the_batch()
     {
         var messages = Enumerable.Range(0, 4).Select(Message).ToList();
@@ -32,11 +34,12 @@ public sealed class RabbitMqTagValuePublisherTests
             return message == messages[1] ? throw new InvalidOperationException("publish failed")
                 : message == messages[2] ? ValueTask.FromException(new IOException("nack"))
                 : ValueTask.CompletedTask;
-        }, logger, CancellationToken.None);
+        }, logger, "PLC_1", CancellationToken.None);
 
         Assert.Equal(2, confirmed);
         Assert.Equal(messages, attempted);
         Assert.Equal(2, logger.Count(LogLevel.Error));
+        Assert.All(logger.Entries, e => Assert.Contains("PLC_1", e.Message));
     }
 
     [Fact]
@@ -54,7 +57,7 @@ public sealed class RabbitMqTagValuePublisherTests
         {
             published++;
             return new ValueTask(confirmations[messages.IndexOf(message)].Task);
-        }, NullLogger.Instance, CancellationToken.None);
+        }, NullLogger.Instance, "PLC_1", CancellationToken.None);
 
         Assert.Equal(3, published);
         Assert.False(batch.IsCompleted);

@@ -30,6 +30,7 @@ public sealed class RabbitMqTagValuePublisherIntegrationTests
     [Trait("Requirement", "SDS-OPC-97")]
     [Trait("Requirement", "SDS-OPC-102")]
     [Trait("Requirement", "SDS-OPC-196")]
+    [Trait("Requirement", "SDS-OPC-299")]
     public async Task Confirmed_value_message_reaches_a_queue_bound_to_its_routing_key()
     {
         var uri = BrokerUri();
@@ -55,6 +56,8 @@ public sealed class RabbitMqTagValuePublisherIntegrationTests
             Assert.NotNull(delivered);
             Assert.Equal("scada.tag-values", delivered.Exchange);
             Assert.Equal($"tag.{message.TagId}", delivered.RoutingKey);
+            Assert.True(Guid.TryParse(delivered.BasicProperties.MessageId, out _));
+            Assert.NotEqual(0, delivered.BasicProperties.Timestamp.UnixTime);
             using var json = JsonDocument.Parse(delivered.Body);
             Assert.Equal(message.TagId, json.RootElement.GetProperty("tagId").GetGuid());
             Assert.Equal(21.5, json.RootElement.GetProperty("value").GetDouble());

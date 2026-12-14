@@ -5,7 +5,7 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 /// <summary>
 /// Warns once a day while the application certificate expires in 30 days or less.
 /// </summary>
-// SDS-OPC-53 — Daily application certificate expiry check
+// SDS-OPC-53, SDS-OPC-279 — Daily certificate expiry check, device id via resource attribute
 public sealed class CertificateExpiryMonitor(
     IHostEnvironment environment,
     IOptions<OpcUaOptions> options,

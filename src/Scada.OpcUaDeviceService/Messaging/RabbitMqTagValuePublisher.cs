@@ -28,12 +28,21 @@ public sealed class RabbitMqTagValuePublisher(
     // SDS-OPC-181 — Second channel for Bad batches
     private IChannel? _priorityChannel;
     private int _outageLogged;
+    private volatile string _deviceName = string.Empty;
 
     /// <inheritdoc />
     public event Action? BrokerAvailable;
 
     /// <inheritdoc />
     public event Action? BrokerUnavailable;
+
+    /// <inheritdoc />
+    // SDS-OPC-141, SDS-OPC-278 — Device name for the Error entries
+    public string DeviceName
+    {
+        get => _deviceName;
+        set => _deviceName = value;
+    }
 
     /// <inheritdoc />
     public ValueTask<int> PublishBatchAsync(IReadOnlyList<TagValueChanged> messages, CancellationToken cancellationToken)
@@ -58,12 +67,16 @@ public sealed class RabbitMqTagValuePublisher(
         {
             return await PublishEachAsync(
                 messages,
+                // SDS-OPC-272, SDS-OPC-299 — Every tag value transient, with message-id and timestamp
                 (message, ct) => channel.BasicPublishAsync(
                     MessageContracts.TagValuesExchange,
                     MessageContracts.TagValueRoutingKey(message.TagId),
+                    mandatory: false,
+                    MessageContracts.TransientJson(timeProvider.GetUtcNow()),
                     JsonSerializer.SerializeToUtf8Bytes(message, MessageSerializer.Options).AsMemory(),
                     ct),
                 logger,
+                DeviceName,
                 cancellationToken);
         }
         finally
@@ -78,13 +91,15 @@ public sealed class RabbitMqTagValuePublisher(
     /// <param name="messages">Messages to publish.</param>
     /// <param name="publishOne">Publishes one message and completes on its broker confirmation.</param>
     /// <param name="logger">Logger for per-message failures.</param>
+    /// <param name="deviceName">Name of the served device, for the Error entries.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of confirmed messages.</returns>
-    // SDS-OPC-101, SDS-OPC-198 — Publish all, then await confirmations, catching per message
+    // SDS-OPC-101, SDS-OPC-156, SDS-OPC-198 — Publish all, then await confirmations, catching per message
     internal static async ValueTask<int> PublishEachAsync(
         IReadOnlyList<TagValueChanged> messages,
         Func<TagValueChanged, CancellationToken, ValueTask> publishOne,
         ILogger logger,
+        string deviceName,
         CancellationToken cancellationToken)
     {
         var count = messages.Count;
@@ -113,7 +128,7 @@ public sealed class RabbitMqTagValuePublisher(
                 }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, "Publishing the value of tag {TagId} failed", messages[i].TagId);
+                    logger.LogError(ex, "Publishing the value of tag {TagId} of device {DeviceName} failed", messages[i].TagId, deviceName);
                 }
             }
 
@@ -151,9 +166,10 @@ public sealed class RabbitMqTagValuePublisher(
             {
                 return;
             }
+            // SDS-OPC-141 — Error with exception and device name
             catch (Exception ex)
             {
-                logger.LogError(ex, "Connecting to the message broker failed, retrying in {Delay} ms", ConnectRetryDelay.TotalMilliseconds);
+                logger.LogError(ex, "Connecting device {DeviceName} to the message broker failed, retrying in {Delay} ms", DeviceName, ConnectRetryDelay.TotalMilliseconds);
             }
 
             try
@@ -221,7 +237,7 @@ public sealed class RabbitMqTagValuePublisher(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Handling broker unavailability failed");
+            logger.LogError(ex, "Handling broker unavailability of device {DeviceName} failed", DeviceName);
         }
 
         return Task.CompletedTask;
@@ -237,7 +253,7 @@ public sealed class RabbitMqTagValuePublisher(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Handling broker availability failed");
+            logger.LogError(ex, "Handling broker availability of device {DeviceName} failed", DeviceName);
         }
     }
 
@@ -246,7 +262,7 @@ public sealed class RabbitMqTagValuePublisher(
     {
         if (Interlocked.Exchange(ref _outageLogged, 1) == 0)
         {
-            logger.LogError("Message broker connection is closed, value-changed messages are dropped until it is available");
+            logger.LogError("Message broker connection of device {DeviceName} is closed, value-changed messages are dropped until it is available", DeviceName);
         }
     }
 
@@ -280,7 +296,7 @@ public sealed class RabbitMqTagValuePublisher(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Closing the message broker connection failed");
+            logger.LogError(ex, "Closing the message broker connection of device {DeviceName} failed", DeviceName);
         }
         finally
         {

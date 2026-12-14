@@ -18,10 +18,38 @@ internal sealed class FakeDeviceConfigurationProvider : IDeviceConfigurationProv
 
     public int LoadCount => Volatile.Read(ref _loadCount);
 
+    /// <summary>Awaited by every load before it answers, honouring cancellation. Null answers at once.</summary>
+    public Task? Gate { get; set; }
+
+    /// <summary>Number of loads that ended by cancellation.</summary>
+    public int CancelledCount => Volatile.Read(ref _cancelledCount);
+
+    private int _cancelledCount;
+
     public Task<DeviceConfiguration> GetConfigurationAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _loadCount);
+        if (Gate is { } gate)
+        {
+            return AnswerAfterAsync(gate, cancellationToken);
+        }
+
         return Failure is null ? Task.FromResult(Configuration) : Task.FromException<DeviceConfiguration>(Failure);
+    }
+
+    private async Task<DeviceConfiguration> AnswerAfterAsync(Task gate, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await gate.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            Interlocked.Increment(ref _cancelledCount);
+            throw;
+        }
+
+        return Failure is null ? Configuration : throw Failure;
     }
 
     public static Device ValidDevice(bool enabled = true, string endpointUrl = "opc.tcp://localhost:4840")

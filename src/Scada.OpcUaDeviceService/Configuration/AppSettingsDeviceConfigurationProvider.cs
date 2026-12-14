@@ -6,7 +6,7 @@ namespace Scada.OpcUaDeviceService.Configuration;
 
 /// <summary>
 /// Reads device and tag configuration from appsettings ("Device" and "Tags" sections).
-/// Temporary until configuration is loaded from ManagementService over HTTPS.
+/// Registered only in Development, everywhere else <see cref="ManagementServiceConfigurationProvider"/> is used.
 /// </summary>
 /// <remarks>
 /// "Device:Settings" is written as a JSON object in appsettings for readability and

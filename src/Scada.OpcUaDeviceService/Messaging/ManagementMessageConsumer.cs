@@ -9,7 +9,7 @@ namespace Scada.OpcUaDeviceService.Messaging;
 /// Consumes configuration changes and start and stop commands of the served device from the broker
 /// and hands each one to the device worker as a <see cref="DeviceCommand"/>.
 /// </summary>
-// SDS-OPC-29, SDS-OPC-30 — Device queue consumer feeding the worker's command channel
+// SDS-OPC-29, SDS-OPC-30, SDS-OPC-279 — Device queue consumer, device id via resource attribute
 public sealed class ManagementMessageConsumer(
     IOptions<RabbitMqOptions> options,
     IConfiguration configuration,
@@ -34,7 +34,7 @@ public sealed class ManagementMessageConsumer(
     /// <param name="messageType">Message type from the AMQP properties.</param>
     /// <param name="command">The mapped command.</param>
     /// <returns><c>true</c> if the type is a known command.</returns>
-    // SDS-OPC-29 — Message type to command
+    // SDS-OPC-29, SDS-OPC-273 — Command from the AMQP type, the body is not read
     internal static bool TryMapCommand(string? messageType, out DeviceCommand command)
     {
         switch (messageType)
@@ -118,7 +118,8 @@ public sealed class ManagementMessageConsumer(
         try
         {
             var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
-            await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, cancellationToken: cancellationToken);
+            // SDS-OPC-274 — Declare the command queue durable
+            await channel.QueueDeclareAsync(queue, durable: MessageContracts.DeviceQueueDurable, exclusive: false, autoDelete: false, cancellationToken: cancellationToken);
             var consumer = new AsyncEventingBasicConsumer(channel);
             consumer.ReceivedAsync += OnReceivedAsync;
             await channel.BasicConsumeAsync(queue, autoAck: false, consumer, cancellationToken);

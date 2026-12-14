@@ -14,6 +14,8 @@ internal sealed class FakeTagValuePublisher : ITagValuePublisher
 
     public event Action? BrokerUnavailable;
 
+    public string DeviceName { get; set; } = string.Empty;
+
     /// <summary>Awaited before a batch is confirmed. Null confirms at once.</summary>
     public Func<TagValueChanged[], Task>? Gate { get; set; }
 
