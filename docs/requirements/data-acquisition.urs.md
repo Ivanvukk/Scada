@@ -4,8 +4,8 @@ level: URS
 area: DAQ
 status: Draft
 owner: "@ivu"
-version: 0.1.0
-last_updated: 2026-12-10
+version: 0.2.0
+last_updated: 2026-12-14
 ---
 
 # Data acquisition — User Requirements
@@ -26,22 +26,28 @@ What Process engineers, Maintenance technicians, and Administrators need to set 
 - **URS-DAQ-02** The Process engineer shall be able to configure each tag that the system reads from a device.
 - **URS-DAQ-03** The Process engineer shall be able to stop the system reading a device without deleting its device configuration.
 - **URS-DAQ-04** The Process engineer shall be able to stop the system reading a tag without deleting its tag configuration.
-- **URS-DAQ-05** If a device configuration or tag configuration contains configuration errors, then the system shall show the Process engineer every configuration error found (see Q-01).
+- **URS-DAQ-05** If a device configuration or tag configuration contains configuration errors, then the system shall show the Process engineer every configuration error found.
+- **URS-DAQ-09** If a device configuration contains a configuration error, then the system shall raise an alarm that names the device.
+- **URS-DAQ-10** The Process engineer shall be able to open, from a device configuration, the latest log entries of that device, filtered to that device.
 
 ### Engineering units
 - **URS-DAQ-06** The Process engineer shall be able to configure, for each tag, how the system converts the value read from the device into engineering units.
 - **URS-DAQ-07** If a value read from a device cannot be converted as configured for its tag, then the system shall show that value as not valid.
 
 ### Diagnostics
-- **URS-DAQ-08** The Administrator shall be able to collect the diagnostic figures of every device in the site's own monitoring tools (see Q-02).
+- **URS-DAQ-08** The Administrator and the Maintenance technician shall be able to collect the diagnostic figures of every device in the site's own monitoring tools.
 
 ## Out of scope
 - Data freshness, values shown as not valid after a connection loss, and scale — covered by [system.urs.md](system.urs.md) (URS-SYS-05, URS-SYS-09, URS-SYS-23).
 - Recording configuration changes — covered by URS-SYS-19.
+- Which roles receive which alarms — left to a later alarm URS. Until then every role receives every alarm.
+- How and where log entries and diagnostic figures are displayed — left for later.
+- Timing records of single operations — only summary figures are needed.
 
 ## Open questions
-- **Q-01** @ivu — Where does the Process engineer see configuration errors (URS-DAQ-05)? Default: with the status of the affected device, listing every error, not only in a log file.
-- **Q-02** @ivu — Which role needs the diagnostic figures, and do they include timing records of single operations, such as one write? Default: the Administrator, only the figures listed in Terms, and no records of single operations.
+- ~~**Q-01**~~ Resolved 2026-12-14: a configuration error raises an alarm (URS-DAQ-09) and the Process engineer opens the device's latest log entries (URS-DAQ-10).
+- ~~**Q-02**~~ Resolved 2026-12-14: the Administrator and the Maintenance technician need the diagnostic figures (URS-DAQ-08), only as summary figures, with no custom display in the product.
 
 ## Changelog
+- 0.2.0 2026-12-14 @ivu — Resolved Q-01 and Q-02 as decided by the owner: added URS-DAQ-09 and URS-DAQ-10, widened URS-DAQ-08 to the Maintenance technician, extended Out of scope.
 - 0.1.0 2026-12-10 @ivu — Initial draft (drafted by urs-writer) of the minimal needs that parent the OPC UA device FDS groups 01, 02, 14, and 21, as decided by the owner on FDS Q-01.

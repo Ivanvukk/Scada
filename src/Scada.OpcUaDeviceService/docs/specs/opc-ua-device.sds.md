@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.7.0
-last_updated: 2026-12-10
+version: 0.8.0
+last_updated: 2026-12-14
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.9.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
+FDS 0.10.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -335,16 +335,18 @@ FDS 0.9.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NE
 - **SDS-OPC-144** (FDS-OPC-20.4) `DeviceStateHealthCheck` [PROPOSED], tagged `ready`, shall return Healthy only while `OpcUaDeviceWorker.State` is `Connected`, and Unhealthy in every other state including `Misconfigured`.
 - **SDS-OPC-145** (FDS-OPC-20.5) `/health/live` shall use a predicate that excludes every registered check.
 - **SDS-OPC-146** (FDS-OPC-20.6) The shipped deployment manifest [PROPOSED] shall use `/health/live` as liveness probe and `/health/ready` only as readiness probe (see SDS Q-18).
+- **SDS-OPC-261** (FDS-OPC-20.7) `Program` shall add the OpenTelemetry resource attribute `scada.device.id` [PROPOSED] from `Device:Id` (SDS-OPC-03) and export logs with `AddOpenTelemetry` [PROPOSED], so every exported record carries the device id.
+- ~~**SDS-OPC-262**~~ Removed in 0.8.0 — logs reach Loki only through the OTel collector (SDS-OPC-261), so console entries need no device id.
 
-### Metrics and traces
+### Metrics
 
-- **SDS-OPC-147** (FDS-OPC-21.1, 21.2, 21.3, 21.4, 21.5, 21.6) `Program` shall add `OpenTelemetry.Extensions.Hosting` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` [PROPOSED] with meter and `ActivitySource` `Scada.OpcUaDeviceService` [PROPOSED].
+- **SDS-OPC-147** (FDS-OPC-21.1, 21.2, 21.3, 21.4) `Program` shall add `OpenTelemetry.Extensions.Hosting` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` [PROPOSED] with meter `Scada.OpcUaDeviceService` [PROPOSED].
 - **SDS-OPC-148** (FDS-OPC-21.1) `ObservableGauge<int>` `scada.opcua.device.state` [PROPOSED] shall report `(int)OpcUaDeviceWorker.State`, which is 5 for `Misconfigured` by SDS-OPC-202.
 - **SDS-OPC-149** (FDS-OPC-21.2) `Counter<long>` `scada.opcua.values.published` [PROPOSED] shall count confirmed value-changed messages, from which the backend derives values per second (see Q-16).
 - **SDS-OPC-150** (FDS-OPC-21.3) `Histogram<double>` `scada.opcua.publish.latency` [PROPOSED] shall record milliseconds from `QueuedTagValue.ReceivedAt` to the broker confirmation.
 - **SDS-OPC-151** (FDS-OPC-21.4) `ErrorCountingLoggerProvider` [PROPOSED] shall increment `Counter<long>` `scada.opcua.errors` [PROPOSED] for each entry at `LogLevel.Error` or higher.
-- **SDS-OPC-152** (FDS-OPC-21.5) The value reader shall wrap each batch in one `Activity` named `PublishBatch` [PROPOSED] (see FDS Q-36).
-- **SDS-OPC-153** (FDS-OPC-21.6) `WriteRequestHandler` shall wrap each request in one `Activity` named `WriteValue` [PROPOSED] (see FDS Q-36).
+- ~~**SDS-OPC-152**~~ Removed in 0.8.0 — FDS-OPC-21.5 struck, only summary metrics (FDS Q-36).
+- ~~**SDS-OPC-153**~~ Removed in 0.8.0 — FDS-OPC-21.6 struck, only summary metrics (FDS Q-36).
 
 ### Deployment and performance
 
@@ -468,4 +470,5 @@ enum WriteResult { ServerStatus = 0, Rejected = 1, OutcomeUnknown = 2 }
 - 0.4.0 2026-12-10 @ivu — Re-baselined on FDS 0.6.0: struck 19 and 20, added state `Misconfigured` (202 … 214, 225), start never overrides disabled (200, 201), integer conversion and overflow (215 … 222), outcome unknown (223, 224).
 - 0.5.0 2026-12-10 @ivu — Re-baselined on FDS 0.7.0 and the implemented pipeline: non-finite values (241, 242), value queue overflow (226 … 240), integer enums on the wire (243, 244), RabbitMQ per ADR-0001 (247 … 250), image and package pins (245, 246), 251 … 254.
 - 0.7.0 2026-12-10 @ivu — Re-baselined on FDS 0.9.0: added 256 … 260, struck 70 and 71 (per-device queue, 258, 259), repointed 101 and 156 to 22.8, cited new FDS lines in 04, 24, 27, 28, 82, 88, 89, 159, removed resolved FDS Q references, rewrote Q-15.
+- 0.8.0 2026-12-14 @ivu — Re-baselined on FDS 0.10.0: struck 152 and 153 (spans dropped), 147 drops `ActivitySource`, group renamed Metrics, added 261 (FDS-OPC-20.7). Added and struck 262 (console scope), as decided by the owner: logs reach Loki only through the OTel collector.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.

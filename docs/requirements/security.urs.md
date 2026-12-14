@@ -4,8 +4,8 @@ level: URS
 area: SEC
 status: Draft
 owner: "@ivu"
-version: 0.1.0
-last_updated: 2026-12-10
+version: 0.1.1
+last_updated: 2026-12-14
 ---
 
 # Security — User Requirements
@@ -34,7 +34,7 @@ What Administrators and Process engineers need so that the communication between
 - **URS-SEC-06** The system shall present a system identity to each device, so that the device can decide whether to trust the system (see Q-04).
 
 ### Insecure options
-- **URS-SEC-07** The system shall show the Administrator every device that has an insecure option set (see Q-02, Q-03).
+- **URS-SEC-07** The system shall show the Administrator every device that has an insecure option set (see Q-02).
 
 ## Out of scope
 - User accounts, roles, login, and the audit trail — covered by [system.urs.md](system.urs.md).
@@ -43,8 +43,9 @@ What Administrators and Process engineers need so that the communication between
 ## Open questions
 - **Q-01** @ivu — Must credential secrets also be protected against people who can read the disk of a server of the system? Default: yes, the system stores credential secrets only in encrypted form, added as a new line.
 - **Q-02** @ivu — May the Process engineer set insecure options, or only the Administrator? Default: the Process engineer, as for other device settings, with each change recorded under URS-SYS-19.
-- **Q-03** @ivu — Where are devices with an insecure option shown, and must Operators see them too? Default: shown to the Administrator with the status of each affected device, not to Operators.
+- ~~**Q-03**~~ Resolved 2026-12-14: insecure options raise no alarm and are shown to the Administrator with the status of each affected device, not to Operators.
 - **Q-04** @ivu — Must the Administrator be warned before the system identity expires, and how early? Default: yes, at least 30 days before expiry, added as a new line.
 
 ## Changelog
+- 0.1.1 2026-12-14 @ivu — Resolved Q-03 as decided by the owner: no alarm for insecure options, shown to the Administrator only. No requirement line changed.
 - 0.1.0 2026-12-10 @ivu — Initial draft (drafted by urs-writer) of the minimal needs that parent the OPC UA device FDS groups 04, 07, 08, and 09, as decided by the owner on FDS Q-01. Insecure options are allowed but must be visible, as decided by the owner.
