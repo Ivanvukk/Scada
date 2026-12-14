@@ -34,6 +34,7 @@ public class Device : Entity
     /// <summary>
     /// Delay in milliseconds between reconnect attempts.
     /// </summary>
+    // SDS-OPC-16 — Default reconnect period 5000 ms
     public int ReconnectPeriod { get; set; } = 5000;
 
     /// <summary>

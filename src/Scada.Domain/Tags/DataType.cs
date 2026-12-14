@@ -11,8 +11,9 @@ public enum DataType
     Boolean,
 
     /// <summary>
-    /// 8-bit signed integer.
+    /// 8-bit unsigned (<c>System.Byte</c>, 0 to 255).
     /// </summary>
+    // SDS-OPC-269 — Byte documented as unsigned System.Byte
     Byte,
 
     /// <summary>
