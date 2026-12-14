@@ -4,7 +4,7 @@ level: URS
 area: DAQ
 status: Draft
 owner: "@ivu"
-version: 0.2.0
+version: 0.3.0
 last_updated: 2026-12-14
 ---
 
@@ -29,6 +29,7 @@ What Process engineers, Maintenance technicians, and Administrators need to set 
 - **URS-DAQ-05** If a device configuration or tag configuration contains configuration errors, then the system shall show the Process engineer every configuration error found.
 - **URS-DAQ-09** If a device configuration contains a configuration error, then the system shall raise an alarm that names the device.
 - **URS-DAQ-10** The Process engineer shall be able to open, from a device configuration, the latest log entries of that device, filtered to that device.
+- **URS-DAQ-11** If the system cannot apply a saved configuration change to the reading of a device, then the system shall raise an alarm that names the device.
 
 ### Engineering units
 - **URS-DAQ-06** The Process engineer shall be able to configure, for each tag, how the system converts the value read from the device into engineering units.
@@ -50,4 +51,5 @@ What Process engineers, Maintenance technicians, and Administrators need to set 
 
 ## Changelog
 - 0.2.0 2026-12-14 @ivu — Resolved Q-01 and Q-02 as decided by the owner: added URS-DAQ-09 and URS-DAQ-10, widened URS-DAQ-08 to the Maintenance technician, extended Out of scope.
+- 0.3.0 2026-12-14 @ivu — Added URS-DAQ-11 as decided by the owner: an alarm when a configuration change cannot be applied to a device.
 - 0.1.0 2026-12-10 @ivu — Initial draft (drafted by urs-writer) of the minimal needs that parent the OPC UA device FDS groups 01, 02, 14, and 21, as decided by the owner on FDS Q-01.

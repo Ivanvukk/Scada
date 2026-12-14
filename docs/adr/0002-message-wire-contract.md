@@ -77,8 +77,10 @@ Why tag values and device state are transient: only the current value matters, a
 
 **`DeviceStateMessage`** on `scada.device-state`: sent on every state change and at least every 1 s as a heartbeat (FDS-OPC-18.2, 18.3).
 
+`configurationOutdated` is `true` while the device keeps reading with an older configuration because loading a changed one failed (FDS-OPC-05.9). AlarmService raises an alarm for the device while it is `true` (URS-DAQ-11). Added 2026-12-14 by the owner, as an additive change under rule 1.2.
+
 ```json
-{ "deviceId": "…", "state": 5, "timestamp": "2026-12-14T09:30:00.000Z" }
+{ "deviceId": "…", "state": 2, "configurationOutdated": false, "timestamp": "2026-12-14T09:30:00.000Z" }
 ```
 
 **Commands** on `scada.device.{deviceId}`, from ManagementService. The `type` property names the message. The bodies carry no configuration. The device service loads the current configuration over HTTPS (section 5), so ManagementService stays the only source of configuration.
@@ -125,7 +127,7 @@ This ADR is the source of truth. Each service keeps the names in one place of it
 These points were new in this ADR, not yet in any spec, and accepted by the owner on 2026-12-14:
 
 1. **Routing key `device.{deviceId}`** on `scada.device-state`. Readers can bind to one device or to all (`device.*`).
-2. **`DeviceStateMessage` body:** `deviceId`, `state` and `timestamp`, with no error text. The reason for Misconfigured stays in the logs (URS-DAQ-10).
+2. **`DeviceStateMessage` body:** `deviceId`, `state`, `timestamp`, and (added 2026-12-14) `configurationOutdated`, with no error text. The reason for Misconfigured stays in the logs (URS-DAQ-10).
 3. **Command bodies carry only `deviceId`.** The device service reloads the configuration over HTTPS.
 4. **`WriteRejectReason` as an enum with the numbers above.** The order follows the SDS lines SDS-OPC-108 … 113, 116, 221, 189.
 5. **Queue durability:** the command queue is durable, so a stop command is not lost while the service restarts. The write queue is non-durable, because a write after a restart would exceed the reply deadline anyway.
