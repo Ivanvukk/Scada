@@ -2,10 +2,10 @@
 title: Data acquisition
 level: URS
 area: DAQ
-status: Draft
+status: In Review
 owner: "@ivu"
 version: 0.3.0
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # Data acquisition — User Requirements

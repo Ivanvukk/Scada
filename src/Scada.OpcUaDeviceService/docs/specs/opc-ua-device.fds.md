@@ -4,10 +4,10 @@ level: FDS
 area: OPC
 project: Scada.OpcUaDeviceService
 parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
-status: Draft
+status: In Review
 owner: "@ivu"
 version: 0.15.0
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # OPC UA device service — Functional Design

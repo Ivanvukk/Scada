@@ -4,10 +4,10 @@ level: SDS
 area: OPC
 project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
-status: Draft
+status: In Review
 owner: "@ivu"
 version: 0.15.0
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 
 # OPC UA device service — Software Design
