@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.9.0
+version: 0.10.0
 last_updated: 2026-12-14
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.11.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
+FDS 0.12.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -58,6 +58,7 @@ FDS 0.11.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-10** (FDS-OPC-02.6) `OpcUaDeviceValidator` [PROPOSED] (`Configuration/OpcUaDeviceValidator.cs`) shall turn the `InvalidOperationException` of `DeviceSettingsSerializer.Deserialize<OpcUaSettings>` into a validation error.
 - **SDS-OPC-11** (FDS-OPC-02.7) `OpcUaDeviceValidator` shall add an error when `Device.ReconnectPeriod` is ≤ 0.
 - **SDS-OPC-267** (FDS-OPC-02.12) `OpcUaSettings.Validate` shall add an error when `SilenceLimit` [PROPOSED] is ≤ 1000.
+- **SDS-OPC-270** (FDS-OPC-02.13) `OpcUaSettings.Validate` shall add an error when `SilenceLimit` [PROPOSED] is ≤ 2 × `PublishingInterval`.
 - **SDS-OPC-12** (FDS-OPC-02.8) `OpcUaDeviceValidator` shall add an error when `Device.Authentication` is not a defined `DeviceAuthentication` value.
 - **SDS-OPC-13** (FDS-OPC-02.5) `OpcUaDeviceValidator.Validate` [PROPOSED] shall return the `Device` errors and every `OpcUaSettings.Validate` error in one list.
 - **SDS-OPC-14** (FDS-OPC-02.5) `OpcUaDeviceWorker` shall write one Error log entry per validation error with `{DeviceName}` and `{ValidationError}`.
@@ -306,9 +307,9 @@ FDS 0.11.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-205** (FDS-OPC-04.5, 17.10) After validation, `OpcUaDeviceWorker` shall call `OpcUaUserIdentityFactory.CheckCredentialAsync` [PROPOSED], which reads the credential and throws `CredentialException` as SDS-OPC-27 and 28 state.
 - **SDS-OPC-206** (FDS-OPC-17.10) On `CredentialException` from that check or from `ConnectAsync`, `OpcUaDeviceWorker` shall call `SetState(DeviceState.Misconfigured)` instead of taking the failure path.
 - **SDS-OPC-207** (FDS-OPC-17.12) While `State` is `Misconfigured`, `OpcUaDeviceWorker` shall create no `OpcUaConnection`, also on a start command.
-- **SDS-OPC-208** (FDS-OPC-17.18, 17.19, 19.2) While `State` is `Misconfigured`, `OpcUaDeviceWorker` shall reload the configuration after the retry delay and on every device-config or tag-config command (see FDS Q-42).
+- **SDS-OPC-208** (FDS-OPC-17.18, 17.19, 17.21, 19.2) While `State` is `Misconfigured`, `OpcUaDeviceWorker` shall reload the configuration and the credential after the retry delay and on every device-config or tag-config command (see FDS Q-42).
 - **SDS-OPC-209** (FDS-OPC-17.18) When a reload passes the configuration checks for an enabled device while `State` is `Misconfigured`, `OpcUaDeviceWorker` shall start a connection attempt unless a stop override is held.
-- **SDS-OPC-210** (FDS-OPC-01.4, 05.5, 17.19) When a reload passes the configuration checks for a disabled or stop-overridden device while `State` is `Misconfigured`, `OpcUaDeviceWorker` shall call `SetState(DeviceState.Stopped)` (see FDS Q-42).
+- **SDS-OPC-210** (FDS-OPC-01.4, 05.5, 17.19, 17.20) When a reload passes the configuration checks for a disabled or stop-overridden device while `State` is `Misconfigured`, `OpcUaDeviceWorker` shall call `SetState(DeviceState.Stopped)` (see FDS Q-42).
 
 ### Device state reporting
 
@@ -374,7 +375,7 @@ FDS 0.11.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-251** (FDS-OPC-23.2, 23.3, 23.6) If a Bad message stays unconfirmed, then the task of `PublishAllBadAsync` shall stay incomplete, leaving only the bounded waits of SDS-OPC-163 and 164 to end a wait for it.
 - **SDS-OPC-163** (FDS-OPC-23.2) On a stop command, `OpcUaDeviceWorker` shall await the confirmation of `PublishAllBadAsync` for at most 1000 ms before calling `OpcUaConnection.CloseAsync`.
 - **SDS-OPC-164** (FDS-OPC-23.3) On `stoppingToken` cancellation, `OpcUaDeviceWorker` shall await the confirmation of `PublishAllBadAsync` for at most 1000 ms, then call `OpcUaConnection.CloseAsync`.
-- **SDS-OPC-165** (FDS-OPC-23.4) The subscription option `KeepAliveCount` shall be max(1, 1000 / `PublishingInterval`) in integer division (see FDS Q-38 and SDS Q-04).
+- **SDS-OPC-165** (FDS-OPC-23.9) The subscription option `KeepAliveCount` shall be max(1, 1000 / `PublishingInterval`) in integer division (see FDS Q-38).
 - **SDS-OPC-166** (FDS-OPC-12.7, 23.7) `OnDataChangeNotificationAsync` and `OnKeepAliveNotificationAsync` shall store the UTC receive time in `OpcUaConnection.LastServerContact` [PROPOSED] with `Interlocked.Exchange`.
 - ~~**SDS-OPC-167**~~ Removed in 0.9.0 — silence limit is a setting (FDS-OPC-23.5 struck), replaced by SDS-OPC-265.
 - **SDS-OPC-265** (FDS-OPC-23.7) While the device state is `Connected`, a 100 ms `PeriodicTimer` in `OpcUaConnection` shall complete `Completion` with reason `ServerSilent` [PROPOSED] once `LastServerContact` is `OpcUaSettings.SilenceLimit` old.
@@ -425,7 +426,7 @@ enum WriteResult { ServerStatus = 0, Rejected = 1, OutcomeUnknown = 2 }
 - ~~**Q-01**~~ Resolved in 0.2.0: scaling stays in this service (SDS-OPC-169 … 171).
 - ~~**Q-02**~~ Resolved in 0.4.0: new state `Misconfigured` for invalid configuration, Faulted for a load failure (SDS-OPC-202 … 214, 225).
 - **Q-03** [RAISE TO FDS] @ivu — Which delay applies to the FDS-OPC-19.2 retry when the reconnect period itself is invalid (≤ 0)? Default: the last valid reconnect period, or 5000 ms if none (SDS-OPC-134, 184).
-- **Q-04** [RAISE TO FDS] @ivu — FDS-OPC-23.4 cannot hold when the publishing interval exceeds 1000 ms, and FDS-OPC-23.5 cannot hold when it exceeds 2000 ms. What applies? Default: `KeepAliveCount` 1 and a silence limit of max(2000 ms, 2 × publishing interval).
+- **Q-04** @ivu — Resolved in 0.10.0: validation rule FDS-OPC-02.13, keep-alive per FDS-OPC-23.9.
 - ~~**Q-05**~~ Resolved in 0.9.0: Stopped on stop, shutdown, or configuration change, Faulted after silence or stopped reconnection (FDS-OPC-17.14 … 17.17).
 - ~~**Q-06**~~ Resolved in 0.5.0: discard oldest with Warnings per overflow episode (SDS-OPC-226 … 235).
 - **Q-07** [RAISE TO FDS] @ivu — FDS-OPC-23.6 (Bad within 1 s) conflicts with up to 10 s of queued values (FDS-OPC-15.4), which would also publish stale Good values after the Bad. May queued values older than the Bad be discarded? Default: yes (SDS-OPC-182). The 800 ms budget of SDS-OPC-180 also assumes the broker confirms within it, which FDS-OPC-15.4 does not guarantee.
@@ -479,4 +480,5 @@ enum WriteResult { ServerStatus = 0, Rejected = 1, OutcomeUnknown = 2 }
 - 0.7.0 2026-12-10 @ivu — Re-baselined on FDS 0.9.0: added 256 … 260, struck 70 and 71 (per-device queue, 258, 259), repointed 101 and 156 to 22.8, cited new FDS lines in 04, 24, 27, 28, 82, 88, 89, 159, removed resolved FDS Q references, rewrote Q-15.
 - 0.8.0 2026-12-14 @ivu — Re-baselined on FDS 0.10.0: struck 152 and 153 (spans dropped), 147 drops `ActivitySource`, group renamed Metrics, added 261 (FDS-OPC-20.7). Added and struck 262 (console scope), as decided by the owner: logs reach Loki only through the OTel collector.
 - 0.9.0 2026-12-14 @ivu — Re-baselined on FDS 0.11.0: struck 128, 167, 168, added 263 … 269 (close states, silence limit, keep-alive warning, Byte comment), repointed 15, 31, 74, 105, 127, 129, 141, 166, 169, 170, 173, 179, 208 … 210, 222, resolved Q-05, 08, 11, 16, 19, 30.
+- 0.10.0 2026-12-14 @ivu — Re-baselined on FDS 0.12.0: added 270 (02.13), 165 repointed to 23.9, 208 and 210 cite 17.21 and 17.20, Q-04 resolved.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.
