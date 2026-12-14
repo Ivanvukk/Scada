@@ -14,7 +14,7 @@ public sealed class PublishingOptionsTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-15.4")]
-    [Trait("Requirement", "FDS-OPC-22.3")]
+    [Trait("Requirement", "FDS-OPC-22.8")]
     [Trait("Requirement", "SDS-OPC-101")]
     public void Max_batch_size_defaults_to_500_messages()
     {

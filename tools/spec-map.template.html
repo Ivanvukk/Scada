@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spec map</title>
+<style>
+:root{
+  --bg:#f7f7f5;--panel:#fff;--ink:#1d1d1f;--mute:#6b6b70;--line:#e3e3e0;--hover:#f0f0ec;
+  --urs:#7a3fb5;--fds:#1f63c6;--sds:#0f8a7a;--code:#8a5a12;--test:#b0306a;
+  --ok:#2f9e44;--part:#e8a317;--gap:#d6453d;--off:#b9b9b9;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#17171a;--panel:#1f1f23;--ink:#e9e9ec;--mute:#9a9aa2;--line:#33333a;--hover:#2a2a30;
+  --urs:#b98ae6;--fds:#6fa5f2;--sds:#4cc7b5;--code:#d9a656;--test:#e57aa8;}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg);display:flex;height:100vh;overflow:hidden}
+a{color:inherit}
+nav{width:330px;min-width:260px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
+nav header{padding:12px 14px 8px;border-bottom:1px solid var(--line)}
+nav h1{font-size:15px;margin:0 0 8px}
+#q{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.navlinks{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.navlinks a{text-decoration:none;font-size:12.5px;padding:2px 8px;border-radius:12px;border:1px solid var(--line)}
+.navlinks a.on{background:var(--ink);color:var(--panel)}
+#tree{overflow:auto;flex:1;padding:6px 0 20px}
+#tree details{padding-left:10px}
+#tree summary{cursor:pointer;padding:2px 6px;border-radius:4px;list-style-position:outside;margin-left:12px}
+#tree summary:hover{background:var(--hover)}
+#tree .doc>summary{font-weight:600}
+#tree .grp>summary{color:var(--mute);font-size:13px}
+#tree a.leaf{display:flex;gap:6px;align-items:center;text-decoration:none;padding:1px 6px 1px 30px;font-size:12.5px;font-family:var(--mono);border-radius:4px}
+#tree a.leaf:hover,#tree a.leaf.cur{background:var(--hover)}
+#tree a.leaf.struck{color:var(--off);text-decoration:line-through}
+main{flex:1;overflow:auto;padding:22px 32px 60px}
+main h2{margin:0 0 4px;font-size:20px}
+main h3{margin:26px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.crumbs{color:var(--mute);font-size:13px;margin-bottom:10px}
+.crumbs a{text-decoration:none}.crumbs a:hover{text-decoration:underline}
+.id{font-family:var(--mono);font-weight:600;white-space:nowrap;text-decoration:none}
+.id.URS{color:var(--urs)}.id.FDS{color:var(--fds)}.id.SDS{color:var(--sds)}
+a.id:hover{text-decoration:underline}
+.lvl{display:inline-block;font:600 10.5px var(--mono);padding:1px 5px;border-radius:3px;color:#fff;vertical-align:1px}
+.lvl.URS{background:var(--urs)}.lvl.FDS{background:var(--fds)}.lvl.SDS{background:var(--sds)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.dot.ok{background:var(--ok)}.dot.part{background:var(--part)}.dot.gap{background:var(--gap)}.dot.off{background:var(--off)}
+.big{font-size:17px;line-height:1.55;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--fds);border-radius:6px;padding:14px 16px;margin:8px 0}
+.big.URS{border-left-color:var(--urs)}.big.SDS{border-left-color:var(--sds)}
+.big.struck .t{text-decoration:line-through;color:var(--mute)}
+.reason{color:var(--gap);font-size:13px;margin-top:6px}
+code{font-family:var(--mono);font-size:.9em;background:var(--hover);padding:0 3px;border-radius:3px}
+.row{display:flex;gap:10px;align-items:baseline;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+.row:first-child{border-top:1px solid var(--line)}
+.row:hover{background:var(--hover)}
+.row .txt{flex:1}
+.row.struck .txt{color:var(--mute);text-decoration:line-through}
+.chips{display:flex;gap:4px;flex:none}
+.chip{font:11.5px var(--mono);padding:0 6px;border-radius:9px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.chip.gap{border-color:var(--gap);color:var(--gap)}.chip.ok{border-color:var(--ok);color:var(--ok)}
+.meta{color:var(--mute);font-size:13px}
+.ed{font-size:12px;color:var(--mute);text-decoration:none;margin-left:8px}.ed:hover{color:var(--ink)}
+.chain{border-left:2px solid var(--line);margin-left:6px;padding-left:12px}
+.tree details{margin:2px 0}
+.tree summary{cursor:pointer}
+.tree .kid{margin-left:18px}
+.loc{font:12.5px var(--mono);display:block;padding:2px 0;text-decoration:none}
+.loc:hover{text-decoration:underline}
+.loc.c{color:var(--code)}.loc.t{color:var(--test)}
+.loc .n{color:var(--mute)}
+table{border-collapse:collapse;background:var(--panel);width:100%}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);font-size:13.5px}
+th{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;min-width:90px}
+.bar span{display:block;height:100%;background:var(--ok)}
+.q{padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.q.res{color:var(--mute)}
+.q.flash,.row.flash{animation:fl 1.6s}
+@keyframes fl{from{background:#ffe58a}}
+.empty{color:var(--mute);font-style:italic}
+.legend{font-size:12px;color:var(--mute);display:flex;gap:12px;margin-top:8px}
+.legend span{display:flex;gap:4px;align-items:center}
+.kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+</style>
+</head>
+<body>
+<nav>
+  <header>
+    <h1>Spec map</h1>
+    <input id="q" placeholder="Search IDs and text…  ( / )" autocomplete="off">
+    <div class="navlinks"><a href="#" data-v="home">Overview</a><a href="#gaps" data-v="gaps">Gaps</a><a href="#questions" data-v="questions">Open questions</a></div>
+    <div class="legend"><span><i class="dot ok"></i>covered</span><span><i class="dot part"></i>partly</span><span><i class="dot gap"></i>gap</span><span><i class="dot off"></i>struck</span></div>
+  </header>
+  <div id="tree"></div>
+</nav>
+<main id="main"></main>
+<script>
+const D = /*__DATA__*/null;
+if (!D) {
+  document.getElementById('main').innerHTML = '<h2>This is the template, not the spec map</h2>' +
+    '<p>Run <code>python3 tools/spec-map.py</code> in the repository root, then open <code>artifacts/spec-map.html</code>.</p>';
+  throw new Error('spec-map: no data, open artifacts/spec-map.html instead');
+}
+const I = D.items, G = D.groups, docs = D.docs;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const lvlOf = id => id.slice(0, 3);
+const ID_RE = /\b(?:URS|FDS|SDS)-[A-Z]{2,4}-\d+(?:\.\d+)?\b/g;
+const sdsDocFor = d => docs.find(x => x.path === d.path.replace(/\.fds\.md$/, '.sds.md'));
+
+function edLink(path, line, label) {
+  if (!D.editorLinks) return `<span class="ed">${esc(path)}:${line}</span>`;
+  return `<a class="ed" href="vscode://file${encodeURI(D.root + '/' + path)}:${line}" title="Open in VS Code">${label || 'open ↗'}</a>`;
+}
+function tip(id) {
+  if (I[id]) return (I[id].struck ? '[struck] ' : '') + (I[id].text || I[id].reason);
+  if (G[id]) return 'Group: ' + G[id].title;
+  return 'Not found';
+}
+function idLink(id) {
+  const ok = I[id] || G[id];
+  return `<a class="id ${lvlOf(id)}" href="#${id}" title="${esc(tip(id))}"${ok ? '' : ' style="color:var(--gap)"'}>${id}</a>`;
+}
+// Inline markdown (subset) + ID and Q-NN links. docIdx scopes Q-NN to its document.
+function md(s, docIdx) {
+  let h = esc(s || '');
+  const codes = [];
+  h = h.replace(/`([^`]+)`/g, (_, c) => (codes.push(c), `\u0000${codes.length - 1}\u0000`));
+  h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1');
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  h = h.replace(ID_RE, m => idLink(m));
+  if (docIdx !== undefined) {
+    const qs = docs[docIdx].questions;
+    h = h.replace(/\b(Q-\d+)\b/g, (m) => {
+      const q = qs.find(x => x.id === m);
+      return q ? `<a href="#doc/${docIdx}/${m}" title="${esc(q.text)}">${m}</a>` : m;
+    });
+  }
+  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+}
+
+// ---------- coverage ----------
+function cov(id) {
+  const it = I[id];
+  if (!it) return { s: 'off', chips: [] };
+  if (it.struck) return { s: 'off', chips: [] };
+  const live = it.down.filter(d => !I[d].struck);
+  if (it.level === 'URS') {
+    const fds = live.length;
+    return { s: fds ? 'ok' : 'gap', chips: [[`${fds} FDS`, fds ? '' : 'gap']] };
+  }
+  if (it.level === 'FDS') {
+    const hasSds = !!sdsDocFor(docs[it.doc]);
+    const withCode = live.filter(d => I[d].code.length).length;
+    const nt = it.tests.length + live.reduce((a, d) => a + I[d].tests.length, 0);
+    let s = !live.length ? (hasSds ? 'gap' : 'part') : (withCode === live.length && nt ? 'ok' : 'part');
+    const chips = [[`${live.length} SDS`, !live.length && hasSds ? 'gap' : '']];
+    if (live.length) chips.push([`code ${withCode}/${live.length}`, withCode === live.length ? 'ok' : '']);
+    chips.push([`${nt} test${nt === 1 ? '' : 's'}`, nt ? '' : 'gap']);
+    return { s, chips };
+  }
+  const c = it.code.length, t = it.tests.length;
+  return { s: c && t ? 'ok' : c || t ? 'part' : 'gap',
+           chips: [[c ? `code ${c}` : 'no code', c ? 'ok' : 'gap'], [`${t} test${t === 1 ? '' : 's'}`, t ? '' : 'gap']] };
+}
+const chipsHtml = id => `<span class="chips">${cov(id).chips.map(([t, k]) => `<span class="chip ${k}">${t}</span>`).join('')}</span>`;
+const dot = id => `<i class="dot ${cov(id).s}"></i>`;
+
+function row(id) {
+  const it = I[id];
+  const ups = it.up.length ? `<span class="meta">↑ ${it.up.map(idLink).join(' ')}</span>` : '';
+  return `<div class="row${it.struck ? ' struck' : ''}" id="r-${id}">${dot(id)}${idLink(id)}
+    <span class="txt">${md(it.text || it.reason, it.doc)} ${it.level === 'SDS' ? ups : ''}</span>${chipsHtml(id)}</div>`;
+}
+
+// ---------- sidebar ----------
+function buildTree() {
+  const byLevel = { URS: 'User requirements', FDS: 'Functional design', SDS: 'Software design' };
+  let h = '';
+  for (const L of ['URS', 'FDS', 'SDS']) {
+    const ds = docs.filter(d => d.level === L);
+    if (!ds.length) continue;
+    h += `<details open class="lvlblk"><summary><span class="lvl ${L}">${L}</span> ${byLevel[L]}</summary>`;
+    for (const d of ds) {
+      h += `<details class="doc"><summary><a href="#doc/${d.i}" style="text-decoration:none">${esc(d.title)}</a></summary>`;
+      for (const g of d.groups) {
+        h += `<details class="grp"><summary>${g.id ? `<span class="id ${L}">${g.id}</span> ` : ''}${esc(g.title)}</summary>`;
+        h += g.items.map(id => `<a class="leaf${I[id].struck ? ' struck' : ''}" href="#${id}" data-id="${id}" title="${esc(tip(id))}">${dot(id)}${id}</a>`).join('');
+        h += '</details>';
+      }
+      h += '</details>';
+    }
+    h += '</details>';
+  }
+  $('#tree').innerHTML = h;
+}
+function revealInTree(id) {
+  document.querySelectorAll('#tree a.leaf.cur').forEach(a => a.classList.remove('cur'));
+  const a = document.querySelector(`#tree a.leaf[data-id="${CSS.escape(id)}"]`);
+  if (!a) return;
+  a.classList.add('cur');
+  for (let p = a.parentElement; p && p.id !== 'tree'; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+  a.scrollIntoView({ block: 'nearest' });
+}
+
+// ---------- views ----------
+function viewHome() {
+  let h = `<h2>Spec map</h2><div class="meta">Built ${D.built} from <code>${esc(D.root)}</code>. Rebuild with <code>python3 tools/spec-map.py</code>.</div>`;
+  h += `<h3>Documents</h3><table><tr><th>Level</th><th>Document</th><th>Status</th><th>Version</th><th>Live / struck</th><th>Coverage</th><th>Open Q</th></tr>`;
+  for (const d of docs) {
+    const ids = d.groups.flatMap(g => g.items), live = ids.filter(id => !I[id].struck);
+    const ok = live.filter(id => cov(id).s === 'ok').length;
+    const pct = live.length ? Math.round(100 * ok / live.length) : 0;
+    const openQ = d.questions.filter(q => !q.resolved).length;
+    h += `<tr><td><span class="lvl ${d.level}">${d.level}</span></td><td><a href="#doc/${d.i}">${esc(d.title)}</a><div class="meta">${esc(d.path)}</div></td>
+      <td>${esc(d.status)}</td><td>${esc(d.version)}</td><td>${live.length} / ${ids.length - live.length}</td>
+      <td title="${ok} of ${live.length} fully covered"><div class="bar"><span style="width:${pct}%"></span></div><span class="meta">${pct}%</span></td>
+      <td>${openQ ? `<a href="#doc/${d.i}/questions">${openQ}</a>` : '—'}</td></tr>`;
+  }
+  h += `</table><h3>What “covered” means</h3><div class="meta">
+    URS: at least one FDS line traces to it. · FDS: every SDS line under it is cited in code, and a test cites it or its SDS lines. · SDS: cited by a code comment and by a test.<br>
+    Click any ID to see where it comes from (↑) and what implements it (↓). Hover an ID to preview its text. Press <span class="kbd">/</span> to search.</div>`;
+  if (D.problems.length) h += `<h3>Problems</h3><div class="meta"><a href="#gaps">${D.problems.length} broken or struck references →</a></div>`;
+  return h;
+}
+
+function viewDoc(i, anchor) {
+  const d = docs[i];
+  let h = `<div class="crumbs"><a href="#">Overview</a> › ${d.level}</div>
+    <h2><span class="lvl ${d.level}">${d.level}</span> ${esc(d.title)}</h2>
+    <div class="meta">${esc(d.path)} ${edLink(d.path, 1)} · ${esc(d.status)} · v${esc(d.version)} · ${esc(d.owner)} · updated ${esc(d.updated)}</div>
+    <p>${md(d.intro, i)}</p>`;
+  const sib = docs.filter(x => x !== d && x.path.replace(/\.(fds|sds)\.md$/, '') === d.path.replace(/\.(fds|sds)\.md$/, ''));
+  if (sib.length) h += `<div class="meta">Paired with: ${sib.map(x => `<a href="#doc/${x.i}">${x.level} ${esc(x.title)}</a>`).join(', ')}</div>`;
+  for (const g of d.groups) {
+    h += `<h3 id="g-${g.line}">${g.id ? idLink(g.id) + ' ' : ''}${esc(g.title)}${g.parents.length ? ` <span style="text-transform:none;letter-spacing:0">· from ${g.parents.map(idLink).join(', ')}</span>` : ''} ${edLink(d.path, g.line)}</h3>`;
+    h += g.items.map(row).join('');
+  }
+  if (d.questions.length) {
+    h += `<h3 id="questions">Open questions</h3>`;
+    h += d.questions.map(q => `<div class="q${q.resolved ? ' res' : ''}" id="q-${q.id}"><b>${q.id}</b> ${q.resolved ? '<i>(resolved)</i> ' : ''}${md(q.text, i)} ${edLink(d.path, q.line)}</div>`).join('');
+  }
+  if (d.terms.length) {
+    h += `<h3>Terms</h3><table>${d.terms.map(t => `<tr><td style="width:26%"><b>${esc(t.term)}</b></td><td>${md(t.def, i)}</td></tr>`).join('')}</table>`;
+  }
+  setTimeout(() => {
+    const el = anchor && (document.getElementById(anchor === 'questions' ? 'questions' : 'q-' + anchor));
+    if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); } else $('#main').scrollTop = 0;
+  });
+  return h;
+}
+
+function upChain(id, depth = 0, seen = new Set()) {
+  const it = I[id];
+  if (!it || seen.has(id)) return '';
+  seen.add(id);
+  return it.up.map(p => {
+    const t = I[p];
+    const body = t ? md(t.text || t.reason, t.doc) : G[p] ? esc(G[p].title) : '<span class="empty">not found</span>';
+    return `<div class="chain"><div>${idLink(p)} <span class="meta">${docs[t ? t.doc : G[p] ? G[p].doc : 0]?.title ?? ''}</span></div><div>${body}</div>${upChain(p, depth + 1, seen)}</div>`;
+  }).join('');
+}
+
+function locs(list, kind) {
+  return list.map(l => {
+    const label = kind === 't' ? (l.name || 'test') : (l.text || '');
+    const href = D.editorLinks ? `vscode://file${encodeURI(D.root + '/' + l.file)}:${l.line}` : null;
+    const inner = `${esc(l.file)}<span class="n">:${l.line}</span> ${esc(label)}`;
+    return href ? `<a class="loc ${kind}" href="${href}">${inner}</a>` : `<span class="loc ${kind}">${inner}</span>`;
+  }).join('');
+}
+
+function downTree(id, seen = new Set()) {
+  const it = I[id];
+  if (!it || seen.has(id)) return '';
+  seen.add(id);
+  let h = '';
+  const byGroup = {};
+  for (const d of it.down) (byGroup[I[d].group || ''] ||= []).push(d);
+  for (const [g, kids] of Object.entries(byGroup)) {
+    if (g && it.level === 'URS') h += `<div class="meta" style="margin-top:6px">${idLink(g)} ${esc(G[g]?.title || '')}</div>`;
+    for (const k of kids) {
+      const ki = I[k];
+      const sub = downTree(k, seen) + (ki.code.length ? `<div class="kid">${locs(ki.code, 'c')}</div>` : '') + (ki.tests.length ? `<div class="kid">${locs(ki.tests, 't')}</div>` : '');
+      h += `<details class="kid"${it.level === 'URS' ? '' : ' open'}><summary>${dot(k)} ${idLink(k)} <span${ki.struck ? ' style="text-decoration:line-through;color:var(--mute)"' : ''}>${md(ki.text || ki.reason, ki.doc)}</span></summary>${sub}</details>`;
+    }
+  }
+  return h;
+}
+
+function viewItem(id) {
+  const it = I[id], d = docs[it.doc];
+  const grp = d.groups.find(g => g.items.includes(id));
+  let h = `<div class="crumbs"><a href="#">Overview</a> › <a href="#doc/${d.i}">${d.level} ${esc(d.title)}</a> › ${grp?.id ? idLink(grp.id) + ' ' : ''}${esc(grp?.title || '')}</div>
+    <h2><span class="lvl ${it.level}">${it.level}</span> <span class="id ${it.level}">${id}</span> ${dot(id)} ${chipsHtml(id)}</h2>
+    <div class="meta">${esc(d.path)}:${it.line} ${edLink(d.path, it.line)}</div>
+    <div class="big ${it.level}${it.struck ? ' struck' : ''}"><div class="t">${md(it.text, it.doc) || '<span class="empty">(text removed)</span>'}</div>${it.reason ? `<div class="reason">${md(it.reason, it.doc)}</div>` : ''}</div>`;
+  if (grp) {
+    const k = grp.items.indexOf(id), prev = grp.items[k - 1], next = grp.items[k + 1];
+    h += `<div class="meta">${prev ? `← ${idLink(prev)}` : ''} ${prev && next ? ' · ' : ''} ${next ? `${idLink(next)} →` : ''}</div>`;
+  }
+  h += `<h3>↑ Traces to</h3>` + (it.up.length ? upChain(id) : `<div class="empty">${it.level === 'URS' ? 'URS is the top level.' : 'Nothing — this line has no parent.'}</div>`);
+  h += `<h3>↓ Traced by</h3>` + (it.down.length ? `<div class="tree">${downTree(id)}</div>` : `<div class="empty">Nothing traces to this line yet.</div>`);
+  if (it.code.length) h += `<h3>Code</h3>${locs(it.code, 'c')}`;
+  if (it.tests.length) h += `<h3>Tests</h3>${locs(it.tests, 't')}`;
+  if (it.level === 'FDS') {
+    const via = it.down.flatMap(s => I[s].tests.map(t => ({ ...t, name: `${t.name}  (via ${s})` })));
+    if (via.length) h += `<h3>Tests via SDS</h3>${locs(via, 't')}`;
+  }
+  if (it.questions.length) h += `<h3>Open questions mentioning it</h3>` + it.questions.map(q => {
+    const qq = docs[q.doc].questions.find(x => x.id === q.id);
+    return `<div class="q${q.resolved ? ' res' : ''}"><a href="#doc/${q.doc}/${q.id}"><b>${q.id}</b></a> <span class="meta">${esc(docs[q.doc].title)} ${docs[q.doc].level}</span> ${q.resolved ? '<i>(resolved)</i> ' : ''}${md(qq.text, q.doc)}</div>`;
+  }).join('');
+  if (it.mentionedBy.length) h += `<h3>Mentioned by</h3>` + [...new Set(it.mentionedBy)].map(row).join('');
+  setTimeout(() => revealInTree(id));
+  return h;
+}
+
+function viewGroup(gid) {
+  const g = G[gid], d = docs[g.doc];
+  let h = `<div class="crumbs"><a href="#">Overview</a> › <a href="#doc/${d.i}">${d.level} ${esc(d.title)}</a></div>
+    <h2><span class="id ${lvlOf(gid)}">${gid}</span> ${esc(g.title)}</h2><div class="meta">${esc(d.path)}:${g.line} ${edLink(d.path, g.line)}</div>`;
+  h += `<h3>↑ From</h3>` + (g.parents.length ? g.parents.map(p => `<div class="chain">${idLink(p)} ${I[p] ? md(I[p].text, I[p].doc) : ''}</div>`).join('') : '<div class="empty">No parent named.</div>');
+  h += `<h3>Lines</h3>` + g.items.map(row).join('');
+  return h;
+}
+
+function viewGaps() {
+  const live = Object.values(I).filter(x => !x.struck);
+  const sec = (title, list, note) => `<h3>${title} (${list.length})</h3>${note ? `<div class="meta">${note}</div>` : ''}` + (list.length ? list.map(x => row(x.id)).join('') : '<div class="empty">None.</div>');
+  let h = `<h2>Gaps</h2><div class="meta">Lines that something below them should cover but does not.</div>`;
+  if (D.problems.length) {
+    h += `<h3>Broken references (${D.problems.length})</h3><table>${D.problems.map(p => `<tr><td>${esc(p.kind)}</td><td>${idLink(p.id)}</td><td>${esc(p.detail)}</td></tr>`).join('')}</table>`;
+  }
+  h += sec('URS with no FDS', live.filter(x => x.level === 'URS' && !x.down.some(d => !I[d].struck)));
+  h += sec('FDS with no SDS', live.filter(x => x.level === 'FDS' && sdsDocFor(docs[x.doc]) && !x.down.some(d => !I[d].struck)), 'Only FDS files that already have an SDS.');
+  h += sec('SDS not in code', live.filter(x => x.level === 'SDS' && !x.code.length));
+  h += sec('SDS with no test', live.filter(x => x.level === 'SDS' && !x.tests.length), 'Tests may also cite the FDS line instead.');
+  return h;
+}
+
+function viewQuestions() {
+  let h = `<h2>Open questions</h2>`;
+  for (const d of docs) {
+    const open = d.questions.filter(q => !q.resolved);
+    if (!open.length) continue;
+    h += `<h3><span class="lvl ${d.level}">${d.level}</span> ${esc(d.title)}</h3>` +
+      open.map(q => `<div class="q"><a href="#doc/${d.i}/${q.id}"><b>${q.id}</b></a> ${md(q.text, d.i)} ${edLink(d.path, q.line)}</div>`).join('');
+  }
+  return h;
+}
+
+function viewSearch(q) {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = Object.values(I).filter(x => {
+    const hay = (x.id + ' ' + x.text + ' ' + x.reason).toLowerCase();
+    return terms.every(t => hay.includes(t));
+  });
+  hits.sort((a, b) => (a.struck - b.struck) || (a.id.toLowerCase().startsWith(terms[0]) ? -1 : 0) - (b.id.toLowerCase().startsWith(terms[0]) ? -1 : 0));
+  let h = `<h2>Search: “${esc(q)}”</h2><div class="meta">${hits.length} line${hits.length === 1 ? '' : 's'}${hits.length > 300 ? ', showing 300' : ''}</div><h3>Results</h3>`;
+  return h + (hits.length ? hits.slice(0, 300).map(x => row(x.id)).join('') : '<div class="empty">No match.</div>');
+}
+
+// ---------- routing ----------
+function route() {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  let h, v = 'item';
+  if (!hash) { h = viewHome(); v = 'home'; }
+  else if (hash === 'gaps') { h = viewGaps(); v = 'gaps'; }
+  else if (hash === 'questions') { h = viewQuestions(); v = 'questions'; }
+  else if (hash.startsWith('search/')) h = viewSearch(hash.slice(7));
+  else if (hash.startsWith('doc/')) { const [, i, a] = hash.split('/'); h = viewDoc(+i, a); }
+  else if (I[hash]) h = viewItem(hash);
+  else if (G[hash]) h = viewGroup(hash);
+  else h = `<h2>${esc(hash)}</h2><div class="empty">No such ID. It may be cited somewhere but not defined.</div>`;
+  document.querySelectorAll('.navlinks a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+  $('#main').innerHTML = h;
+  if (!hash.startsWith('doc/')) $('#main').scrollTop = 0;
+  if (!hash.startsWith('search/') && document.activeElement !== $('#q')) $('#q').value = '';
+}
+let t;
+$('#q').addEventListener('input', e => {
+  clearTimeout(t);
+  t = setTimeout(() => {
+    const v = e.target.value.trim();
+    const exact = v.toUpperCase();
+    history.replaceState(null, '', v ? '#search/' + encodeURIComponent(v) : '#');
+    route();
+    if (I[exact] || G[exact]) revealInTree(exact);
+  }, 120);
+});
+$('#q').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const v = e.target.value.trim().toUpperCase();
+    if (I[v] || G[v]) location.hash = v;
+    else { const first = document.querySelector('#main .row a.id'); if (first) location.hash = first.textContent; }
+    e.target.blur();
+  }
+  if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); location.hash = ''; }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+});
+window.addEventListener('hashchange', route);
+buildTree();
+route();
+</script>
+</body>
+</html>

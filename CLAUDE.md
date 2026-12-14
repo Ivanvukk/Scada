@@ -25,6 +25,7 @@ Every agent run starts cold and re-reads specs and code, so the number of runs d
 3. **Small design details an implementer finds** wait for the next batch's SDS run. They never get a round of their own, unless they block the current implementation.
 4. **Briefs name the scope:** the decisions, and the IDs or groups to touch. Agents read only those groups, the Terms, and the questions they cite. They do not read whole files.
 5. **Checks are done by script, not by agents:** `python3 tools/spec-trace.py <path>/<feature>` prints FDS → SDS → code → tests coverage and lints the line rules. Use `--check` to lint only. Run it after each batch, instead of a review run, unless a review is asked for.
+6. **Then rebuild the spec map:** `python3 tools/spec-map.py` writes `artifacts/spec-map.html` (git-ignored), a cross-linked view of all URS, FDS, and SDS lines with their code and tests. Mention any broken references it reports in the reply.
 
 ---
 
@@ -98,6 +99,7 @@ We build a SCADA **product**; we don't operate a plant. Specs state what the pro
 - [ ] No design detail in the URS or FDS, and no new behavior in the SDS.
 - [ ] IDs are unique and permanent; no `<placeholders>`, `[TODO]`, or `[TBD]` outside Open questions.
 - [ ] `python3 tools/spec-trace.py <path>/<feature> --check` reports no errors.
+- [ ] `python3 tools/spec-map.py` rebuilds the spec map, and any problems it reports are listed in the reply.
 - [ ] Markdown lint passes if configured: `npx markdownlint-cli2 "docs/**/*.md" "src/**/docs/specs/**/*.md"`.
 - [ ] The Changelog and the index `README.md` are updated.
 

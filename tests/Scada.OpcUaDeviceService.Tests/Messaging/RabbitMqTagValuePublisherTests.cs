@@ -41,8 +41,9 @@ public sealed class RabbitMqTagValuePublisherTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-15.4")]
-    [Trait("Requirement", "FDS-OPC-22.3")]
+    [Trait("Requirement", "FDS-OPC-22.8")]
     [Trait("Requirement", "SDS-OPC-101")]
+    [Trait("Requirement", "SDS-OPC-156")]
     public async Task Every_message_is_published_before_the_confirmations_are_awaited()
     {
         var messages = Enumerable.Range(0, 3).Select(Message).ToList();

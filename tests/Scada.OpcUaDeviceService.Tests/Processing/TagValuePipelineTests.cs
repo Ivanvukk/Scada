@@ -131,7 +131,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     [Fact]
     [Trait("Requirement", "FDS-OPC-15.1")]
     [Trait("Requirement", "FDS-OPC-15.4")]
-    [Trait("Requirement", "FDS-OPC-22.3")]
+    [Trait("Requirement", "FDS-OPC-22.8")]
     [Trait("Requirement", "SDS-OPC-99")]
     [Trait("Requirement", "SDS-OPC-101")]
     public async Task Value_reader_publishes_queued_values_in_batches_of_at_most_max_batch_size()
