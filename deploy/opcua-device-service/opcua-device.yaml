@@ -1,0 +1,82 @@
+# OPC UA device service, one Deployment per device (SDS-OPC-154).
+# Copy this file per device and replace "device-01" and the Device__Id value (SDS Q-18 default: Kubernetes).
+# Secrets (RabbitMq__Uri, Credentials__*) come from the Secret "opcua-device-01-secrets", never from this file.
+---
+# SDS-OPC-49 — Per-device named volume for OpcUa:PkiRoot
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opcua-device-01-pki
+  labels:
+    app.kubernetes.io/name: opcua-device-service
+    scada.device: device-01
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opcua-device-01
+  labels:
+    app.kubernetes.io/name: opcua-device-service
+    scada.device: device-01
+spec:
+  replicas: 1
+  # One pod at a time, so the ReadWriteOnce PKI volume is never mounted twice.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opcua-device-service
+      scada.device: device-01
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: opcua-device-service
+        scada.device: device-01
+    spec:
+      # SDS-OPC-50 — Fixed host name per device container
+      hostname: opcua-device-01
+      containers:
+        - name: opcua-device-service
+          image: scada/opcua-device-service:latest
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: Device__Id
+              value: "00000000-0000-0000-0000-000000000001"
+            # SDS-OPC-02 — HTTPS base URL of ManagementService, replace per site
+            - name: ManagementService__BaseUrl
+              value: "https://management-service/"
+            # SDS-OPC-49 — PKI root on the per-device volume
+            - name: OpcUa__PkiRoot
+              value: /var/lib/scada/pki
+          envFrom:
+            - secretRef:
+                name: opcua-device-01-secrets
+          volumeMounts:
+            - name: pki
+              mountPath: /var/lib/scada/pki
+          # SDS-OPC-146 — Restart only on failed liveness
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          # SDS-OPC-146 — Readiness never restarts the container
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 1
+      volumes:
+        - name: pki
+          persistentVolumeClaim:
+            claimName: opcua-device-01-pki
