@@ -13,6 +13,7 @@ public static class OpcUaMapper
     /// <summary>
     /// Maps an OPC UA status code to tag quality.
     /// </summary>
+    // SDS-OPC-78 — Good, Uncertain, every other code Bad
     public static Quality ToQuality(StatusCode statusCode)
     {
         if (StatusCode.IsGood(statusCode))

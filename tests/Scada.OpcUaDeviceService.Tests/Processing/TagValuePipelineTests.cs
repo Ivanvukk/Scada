@@ -600,4 +600,108 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
         Assert.Single(_factory.Publisher.PriorityBatches);
         Assert.Equal(1, _factory.Publisher.ValueBatchCount);
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-11.1")]
+    [Trait("Requirement", "FDS-OPC-11.4")]
+    [Trait("Requirement", "FDS-OPC-11.6")]
+    [Trait("Requirement", "SDS-OPC-74")]
+    public async Task Tag_error_publishes_bad_with_no_value_and_the_detection_time()
+    {
+        var pipeline = await StartAsync(_factory.Create());
+        var tag = PipelineFactory.NewTag();
+
+        var confirmed = pipeline.PublishTagErrorAsync(tag);
+
+        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), Assert.Single(await _factory.Publisher.NextBatchAsync()));
+        await confirmed.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-12.7")]
+    [Trait("Requirement", "SDS-OPC-81")]
+    public async Task Every_bad_message_carries_the_timestamp_passed_to_publish_all_bad()
+    {
+        var pipeline = await StartAsync(_factory.Create());
+        var tags = new[] { PipelineFactory.NewTag(), PipelineFactory.NewTag() };
+        var lastContact = new DateTime(2026, 12, 10, 7, 59, 58, DateTimeKind.Utc);
+
+        await pipeline.PublishAllBadAsync(tags, lastContact).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.All(_factory.Publisher.PriorityBatches.SelectMany(b => b), m => Assert.Equal(lastContact, m.Timestamp));
+        Assert.Equal(2, _factory.Publisher.PriorityBatches.SelectMany(b => b).Count());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-21.2")]
+    [Trait("Requirement", "FDS-OPC-21.3")]
+    [Trait("Requirement", "SDS-OPC-149")]
+    [Trait("Requirement", "SDS-OPC-150")]
+    public async Task Confirmed_values_are_counted_and_their_latency_from_receipt_is_recorded()
+    {
+        using var recorder = new MetricRecorder(_factory.MeterFactory);
+        var pipeline = await StartAsync(_factory.Create());
+        var tag = PipelineFactory.NewTag();
+        var queued = pipeline.Process(tag, PipelineFactory.Good(new Variant(1.0), _factory.Now), _factory.Now, _factory.Now.AddMilliseconds(-30));
+
+        Queue(pipeline, queued);
+        await _factory.Publisher.NextBatchAsync();
+        await pipeline.PublishAllBadAsync([PipelineFactory.NewTag()], _factory.Now).WaitAsync(TimeSpan.FromSeconds(5));
+
+        await recorder.WaitUntilAsync(() => recorder.Values(OpcUaDeviceMetrics.ValuesPublishedName).Sum() == 2
+            && recorder.Values(OpcUaDeviceMetrics.PublishLatencyName).Any());
+        Assert.Equal([30.0], recorder.Values(OpcUaDeviceMetrics.PublishLatencyName));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-21.3")]
+    [Trait("Requirement", "SDS-OPC-150")]
+    public async Task Partly_confirmed_batch_records_no_latency()
+    {
+        using var recorder = new MetricRecorder(_factory.MeterFactory);
+        _factory.Publisher.Confirmed = batch => batch.Length == 2 ? 1 : batch.Length;
+        var pipeline = _factory.Create();
+        var receivedAt = _factory.Now.AddMilliseconds(-30);
+        // Queued before the readers start, so both values form one batch.
+        Queue(pipeline, pipeline.Process(PipelineFactory.NewTag(), PipelineFactory.Good(new Variant(1.0), _factory.Now), _factory.Now, receivedAt));
+        Queue(pipeline, pipeline.Process(PipelineFactory.NewTag(), PipelineFactory.Good(new Variant(1.0), _factory.Now), _factory.Now, receivedAt));
+        await StartAsync(pipeline);
+        Assert.Equal(2, (await _factory.Publisher.NextBatchAsync()).Length);
+
+        // A later, fully confirmed batch is published only after the first batch was recorded.
+        Queue(pipeline, pipeline.Process(PipelineFactory.NewTag(), PipelineFactory.Good(new Variant(1.0), _factory.Now), _factory.Now, receivedAt));
+        await recorder.WaitUntilAsync(() => recorder.Values(OpcUaDeviceMetrics.PublishLatencyName).Any());
+
+        Assert.Equal([1.0, 1.0], recorder.Values(OpcUaDeviceMetrics.ValuesPublishedName));
+        Assert.Equal([30.0], recorder.Values(OpcUaDeviceMetrics.PublishLatencyName));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-20.2")]
+    [Trait("Requirement", "FDS-OPC-20.8")]
+    [Trait("Requirement", "SDS-OPC-278")]
+    public void Device_name_of_the_pipeline_reaches_the_publisher()
+    {
+        var pipeline = _factory.Create();
+
+        pipeline.DeviceName = "PLC_7";
+
+        Assert.Equal("PLC_7", _factory.Publisher.DeviceName);
+    }
+
+    [Fact]
+    [Trait("Category", "Performance")]
+    [Trait("Requirement", "FDS-OPC-12.6")]
+    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "SDS-OPC-180")]
+    public async Task Bad_publication_of_1000_tags_is_confirmed_within_800_ms()
+    {
+        var pipeline = await StartAsync(_factory.Create());
+        var tags = Enumerable.Range(0, 1000).Select(_ => PipelineFactory.NewTag()).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        await pipeline.PublishAllBadAsync(tags, _factory.Now).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(800), $"Bad publication took {watch.Elapsed.TotalMilliseconds} ms");
+    }
 }

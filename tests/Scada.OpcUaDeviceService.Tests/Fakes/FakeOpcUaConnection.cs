@@ -33,6 +33,24 @@ internal sealed class FakeOpcUaConnection : IOpcUaConnection
 
     public Task<ConnectionEndReason> Completion => _completion.Task;
 
+    /// <summary>Called on every read of <see cref="LastServerContact"/>, before the value is returned.</summary>
+    public Action? OnContactRead { get; set; }
+
+    public DateTime LastServerContact
+    {
+        get
+        {
+            OnContactRead?.Invoke();
+            return _lastServerContact;
+        }
+        set => _lastServerContact = value;
+    }
+
+    private DateTime _lastServerContact;
+
+    /// <summary>Raises <paramref name="state"/> as a late SDK connection-state event would.</summary>
+    public void RaiseState(DeviceState state) => StateChanged?.Invoke(state);
+
     public async Task ConnectAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
     {
         StateChanged?.Invoke(DeviceState.Connecting);
@@ -70,6 +88,12 @@ internal sealed class FakeOpcUaConnection : IOpcUaConnection
         StateChanged?.Invoke(DeviceState.Faulted);
         _completion.TrySetResult(ConnectionEndReason.Disconnected);
     }
+
+    /// <summary>Simulates the SDK reporting Reconnecting.</summary>
+    public void StartReconnecting() => StateChanged?.Invoke(DeviceState.Reconnecting);
+
+    /// <summary>Simulates the silence watchdog: Completion completes with ServerSilent and no state is raised.</summary>
+    public void FallSilent() => _completion.TrySetResult(ConnectionEndReason.ServerSilent);
 
     public ValueTask DisposeAsync()
     {

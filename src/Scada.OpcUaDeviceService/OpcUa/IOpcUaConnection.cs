@@ -20,6 +20,12 @@ public interface IOpcUaConnection : IAsyncDisposable
     Task<ConnectionEndReason> Completion { get; }
 
     /// <summary>
+    /// UTC time of the last notification or keep-alive message from the server, or of the last Connected state.
+    /// </summary>
+    // SDS-OPC-166, SDS-OPC-173 — Last server contact for the Bad timestamp
+    DateTime LastServerContact { get; }
+
+    /// <summary>
     /// Connects to the server and subscribes to the given tags.
     /// </summary>
     /// <param name="device">Device to connect to.</param>

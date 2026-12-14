@@ -75,4 +75,89 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 7, Level = LogLevel.Warning,
         Message = "Device {DeviceName} uses UserName authentication with security mode None, the user name and password may cross the network unencrypted")]
     public static partial void UserNameWithoutSecurity(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs a connection event: an attempt start, an attempt outcome, or an SDK connection-state change.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="endpointUrl">Endpoint URL of the server.</param>
+    /// <param name="outcome">What happened, such as AttemptStarted, Connected, Failed, or an SDK state.</param>
+    // SDS-OPC-139 — Structured entry for every connection event
+    [LoggerMessage(EventId = 8, Level = LogLevel.Information,
+        Message = "Device {DeviceName} connection to {EndpointUrl}: {Outcome}")]
+    public static partial void ConnectionEvent(ILogger logger, string deviceName, string endpointUrl, string outcome);
+
+    /// <summary>
+    /// Logs that the publishing interval is above 500 ms.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="publishingInterval">Configured publishing interval in milliseconds.</param>
+    // SDS-OPC-160 — Warning for a publishing interval above 500 ms
+    [LoggerMessage(EventId = 9, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} has publishing interval {PublishingInterval} ms, above 500 ms")]
+    public static partial void PublishingIntervalAboveLimit(ILogger logger, string deviceName, int publishingInterval);
+
+    /// <summary>
+    /// Logs that the scan rate of a tag is above 500 ms.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="scanRate">Configured scan rate in milliseconds.</param>
+    // SDS-OPC-186 — Warning for a scan rate above 500 ms
+    [LoggerMessage(EventId = 10, Level = LogLevel.Warning,
+        Message = "Tag {TagName} has scan rate {ScanRate} ms, above 500 ms")]
+    public static partial void ScanRateAboveLimit(ILogger logger, string tagName, int scanRate);
+
+    /// <summary>
+    /// Logs a tag address that is not a valid NodeId.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="exception">Parse failure.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="tagId">Id of the tag.</param>
+    /// <param name="address">Configured tag address.</param>
+    // SDS-OPC-75 — Error for an invalid tag address
+    [LoggerMessage(EventId = 11, Level = LogLevel.Error,
+        Message = "Device {DeviceName} tag {TagName} ({TagId}) has address {Address}, which is not a valid NodeId")]
+    public static partial void TagAddressInvalid(ILogger logger, Exception exception, string deviceName, string tagName, Guid tagId, string address);
+
+    /// <summary>
+    /// Logs a monitored item that the server or the client refused.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="tagId">Id of the tag.</param>
+    /// <param name="statusCode">Status code of the refusal.</param>
+    // SDS-OPC-277 — Error for a rejected monitored item
+    [LoggerMessage(EventId = 12, Level = LogLevel.Error,
+        Message = "Device {DeviceName} tag {TagName} ({TagId}) could not be monitored: {StatusCode}")]
+    public static partial void MonitoredItemRejected(ILogger logger, string deviceName, string tagName, Guid tagId, Opc.Ua.StatusCode statusCode);
+
+    /// <summary>
+    /// Logs a tag that is invalid and therefore not monitored.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="tagId">Id of the tag.</param>
+    /// <param name="reason">Why the tag is invalid.</param>
+    // SDS-OPC-15, SDS-OPC-169, SDS-OPC-170 — Error for an invalid tag
+    [LoggerMessage(EventId = 13, Level = LogLevel.Error,
+        Message = "Device {DeviceName} tag {TagName} ({TagId}) is invalid and not monitored: {Reason}")]
+    public static partial void TagInvalid(ILogger logger, string deviceName, string tagName, Guid tagId, string reason);
+
+    /// <summary>
+    /// Logs a keep-alive interval revised by the server above the requested one.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="keepAliveInterval">Revised keep-alive interval in milliseconds.</param>
+    // SDS-OPC-286 — Warning with the revised keep-alive interval
+    [LoggerMessage(EventId = 14, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} server revised the keep-alive interval to {KeepAliveInterval} ms, above the requested interval")]
+    public static partial void KeepAliveIntervalRevised(ILogger logger, string deviceName, double keepAliveInterval);
 }

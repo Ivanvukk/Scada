@@ -20,6 +20,7 @@ public sealed class TagValuePipeline : BackgroundService
     private readonly DeadbandFilter _deadbandFilter;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<TagValuePipeline> _logger;
+    private readonly OpcUaDeviceMetrics _metrics;
     private readonly int _maxBatchSize;
     private readonly int _queueCapacity;
     private readonly Channel<QueuedTagValue> _values;
@@ -41,9 +42,11 @@ public sealed class TagValuePipeline : BackgroundService
         DeadbandFilter deadbandFilter,
         TimeProvider timeProvider,
         IOptions<PublishingOptions> options,
+        OpcUaDeviceMetrics metrics,
         ILogger<TagValuePipeline> logger)
     {
         _publisher = publisher;
+        _metrics = metrics;
         _deadbandFilter = deadbandFilter;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -72,11 +75,15 @@ public sealed class TagValuePipeline : BackgroundService
     /// <summary>
     /// Name of the served device, used in the overflow log entries.
     /// </summary>
-    // SDS-OPC-233 — Device name for the overflow Warnings
+    // SDS-OPC-233, SDS-OPC-141, SDS-OPC-278 — Device name for own and publisher log entries
     public string DeviceName
     {
         get => _deviceName;
-        set => _deviceName = value;
+        set
+        {
+            _deviceName = value;
+            _publisher.DeviceName = value;
+        }
     }
 
     /// <summary>
@@ -167,12 +174,29 @@ public sealed class TagValuePipeline : BackgroundService
     }
 
     /// <summary>
+    /// Queues one Bad value-changed message with no value and the current time for a tag that cannot be monitored.
+    /// </summary>
+    /// <param name="tag">Invalid or rejected tag.</param>
+    /// <returns>A task that completes when the broker has confirmed the message.</returns>
+    // SDS-OPC-74 — Bad, no value, current time of the TimeProvider
+    public Task PublishTagErrorAsync(Tag tag)
+    {
+        var timestamp = _timeProvider.GetUtcNow().UtcDateTime;
+        _deadbandFilter.ShouldSend(tag, null, Quality.Bad);
+        _lastBadPublishedAt[tag.Id] = timestamp;
+        _current[tag.Id] = new CurrentValue(tag, null, Quality.Bad, timestamp);
+        var publication = new BadPublication(1);
+        _priority.Writer.TryWrite(new BadItem(new TagValueChanged(tag.Id, null, Quality.Bad, timestamp), publication));
+        return publication.Completion;
+    }
+
+    /// <summary>
     /// Queues one Bad value-changed message with no value per tag on the priority channel.
     /// </summary>
     /// <param name="tags">Tags to publish as Bad.</param>
     /// <param name="timestamp">Timestamp of every Bad message.</param>
     /// <returns>A task that completes when the broker has confirmed every Bad message.</returns>
-    // SDS-OPC-162 — Bad publication through the priority channel
+    // SDS-OPC-81, SDS-OPC-162 — Bad publication stamped with the passed timestamp
     public Task PublishAllBadAsync(IReadOnlyCollection<Tag> tags, DateTime timestamp)
     {
         if (tags.Count == 0)
@@ -275,6 +299,7 @@ public sealed class TagValuePipeline : BackgroundService
     private async Task RunValueReaderAsync(CancellationToken stoppingToken)
     {
         var batch = new List<TagValueChanged>(_maxBatchSize);
+        var receivedAt = new List<DateTime>(_maxBatchSize);
         var reader = _values.Reader;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -301,7 +326,9 @@ public sealed class TagValuePipeline : BackgroundService
                     continue;
                 }
 
+                // SDS-OPC-157 — Batch starts once one value is readable, no fill timer
                 batch.Clear();
+                receivedAt.Clear();
                 while (batch.Count < _maxBatchSize && reader.TryRead(out var queued))
                 {
                     // SDS-OPC-182 — Drop values received before the tag's latest Bad publication
@@ -311,11 +338,13 @@ public sealed class TagValuePipeline : BackgroundService
                     }
 
                     batch.Add(queued.Message);
+                    receivedAt.Add(queued.ReceivedAt);
                 }
 
                 if (batch.Count > 0)
                 {
-                    await _publisher.PublishBatchAsync(batch, stoppingToken);
+                    var confirmed = await _publisher.PublishBatchAsync(batch, stoppingToken);
+                    RecordPublished(confirmed, receivedAt);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -324,12 +353,12 @@ public sealed class TagValuePipeline : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Publishing a batch of {Count} value-changed messages failed", batch.Count);
+                _logger.LogError(ex, "Publishing a batch of {Count} value-changed messages of device {DeviceName} failed", batch.Count, DeviceName);
             }
         }
     }
 
-    // SDS-OPC-162 — Bad reader confirms each Bad publication
+    // SDS-OPC-162, SDS-OPC-180 — Bad reader confirms each publication within its budget
     private async Task RunBadReaderAsync(CancellationToken stoppingToken)
     {
         var batch = new List<TagValueChanged>(_maxBatchSize);
@@ -358,6 +387,8 @@ public sealed class TagValuePipeline : BackgroundService
 
                     // SDS-OPC-181 — Bad batches use the priority publish path
                     var confirmed = await _publisher.PublishPriorityBatchAsync(batch, stoppingToken);
+                    // SDS-OPC-149 — Confirmed Bad messages are published values too
+                    _metrics.ValuesPublished(confirmed);
                     // SDS-OPC-251 — An unconfirmed Bad leaves the publication incomplete
                     if (confirmed == batch.Count)
                     {
@@ -371,8 +402,24 @@ public sealed class TagValuePipeline : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Publishing Bad value-changed messages failed");
+                _logger.LogError(ex, "Publishing Bad value-changed messages of device {DeviceName} failed", DeviceName);
             }
+        }
+    }
+
+    // SDS-OPC-149, SDS-OPC-150 — Count confirmed values, latency of a fully confirmed batch
+    private void RecordPublished(int confirmed, List<DateTime> receivedAt)
+    {
+        _metrics.ValuesPublished(confirmed);
+        if (confirmed != receivedAt.Count)
+        {
+            return;
+        }
+
+        var confirmedAt = _timeProvider.GetUtcNow().UtcDateTime;
+        foreach (var received in receivedAt)
+        {
+            _metrics.PublishLatency((confirmedAt - received).TotalMilliseconds);
         }
     }
 

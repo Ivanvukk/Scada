@@ -24,6 +24,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     private readonly FakeTagValuePublisher _publisher = new();
     private readonly FakeDeviceConfigurationProvider _config = new();
     private readonly ListLogger<OpcUaDeviceWorker> _log = new();
+    private readonly FakeDeviceStatePublisher _states = new();
     private readonly Channel<DeviceCommand> _commands = Channel.CreateUnbounded<DeviceCommand>();
     private readonly ConcurrentQueue<FakeOpcUaConnection> _connections = new();
     private readonly TagValuePipeline _pipeline;
@@ -32,7 +33,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     public OpcUaDeviceWorkerTests()
     {
         _pipeline = new TagValuePipeline(_publisher, new DeadbandFilter(), _time, Options.Create(new PublishingOptions()),
-            NullLogger<TagValuePipeline>.Instance);
+            FakeMeterFactory.Metrics(), NullLogger<TagValuePipeline>.Instance);
         _publisher.RaiseBrokerAvailable();
     }
 
@@ -46,7 +47,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     private async Task<OpcUaDeviceWorker> StartAsync()
     {
         await _pipeline.StartAsync(CancellationToken.None);
-        _worker = new OpcUaDeviceWorker(_config, new OpcUaUserIdentityFactory(new FakeCredentialProvider()), _pipeline,
+        _worker = new OpcUaDeviceWorker(_config, new OpcUaUserIdentityFactory(new FakeCredentialProvider()), _pipeline, _states,
             () =>
             {
                 var connection = NextConnection();
@@ -110,7 +111,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-123")]
     public void State_is_stopped_before_the_worker_runs()
     {
-        var worker = new OpcUaDeviceWorker(_config, new OpcUaUserIdentityFactory(new FakeCredentialProvider()), _pipeline,
+        var worker = new OpcUaDeviceWorker(_config, new OpcUaUserIdentityFactory(new FakeCredentialProvider()), _pipeline, _states,
             () => new FakeOpcUaConnection(), _commands, _time, _log);
 
         Assert.Equal(DeviceState.Stopped, worker.State);
@@ -148,7 +149,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-05.1")]
     [Trait("Requirement", "FDS-OPC-19.3")]
     [Trait("Requirement", "SDS-OPC-06")]
-    [Trait("Requirement", "SDS-OPC-31")]
+    [Trait("Requirement", "SDS-OPC-281")]
     [Trait("Requirement", "SDS-OPC-135")]
     public async Task Disabled_device_stays_alive_without_connecting_and_connects_after_a_device_config_change()
     {
@@ -169,10 +170,12 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-05.1")]
-    [Trait("Requirement", "FDS-OPC-17.7")]
-    [Trait("Requirement", "SDS-OPC-31")]
+    [Trait("Requirement", "FDS-OPC-05.10")]
+    [Trait("Requirement", "FDS-OPC-17.15")]
+    [Trait("Requirement", "SDS-OPC-290")]
+    [Trait("Requirement", "SDS-OPC-281")]
     [Trait("Requirement", "FDS-OPC-18.1")]
-    [Trait("Requirement", "SDS-OPC-128")]
+    [Trait("Requirement", "SDS-OPC-263")]
     [Trait("Requirement", "SDS-OPC-129")]
     [Trait("Requirement", "SDS-OPC-130")]
     public async Task Device_config_change_closes_the_session_and_reconnects_without_delay()
@@ -213,7 +216,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-02.5")]
     [Trait("Requirement", "FDS-OPC-17.8")]
     [Trait("Requirement", "FDS-OPC-17.12")]
-    [Trait("Requirement", "FDS-OPC-17.13")]
+    [Trait("Requirement", "FDS-OPC-17.18")]
     [Trait("Requirement", "FDS-OPC-19.3")]
     [Trait("Requirement", "SDS-OPC-14")]
     [Trait("Requirement", "SDS-OPC-203")]
@@ -244,7 +247,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-17.13")]
+    [Trait("Requirement", "FDS-OPC-17.21")]
     [Trait("Requirement", "FDS-OPC-19.2")]
     [Trait("Requirement", "SDS-OPC-134")]
     [Trait("Requirement", "SDS-OPC-184")]
@@ -301,6 +304,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-04.7")]
+    [Trait("Requirement", "FDS-OPC-17.21")]
     [Trait("Requirement", "SDS-OPC-257")]
     [Trait("Requirement", "SDS-OPC-208")]
     public async Task Missing_credential_is_read_again_after_one_reconnect_period()
@@ -394,14 +398,14 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-17.11")]
+    [Trait("Requirement", "FDS-OPC-17.23")]
     [Trait("Requirement", "FDS-OPC-19.1")]
     [Trait("Requirement", "FDS-OPC-19.3")]
     [Trait("Requirement", "SDS-OPC-133")]
     [Trait("Requirement", "SDS-OPC-135")]
     [Trait("Requirement", "SDS-OPC-184")]
-    [Trait("Requirement", "SDS-OPC-211")]
-    public async Task Load_failure_enters_faulted_and_retries_after_5000_ms()
+    [Trait("Requirement", "SDS-OPC-291")]
+    public async Task Load_failure_without_a_loaded_configuration_enters_faulted_and_retries_after_5000_ms()
     {
         _config.Failure = new HttpRequestException("ManagementService unreachable");
 
@@ -449,6 +453,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Fact]
     [Trait("Requirement", "FDS-OPC-06.6")]
     [Trait("Requirement", "FDS-OPC-17.6")]
+    [Trait("Requirement", "FDS-OPC-17.17")]
     [Trait("Requirement", "FDS-OPC-23.6")]
     [Trait("Requirement", "SDS-OPC-41")]
     [Trait("Requirement", "SDS-OPC-127")]
@@ -465,9 +470,81 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
         await Eventually(() => BadPublishedFor(tag));
         await Eventually(() => LastConnection.DisposeCount == 1);
         Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.Equal(DeviceState.Faulted, Worker.State);
         _time.Fake.Advance(FiveSeconds);
 
         await Eventually(() => _connections.Count == 2 && Worker.State == DeviceState.Connected);
+        Assert.Contains(_log.Entries, e => e.Message.Contains("Faulted -> Connecting"));
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("-> Stopped"));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-17.16")]
+    [Trait("Requirement", "FDS-OPC-17.17")]
+    [Trait("Requirement", "SDS-OPC-172")]
+    [Trait("Requirement", "SDS-OPC-264")]
+    public async Task Late_sdk_state_events_after_the_connection_ended_do_not_overwrite_faulted()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var connection = LastConnection;
+        connection.LastServerContact = new DateTime(2026, 12, 14, 7, 59, 57, DateTimeKind.Utc);
+        // Fires while the worker reads the contact time for its Faulted Bad timestamp.
+        connection.OnContactRead = () =>
+        {
+            connection.OnContactRead = null;
+            connection.RaiseState(DeviceState.Reconnecting);
+        };
+
+        connection.FallSilent();
+        await EventuallyState(DeviceState.Faulted);
+        connection.RaiseState(DeviceState.Connected);
+
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.Equal(DeviceState.Faulted, Worker.State);
+        Assert.Null(connection.OnContactRead);
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("-> Reconnecting") || e.Message.Contains("Faulted -> Connected"));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.4")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-36")]
+    [Trait("Requirement", "SDS-OPC-285")]
+    public async Task Stop_command_in_the_retry_wait_after_a_failed_attempt_enters_stopped_and_starts_no_attempt()
+    {
+        NextConnection = () => new FakeOpcUaConnection { ConnectFailure = new InvalidOperationException("server unreachable") };
+        await StartAsync();
+        await EventuallyState(DeviceState.Faulted);
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+
+        Send(DeviceCommand.Stop);
+
+        await EventuallyState(DeviceState.Stopped);
+        _time.Fake.Advance(TimeSpan.FromMinutes(1));
+        Assert.Single(_connections);
+        Assert.Equal(DeviceState.Stopped, Worker.State);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.4")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-285")]
+    public async Task Stop_command_in_the_retry_wait_after_a_failed_load_enters_stopped()
+    {
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+        await StartAsync();
+        await EventuallyState(DeviceState.Faulted);
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+
+        Send(DeviceCommand.Stop);
+
+        await EventuallyState(DeviceState.Stopped);
+        _config.Failure = null;
+        _time.Fake.Advance(FiveSeconds);
+        await Eventually(() => _config.LoadCount == 2);
+        Assert.Empty(_connections);
+        Assert.Equal(DeviceState.Stopped, Worker.State);
     }
 
     [Fact]
@@ -475,6 +552,8 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-05.5")]
     [Trait("Requirement", "FDS-OPC-05.8")]
     [Trait("Requirement", "FDS-OPC-23.2")]
+    [Trait("Requirement", "FDS-OPC-17.14")]
+    [Trait("Requirement", "SDS-OPC-263")]
     [Trait("Requirement", "SDS-OPC-34")]
     [Trait("Requirement", "SDS-OPC-35")]
     [Trait("Requirement", "SDS-OPC-36")]
@@ -542,8 +621,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-01.4")]
-    [Trait("Requirement", "FDS-OPC-05.5")]
-    [Trait("Requirement", "FDS-OPC-17.13")]
+    [Trait("Requirement", "FDS-OPC-17.20")]
     [Trait("Requirement", "SDS-OPC-210")]
     public async Task Valid_config_of_a_disabled_device_leaves_misconfigured_to_stopped()
     {
@@ -580,6 +658,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-06.7")]
     [Trait("Requirement", "FDS-OPC-19.5")]
     [Trait("Requirement", "FDS-OPC-23.3")]
+    [Trait("Requirement", "FDS-OPC-17.14")]
     [Trait("Requirement", "SDS-OPC-43")]
     [Trait("Requirement", "SDS-OPC-164")]
     public async Task Shutdown_publishes_bad_then_closes_the_session_and_ends_without_error()
@@ -596,6 +675,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
         Assert.Equal(1, connection.CloseCount);
         Assert.True(badBeforeClose);
         Assert.True(Worker.ExecuteTask!.IsCompletedSuccessfully);
+        Assert.Equal(DeviceState.Stopped, Worker.State);
     }
 
     [Fact]
@@ -613,5 +693,481 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
         _time.Fake.Advance(FiveSeconds);
 
         await EventuallyState(DeviceState.Connected);
+    }
+
+    private TagValueChanged? BadFor(Tag tag)
+        => _publisher.PriorityBatches.SelectMany(b => b).FirstOrDefault(m => m.TagId == tag.Id && m.Quality == Quality.Bad);
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-12.6")]
+    [Trait("Requirement", "FDS-OPC-12.7")]
+    [Trait("Requirement", "FDS-OPC-17.4")]
+    [Trait("Requirement", "SDS-OPC-80")]
+    [Trait("Requirement", "SDS-OPC-172")]
+    public async Task Reconnecting_publishes_bad_stamped_with_the_last_server_contact()
+    {
+        var tag = _config.Configuration.Tags[0];
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var contact = new DateTime(2026, 12, 14, 7, 59, 58, DateTimeKind.Utc);
+        LastConnection.LastServerContact = contact;
+
+        LastConnection.StartReconnecting();
+
+        await EventuallyState(DeviceState.Reconnecting);
+        await Eventually(() => BadFor(tag) is not null);
+        Assert.Equal(contact, BadFor(tag)!.Timestamp);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-12.7")]
+    [Trait("Requirement", "FDS-OPC-17.6")]
+    [Trait("Requirement", "SDS-OPC-172")]
+    public async Task Stopped_reconnection_publishes_bad_stamped_with_the_last_server_contact()
+    {
+        var tag = _config.Configuration.Tags[0];
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var contact = new DateTime(2026, 12, 14, 7, 59, 58, DateTimeKind.Utc);
+        LastConnection.LastServerContact = contact;
+
+        LastConnection.StopReconnecting();
+
+        await EventuallyState(DeviceState.Faulted);
+        await Eventually(() => BadFor(tag) is not null);
+        Assert.Equal(contact, BadFor(tag)!.Timestamp);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-06.4")]
+    [Trait("Requirement", "FDS-OPC-12.6")]
+    [Trait("Requirement", "FDS-OPC-17.16")]
+    [Trait("Requirement", "FDS-OPC-23.7")]
+    [Trait("Requirement", "SDS-OPC-264")]
+    [Trait("Requirement", "SDS-OPC-80")]
+    public async Task Server_silence_is_faulted_without_stopped_until_the_retry_connects_again()
+    {
+        var tag = _config.Configuration.Tags[0];
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var contact = new DateTime(2026, 12, 14, 7, 59, 57, DateTimeKind.Utc);
+        LastConnection.LastServerContact = contact;
+
+        LastConnection.FallSilent();
+
+        await EventuallyState(DeviceState.Faulted);
+        await Eventually(() => BadFor(tag) is not null);
+        Assert.Equal(contact, BadFor(tag)!.Timestamp);
+        await Eventually(() => LastConnection.DisposeCount == 1);
+        Assert.Equal(0, LastConnection.CloseCount);
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.Equal(DeviceState.Faulted, Worker.State);
+
+        _time.Fake.Advance(FiveSeconds);
+
+        await Eventually(() => _connections.Count == 2 && Worker.State == DeviceState.Connected);
+        Assert.Contains(_log.Entries, e => e.Message.Contains("Faulted -> Connecting"));
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("-> Stopped"));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-17.19")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "FDS-OPC-05.5")]
+    [Trait("Requirement", "SDS-OPC-209")]
+    [Trait("Requirement", "SDS-OPC-210")]
+    [Trait("Requirement", "SDS-OPC-285")]
+    public async Task Valid_config_with_a_stop_command_in_force_leaves_misconfigured_to_stopped()
+    {
+        _config.Configuration = new DeviceConfiguration(InvalidDevice(), []);
+        await StartAsync();
+        await EventuallyState(DeviceState.Misconfigured);
+        Send(DeviceCommand.Stop);
+        await EventuallyState(DeviceState.Stopped);
+        Send(DeviceCommand.DeviceConfig);
+        await EventuallyState(DeviceState.Misconfigured);
+
+        _config.Configuration = new DeviceConfiguration(FakeDeviceConfigurationProvider.ValidDevice(), []);
+        Send(DeviceCommand.DeviceConfig);
+
+        await EventuallyState(DeviceState.Stopped);
+        Assert.Empty(_connections);
+    }
+
+    [Theory]
+    [InlineData(501, 1)]
+    [InlineData(500, 0)]
+    [Trait("Requirement", "FDS-OPC-22.7")]
+    [Trait("Requirement", "SDS-OPC-160")]
+    public async Task Publishing_interval_above_500_ms_logs_a_warning_naming_the_device(int publishingInterval, int warnings)
+    {
+        var device = FakeDeviceConfigurationProvider.ValidDevice();
+        DeviceSettingsSerializer.Serialize(device, new OpcUaSettings
+        {
+            EndpointUrl = "opc.tcp://localhost:4840",
+            PublishingInterval = publishingInterval,
+            SilenceLimit = 3000
+        });
+        _config.Configuration = new DeviceConfiguration(device, []);
+
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+
+        Assert.Equal(warnings, _log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("PLC_1") && e.Message.Contains("publishing interval")));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.9")]
+    [Trait("Requirement", "FDS-OPC-05.10")]
+    [Trait("Requirement", "FDS-OPC-19.1")]
+    [Trait("Requirement", "FDS-OPC-20.2")]
+    [Trait("Requirement", "SDS-OPC-290")]
+    [Trait("Requirement", "SDS-OPC-292")]
+    [Trait("Requirement", "SDS-OPC-293")]
+    [Trait("Requirement", "SDS-OPC-133")]
+    [Trait("Requirement", "SDS-OPC-141")]
+    public async Task Failed_device_config_reload_keeps_the_connection_and_state_and_retries_after_the_retry_delay()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var first = LastConnection;
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+
+        Send(DeviceCommand.DeviceConfig);
+
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.Equal(2, _config.LoadCount);
+        Assert.Equal(0, first.CloseCount);
+        Assert.Single(_connections);
+        Assert.Equal(DeviceState.Connected, Worker.State);
+        Assert.Contains(_log.Entries, e => e.Level == LogLevel.Error && e.Exception is HttpRequestException && e.Message.Contains("PLC_1"));
+
+        _config.Failure = null;
+        _time.Fake.Advance(FiveSeconds - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(2, _config.LoadCount);
+        _time.Fake.Advance(TimeSpan.FromMilliseconds(1));
+
+        await Eventually(() => _connections.Count == 2 && Worker.State == DeviceState.Connected);
+        Assert.Equal(1, first.CloseCount);
+        Assert.Equal(3, _config.LoadCount);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.2")]
+    [Trait("Requirement", "FDS-OPC-05.9")]
+    [Trait("Requirement", "FDS-OPC-19.1")]
+    [Trait("Requirement", "SDS-OPC-294")]
+    [Trait("Requirement", "SDS-OPC-292")]
+    [Trait("Requirement", "SDS-OPC-293")]
+    [Trait("Requirement", "SDS-OPC-281")]
+    public async Task Failed_tag_config_reload_applies_no_tags_and_retries_after_the_retry_delay()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+
+        Send(DeviceCommand.TagConfig);
+
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.Empty(LastConnection.AppliedTags);
+        Assert.Equal(DeviceState.Connected, Worker.State);
+
+        var added = FakeDeviceConfigurationProvider.ActiveTag();
+        _config.Configuration = new DeviceConfiguration(FakeDeviceConfigurationProvider.ValidDevice(), [added]);
+        _config.Failure = null;
+        _time.Fake.Advance(FiveSeconds);
+
+        await Eventually(() => !LastConnection.AppliedTags.IsEmpty);
+        Assert.Equal([added.Id], LastConnection.AppliedTags.Single().Select(t => t.Id));
+        Assert.Single(_connections);
+        Assert.Equal(0, LastConnection.CloseCount);
+        Assert.Equal(DeviceState.Connected, Worker.State);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.9")]
+    [Trait("Requirement", "FDS-OPC-17.23")]
+    [Trait("Requirement", "FDS-OPC-19.1")]
+    [Trait("Requirement", "SDS-OPC-291")]
+    [Trait("Requirement", "SDS-OPC-292")]
+    [Trait("Requirement", "SDS-OPC-293")]
+    public async Task Failed_reload_of_a_stopped_device_keeps_stopped_instead_of_faulted_and_retries()
+    {
+        _config.Configuration = new DeviceConfiguration(FakeDeviceConfigurationProvider.ValidDevice(enabled: false), []);
+        await StartAsync();
+        await Eventually(() => _config.LoadCount == 1);
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+
+        Send(DeviceCommand.DeviceConfig);
+
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.Equal(2, _config.LoadCount);
+        Assert.Equal(DeviceState.Stopped, Worker.State);
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("-> Faulted"));
+
+        _config.Configuration = new DeviceConfiguration(FakeDeviceConfigurationProvider.ValidDevice(), []);
+        _config.Failure = null;
+        _time.Fake.Advance(FiveSeconds);
+
+        await EventuallyState(DeviceState.Connected);
+        Assert.Equal(3, _config.LoadCount);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.9")]
+    [Trait("Requirement", "FDS-OPC-17.21")]
+    [Trait("Requirement", "SDS-OPC-292")]
+    [Trait("Requirement", "SDS-OPC-293")]
+    public async Task Failed_reload_while_misconfigured_keeps_misconfigured_and_retries()
+    {
+        _config.Configuration = new DeviceConfiguration(InvalidDevice(), []);
+        await StartAsync();
+        await EventuallyState(DeviceState.Misconfigured);
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+
+        _time.Fake.Advance(FiveSeconds);
+
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.Equal(2, _config.LoadCount);
+        Assert.Equal(DeviceState.Misconfigured, Worker.State);
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("-> Faulted"));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-17.8")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-289")]
+    public async Task Invalid_configuration_loaded_after_a_stop_command_still_enters_misconfigured()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        Send(DeviceCommand.Stop);
+        await EventuallyState(DeviceState.Stopped);
+
+        _config.Configuration = new DeviceConfiguration(InvalidDevice(), []);
+        Send(DeviceCommand.DeviceConfig);
+
+        await EventuallyState(DeviceState.Misconfigured);
+        Assert.Single(_connections);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-17.23")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-289")]
+    [Trait("Requirement", "SDS-OPC-291")]
+    public async Task Failed_load_after_a_stop_command_without_a_loaded_configuration_still_enters_faulted()
+    {
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+        await StartAsync();
+        await EventuallyState(DeviceState.Faulted);
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Send(DeviceCommand.Stop);
+        await EventuallyState(DeviceState.Stopped);
+
+        _time.Fake.Advance(FiveSeconds);
+
+        await EventuallyState(DeviceState.Faulted);
+        Assert.Equal(2, _config.LoadCount);
+        Assert.Empty(_connections);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-18.2")]
+    [Trait("Requirement", "SDS-OPC-131")]
+    [Trait("Requirement", "SDS-OPC-129")]
+    public async Task Every_state_change_is_reported_to_the_device_state_publisher()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+
+        Send(DeviceCommand.Stop);
+        await EventuallyState(DeviceState.Stopped);
+
+        Assert.Equal([DeviceState.Connecting, DeviceState.Connected, DeviceState.Stopped], _states.Reported);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.4")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-285")]
+    public async Task Stop_command_while_connecting_enters_stopped_and_starts_no_attempt()
+    {
+        var gate = new TaskCompletionSource();
+        NextConnection = () => new FakeOpcUaConnection { ConnectGate = gate.Task };
+        await StartAsync();
+        await EventuallyState(DeviceState.Connecting);
+
+        Send(DeviceCommand.Stop);
+
+        await EventuallyState(DeviceState.Stopped);
+        Assert.Equal(1, LastConnection.CloseCount);
+        _time.Fake.Advance(TimeSpan.FromMinutes(1));
+        Assert.Single(_connections);
+        Assert.Equal(DeviceState.Stopped, Worker.State);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.4")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-285")]
+    public async Task Stop_command_while_reconnecting_enters_stopped_and_starts_no_attempt()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        LastConnection.StartReconnecting();
+        await EventuallyState(DeviceState.Reconnecting);
+
+        Send(DeviceCommand.Stop);
+
+        await EventuallyState(DeviceState.Stopped);
+        Assert.Equal(1, LastConnection.CloseCount);
+        _time.Fake.Advance(TimeSpan.FromMinutes(1));
+        Assert.Single(_connections);
+        Assert.Equal(DeviceState.Stopped, Worker.State);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-19.7")]
+    [Trait("Requirement", "FDS-OPC-23.7")]
+    [Trait("Requirement", "FDS-OPC-17.16")]
+    [Trait("Requirement", "SDS-OPC-295")]
+    [Trait("Requirement", "SDS-OPC-264")]
+    [Trait("Requirement", "SDS-OPC-302")]
+    public async Task Server_silence_is_handled_while_a_reload_is_unanswered_and_the_reload_runs_again()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var gate = new TaskCompletionSource();
+        _config.Gate = gate.Task;
+        Send(DeviceCommand.DeviceConfig);
+        await Eventually(() => _config.LoadCount == 2);
+
+        LastConnection.FallSilent();
+
+        await EventuallyState(DeviceState.Faulted);
+        await Eventually(() => _config.CancelledCount == 1);
+        await Eventually(() => _config.LoadCount == 3);
+        gate.SetResult();
+        await Eventually(() => _connections.Count == 2 && Worker.State == DeviceState.Connected);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-19.7")]
+    [Trait("Requirement", "FDS-OPC-05.4")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-295")]
+    [Trait("Requirement", "SDS-OPC-285")]
+    [Trait("Requirement", "SDS-OPC-302")]
+    public async Task Stop_command_is_handled_while_a_reload_is_unanswered()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var gate = new TaskCompletionSource();
+        _config.Gate = gate.Task;
+        Send(DeviceCommand.DeviceConfig);
+        await Eventually(() => _config.LoadCount == 2);
+
+        Send(DeviceCommand.Stop);
+
+        await EventuallyState(DeviceState.Stopped);
+        Assert.Equal(1, LastConnection.CloseCount);
+        await Eventually(() => _config.CancelledCount == 1);
+        gate.SetResult();
+        await Eventually(() => _config.LoadCount == 3);
+        _time.Fake.Advance(TimeSpan.FromMinutes(1));
+        Assert.Single(_connections);
+        Assert.Equal(DeviceState.Stopped, Worker.State);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-19.7")]
+    [Trait("Requirement", "FDS-OPC-05.4")]
+    [Trait("Requirement", "FDS-OPC-17.22")]
+    [Trait("Requirement", "SDS-OPC-295")]
+    [Trait("Requirement", "SDS-OPC-285")]
+    public async Task Stop_command_is_handled_while_connecting_with_an_unanswered_reload()
+    {
+        var connectGate = new TaskCompletionSource();
+        NextConnection = () => new FakeOpcUaConnection { ConnectGate = connectGate.Task };
+        await StartAsync();
+        await EventuallyState(DeviceState.Connecting);
+        _config.Gate = new TaskCompletionSource().Task;
+        Send(DeviceCommand.DeviceConfig);
+        await Eventually(() => _config.LoadCount == 2);
+
+        Send(DeviceCommand.Stop);
+
+        await EventuallyState(DeviceState.Stopped);
+        Assert.Single(_connections);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-19.7")]
+    [Trait("Requirement", "FDS-OPC-05.9")]
+    [Trait("Requirement", "FDS-OPC-18.4")]
+    [Trait("Requirement", "SDS-OPC-295")]
+    [Trait("Requirement", "SDS-OPC-292")]
+    [Trait("Requirement", "SDS-OPC-293")]
+    [Trait("Requirement", "SDS-OPC-298")]
+    public async Task Timed_out_reload_keeps_the_connection_marks_the_configuration_outdated_until_the_next_load()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        Assert.False(_states.ConfigurationOutdated);
+        // HttpClient reports its timeout as a TaskCanceledException holding a TimeoutException.
+        _config.Failure = new TaskCanceledException("timed out", new TimeoutException());
+
+        Send(DeviceCommand.DeviceConfig);
+
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        Assert.True(_states.ConfigurationOutdated);
+        Assert.Equal(DeviceState.Connected, Worker.State);
+        Assert.Single(_connections);
+        Assert.Equal(0, LastConnection.CloseCount);
+
+        _config.Failure = null;
+        _time.Fake.Advance(FiveSeconds);
+
+        await Eventually(() => _connections.Count == 2 && Worker.State == DeviceState.Connected);
+        Assert.False(_states.ConfigurationOutdated);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-18.4")]
+    [Trait("Requirement", "FDS-OPC-17.23")]
+    [Trait("Requirement", "SDS-OPC-298")]
+    [Trait("Requirement", "SDS-OPC-291")]
+    public async Task Failed_first_load_without_a_loaded_configuration_is_not_marked_outdated()
+    {
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+        await StartAsync();
+        await EventuallyState(DeviceState.Faulted);
+
+        Assert.DoesNotContain(true, _states.OutdatedReports);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.9")]
+    [Trait("Requirement", "FDS-OPC-05.1")]
+    [Trait("Requirement", "SDS-OPC-301")]
+    public async Task Tag_config_change_while_a_failed_device_reload_is_pending_reloads_the_device()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        var first = LastConnection;
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+        Send(DeviceCommand.DeviceConfig);
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+        _config.Failure = null;
+
+        Send(DeviceCommand.TagConfig);
+
+        await Eventually(() => _connections.Count == 2 && Worker.State == DeviceState.Connected);
+        Assert.Equal(1, first.CloseCount);
+        Assert.Empty(first.AppliedTags);
+        Assert.Equal(3, _config.LoadCount);
+        Assert.False(_states.ConfigurationOutdated);
     }
 }

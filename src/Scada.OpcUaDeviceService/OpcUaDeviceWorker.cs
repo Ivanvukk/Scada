@@ -18,6 +18,7 @@ public sealed class OpcUaDeviceWorker(
     IDeviceConfigurationProvider configurationProvider,
     OpcUaUserIdentityFactory identityFactory,
     TagValuePipeline pipeline,
+    IDeviceStatePublisher statePublisher,
     Func<IOpcUaConnection> connectionFactory,
     Channel<DeviceCommand> commands,
     TimeProvider timeProvider,
@@ -28,6 +29,9 @@ public sealed class OpcUaDeviceWorker(
 
     // SDS-OPC-163, SDS-OPC-164 — Bad confirmation wait of at most 1000 ms
     internal static readonly TimeSpan BadConfirmationTimeout = TimeSpan.FromMilliseconds(1000);
+
+    // SDS-OPC-160 — Publishing interval above which a Warning is logged
+    internal const int PublishingIntervalWarningLimit = 500;
 
     private readonly Lock _stateLock = new();
     // SDS-OPC-123 — Initial state Stopped
@@ -40,10 +44,16 @@ public sealed class OpcUaDeviceWorker(
     private Device? _device;
     private OpcUaSettings? _settings;
     private long _connectionEndedAt;
+    // SDS-OPC-293 — Due time of the pending load retry
+    private DateTimeOffset? _reloadDueAt;
+    private DeviceCommand _reloadKind;
+    // SDS-OPC-290 — Configuration reloaded before closing the connection
+    private DeviceConfiguration? _reloaded;
 
     private enum Step
     {
         Load,
+        Apply,
         LoadFailed,
         Misconfigured,
         Idle,
@@ -70,13 +80,16 @@ public sealed class OpcUaDeviceWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var step = Step.Load;
+        var previous = Step.Load;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var current = step;
             try
             {
-                step = step switch
+                step = current switch
                 {
-                    Step.Load => await LoadAsync(stoppingToken),
+                    Step.Load => await LoadAsync(previous, stoppingToken),
+                    Step.Apply => await ApplyConfigurationAsync(TakeReloaded(), stoppingToken),
                     Step.LoadFailed => await WaitAfterLoadFailureAsync(stoppingToken),
                     Step.Misconfigured => await WaitWhileMisconfiguredAsync(stoppingToken),
                     Step.Idle => await WaitWhileIdleAsync(stoppingToken),
@@ -88,30 +101,151 @@ public sealed class OpcUaDeviceWorker(
             {
                 break;
             }
+            // SDS-OPC-141 — Error with exception and device name
             catch (Exception ex)
             {
-                logger.LogError(ex, "Device {DeviceName} worker step {Step} failed, reloading after the retry delay", _device?.Name, step);
+                logger.LogError(ex, "Device {DeviceName} worker step {Step} failed, reloading after the retry delay", _device?.Name, current);
                 step = Step.LoadFailed;
             }
+
+            previous = current;
         }
     }
 
-    // SDS-OPC-01, SDS-OPC-211, SDS-OPC-233 — Load, check, and choose the next step
-    private async Task<Step> LoadAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Loads the configuration and applies it. After a failed load with a loaded configuration, resumes the previous step.
+    /// </summary>
+    /// <param name="resume">Step that preceded the load.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-OPC-01, SDS-OPC-281, SDS-OPC-292 — Load, keep the previous step on failure
+    private async Task<Step> LoadAsync(Step resume, CancellationToken cancellationToken)
     {
-        DeviceConfiguration configuration;
-        try
+        if (await TryLoadAsync(DeviceCommand.DeviceConfig, cancellationToken) is not { } configuration)
         {
-            configuration = await configurationProvider.GetConfigurationAsync(cancellationToken);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogError(ex, "Loading the configuration of device {DeviceName} failed", _device?.Name);
-            // SDS-OPC-211 — Faulted before the retry delay
-            SetState(DeviceState.Faulted);
-            return Step.LoadFailed;
+            return _device is null || resume is Step.Load ? Step.LoadFailed : resume;
         }
 
+        return await ApplyConfigurationAsync(configuration, cancellationToken);
+    }
+
+    /// <summary>
+    /// Loads the configuration from the provider. On failure, logs it, schedules the retry, and returns <c>null</c>.
+    /// </summary>
+    /// <param name="kind">Configuration command that caused the load.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-OPC-133, SDS-OPC-281 — Load, retry after the retry delay on failure
+    private Task<DeviceConfiguration?> TryLoadAsync(DeviceCommand kind, CancellationToken cancellationToken)
+    {
+        var deviceConfigPending = DeviceConfigPending;
+        return CompleteLoadAsync(configurationProvider.GetConfigurationAsync(cancellationToken), kind, deviceConfigPending, cancellationToken);
+    }
+
+    // SDS-OPC-301 — A failed device-config reload is pending
+    private bool DeviceConfigPending => _reloadDueAt is not null && _reloadKind == DeviceCommand.DeviceConfig;
+
+    /// <summary>
+    /// Awaits a started load. On failure, logs it, schedules the retry, and returns <c>null</c>.
+    /// </summary>
+    /// <param name="load">The started provider call.</param>
+    /// <param name="kind">Configuration command that caused the load.</param>
+    /// <param name="deviceConfigPending">Whether a failed device-config reload was pending when the load started.</param>
+    /// <param name="cancellationToken">Cancellation token of the worker.</param>
+    private async Task<DeviceConfiguration?> CompleteLoadAsync(
+        Task<DeviceConfiguration> load, DeviceCommand kind, bool deviceConfigPending, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var configuration = await load;
+            // A tag reload leaves a pending device reload in place.
+            if (kind == DeviceCommand.DeviceConfig || !deviceConfigPending)
+            {
+                _reloadDueAt = null;
+                // SDS-OPC-298 — Clear the outdated flag on a successful load
+                statePublisher.ReportConfigurationOutdated(false);
+            }
+
+            return configuration;
+        }
+        // SDS-OPC-141, SDS-OPC-292, SDS-OPC-295 — Error or timeout keeps connection and configuration
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Loading the configuration of device {DeviceName} failed, retrying in {Delay} ms",
+                _device?.Name, _retryDelay.TotalMilliseconds);
+            // SDS-OPC-293 — Retry the load after the retry delay
+            _reloadDueAt = timeProvider.GetUtcNow() + _retryDelay;
+            _reloadKind = deviceConfigPending ? DeviceCommand.DeviceConfig : kind;
+            if (_device is null)
+            {
+                // SDS-OPC-289, SDS-OPC-291 — Faulted only without loaded configuration, also after stop
+                SetState(DeviceState.Faulted);
+            }
+            else
+            {
+                // SDS-OPC-298 — Failed reload with a loaded configuration is outdated
+                statePublisher.ReportConfigurationOutdated(true);
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reloads the configuration while a connection exists, still handling commands and the end of <paramref name="other"/>.
+    /// A stop or configuration command, or the end of <paramref name="other"/>, abandons the load and makes it due at once.
+    /// </summary>
+    /// <param name="kind">Configuration command that caused the load.</param>
+    /// <param name="other">Connection attempt or <see cref="IOpcUaConnection.Completion"/>.</param>
+    /// <param name="cancellationToken">Cancellation token of the worker.</param>
+    /// <returns>The loaded configuration or <c>null</c>, and whether a stop command abandoned the load.</returns>
+    // SDS-OPC-295, SDS-OPC-302 — Reload never blocks stop commands or the connection end
+    private async Task<(DeviceConfiguration? Configuration, bool Stop)> ReloadAsync(
+        DeviceCommand kind, Task other, CancellationToken cancellationToken)
+    {
+        var deviceConfigPending = DeviceConfigPending;
+        using var loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var load = configurationProvider.GetConfigurationAsync(loadCancellation.Token);
+        var loadOrOther = Task.WhenAny(load, other);
+        while (true)
+        {
+            var command = await NextCommandAsync(null, loadOrOther, cancellationToken);
+            if (command is null && load.IsCompleted)
+            {
+                return (await CompleteLoadAsync(load, kind, deviceConfigPending, cancellationToken), false);
+            }
+
+            if (command == DeviceCommand.Start)
+            {
+                _stopOverride = false;
+                continue;
+            }
+
+            await loadCancellation.CancelAsync();
+            // The abandoned load may still end later. Its result is not used.
+            _ = load.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _reloadDueAt = timeProvider.GetUtcNow();
+            _reloadKind = kind == DeviceCommand.DeviceConfig || command == DeviceCommand.DeviceConfig || deviceConfigPending
+                ? DeviceCommand.DeviceConfig
+                : DeviceCommand.TagConfig;
+            return (null, command == DeviceCommand.Stop);
+        }
+    }
+
+    private DeviceConfiguration TakeReloaded()
+    {
+        var configuration = _reloaded!;
+        _reloaded = null;
+        return configuration;
+    }
+
+    /// <summary>
+    /// Applies a loaded configuration: runs the configuration checks and chooses the next step.
+    /// </summary>
+    /// <param name="configuration">The loaded configuration.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-OPC-233 — Check the loaded configuration and choose the next step
+    private async Task<Step> ApplyConfigurationAsync(DeviceConfiguration configuration, CancellationToken cancellationToken)
+    {
         var device = configuration.Device;
         _device = device;
         // SDS-OPC-233 — Device name for the overflow Warnings
@@ -129,6 +263,12 @@ public sealed class OpcUaDeviceWorker(
         }
 
         _settings = settings;
+        // SDS-OPC-160 — Warning for a publishing interval above 500 ms
+        if (settings.PublishingInterval > PublishingIntervalWarningLimit)
+        {
+            OpcUaLog.PublishingIntervalAboveLimit(logger, device.Name, settings.PublishingInterval);
+        }
+
         // SDS-OPC-07, SDS-OPC-212 — Keep the active tags of the checked configuration
         _activeTags = ActiveTags(configuration.Tags);
 
@@ -137,7 +277,7 @@ public sealed class OpcUaDeviceWorker(
         {
             logger.LogInformation("Device {DeviceName} is not started, enabled {IsEnabled}, stop command {StopOverride}",
                 device.Name, device.IsEnabled, _stopOverride);
-            // SDS-OPC-210 — Leave Misconfigured to Stopped
+            // SDS-OPC-210 — Misconfigured to Stopped for a disabled or stop-overridden device
             if (State == DeviceState.Misconfigured)
             {
                 SetState(DeviceState.Stopped);
@@ -150,7 +290,7 @@ public sealed class OpcUaDeviceWorker(
         return Step.Connect;
     }
 
-    // SDS-OPC-214 — Only the worker sets Misconfigured, in the checks
+    // SDS-OPC-214, SDS-OPC-289 — Worker-only Misconfigured, also after a stop command
     private async Task<OpcUaSettings?> CheckConfigurationAsync(Device device, CancellationToken cancellationToken)
     {
         // SDS-OPC-05, SDS-OPC-204 — Wrong device type is Misconfigured
@@ -219,14 +359,13 @@ public sealed class OpcUaDeviceWorker(
                 case DeviceCommand.TagConfig:
                     return Step.Load;
                 case DeviceCommand.Stop:
-                    // SDS-OPC-36 — Stop override
-                    _stopOverride = true;
+                    OnStopCommand();
                     break;
             }
         }
     }
 
-    // SDS-OPC-134, SDS-OPC-207, SDS-OPC-208 — No connection, reload after delay or config command
+    // SDS-OPC-134, SDS-OPC-207, SDS-OPC-208 — No connection, reload configuration and credential
     private async Task<Step> WaitWhileMisconfiguredAsync(CancellationToken cancellationToken)
     {
         var deadline = timeProvider.GetUtcNow() + _retryDelay;
@@ -243,8 +382,7 @@ public sealed class OpcUaDeviceWorker(
                     logger.LogInformation("Start command for device {DeviceName} ignored while Misconfigured", _device?.Name);
                     break;
                 case DeviceCommand.Stop:
-                    // SDS-OPC-36 — Stop override
-                    _stopOverride = true;
+                    OnStopCommand();
                     break;
             }
         }
@@ -255,8 +393,11 @@ public sealed class OpcUaDeviceWorker(
     {
         while (true)
         {
-            switch (await NextCommandAsync(null, null, cancellationToken))
+            switch (await NextCommandAsync(ReloadTimeout(), null, cancellationToken))
             {
+                case null:
+                    // SDS-OPC-293 — Retry a failed load when due
+                    return Step.Load;
                 case DeviceCommand.DeviceConfig:
                 case DeviceCommand.TagConfig:
                     return Step.Load;
@@ -269,7 +410,7 @@ public sealed class OpcUaDeviceWorker(
                     _stopOverride = false;
                     return Step.Connect;
                 case DeviceCommand.Stop:
-                    _stopOverride = true;
+                    OnStopCommand();
                     break;
             }
         }
@@ -282,10 +423,12 @@ public sealed class OpcUaDeviceWorker(
         while (true)
         {
             var remaining = period - timeProvider.GetElapsedTime(_connectionEndedAt);
-            switch (await NextCommandAsync(remaining, null, cancellationToken))
+            var timeout = ReloadTimeout() is { } reload && reload < remaining ? reload : remaining;
+            switch (await NextCommandAsync(timeout, null, cancellationToken))
             {
                 case null:
-                    return Step.Connect;
+                    // SDS-OPC-293 — A due load retry runs before the next attempt
+                    return _reloadDueAt <= timeProvider.GetUtcNow() ? Step.Load : Step.Connect;
                 case DeviceCommand.DeviceConfig:
                 case DeviceCommand.TagConfig:
                     return Step.Load;
@@ -295,20 +438,29 @@ public sealed class OpcUaDeviceWorker(
                     return Step.Connect;
                 case DeviceCommand.Stop:
                     // SDS-OPC-36 — No attempt while stop-overridden
-                    _stopOverride = true;
+                    OnStopCommand();
                     return Step.Idle;
             }
         }
+    }
+
+    // SDS-OPC-36, SDS-OPC-285 — Stop override, Stopped while no session is open
+    private void OnStopCommand()
+    {
+        _stopOverride = true;
+        SetState(DeviceState.Stopped);
     }
 
     // SDS-OPC-41, SDS-OPC-127 — One connection from attempt to end
     private async Task<Step> RunConnectionAsync(CancellationToken cancellationToken)
     {
         var connection = connectionFactory();
-        connection.StateChanged += OnConnectionStateChanged;
+        // SDS-OPC-172 — Bad timestamp from this connection's last server contact
+        Action<DeviceState> onStateChanged = state => OnConnectionStateChanged(connection, state);
+        connection.StateChanged += onStateChanged;
         try
         {
-            return await DriveConnectionAsync(connection, cancellationToken);
+            return await DriveConnectionAsync(connection, () => connection.StateChanged -= onStateChanged, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -318,30 +470,40 @@ public sealed class OpcUaDeviceWorker(
         }
         finally
         {
-            connection.StateChanged -= OnConnectionStateChanged;
+            connection.StateChanged -= onStateChanged;
             // SDS-OPC-41, SDS-OPC-179 — Dispose before the retry wait
             await connection.DisposeAsync();
         }
     }
 
-    private async Task<Step> DriveConnectionAsync(IOpcUaConnection connection, CancellationToken cancellationToken)
+    private async Task<Step> DriveConnectionAsync(IOpcUaConnection connection, Action detachStateChanged, CancellationToken cancellationToken)
     {
         var device = _device!;
         var tagConfigPending = false;
         using (var connectCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
             var connect = ConnectAsync(connection, device, connectCancellation.Token);
-            while (await NextCommandAsync(null, connect, cancellationToken) is { } command)
+            while (await NextCommandOrDueReloadAsync(connect, cancellationToken) is { } command)
             {
                 switch (command)
                 {
                     case DeviceCommand.DeviceConfig:
-                        await CancelConnectAsync(connectCancellation, connect);
-                        // SDS-OPC-31 — Close, then reload without delay
-                        await connection.CloseAsync(CancellationToken.None);
-                        return Step.Load;
+                        // SDS-OPC-290, SDS-OPC-292 — Reload first, keep the attempt on failure
+                        var reload = await ReloadAsync(DeviceCommand.DeviceConfig, connect, cancellationToken);
+                        if (reload.Stop)
+                        {
+                            goto case DeviceCommand.Stop;
+                        }
+
+                        if (reload.Configuration is not { } configuration)
+                        {
+                            break;
+                        }
+
+                        await CancelConnectAsync(connectCancellation, connect, device.Name);
+                        return await RestartWithAsync(connection, configuration);
                     case DeviceCommand.Stop:
-                        await CancelConnectAsync(connectCancellation, connect);
+                        await CancelConnectAsync(connectCancellation, connect, device.Name);
                         return await StopAsync(connection);
                     case DeviceCommand.TagConfig:
                         tagConfigPending = true;
@@ -373,21 +535,35 @@ public sealed class OpcUaDeviceWorker(
             }
         }
 
-        if (tagConfigPending)
+        if (tagConfigPending && await ApplyTagConfigurationAsync(connection, cancellationToken))
         {
-            await ApplyTagConfigurationAsync(connection, cancellationToken);
+            return await StopAsync(connection);
         }
 
-        while (await NextCommandAsync(null, connection.Completion, cancellationToken) is { } command)
+        while (await NextCommandOrDueReloadAsync(connection.Completion, cancellationToken) is { } command)
         {
             switch (command)
             {
                 case DeviceCommand.DeviceConfig:
-                    // SDS-OPC-31 — Close, then reload without delay
-                    await connection.CloseAsync(CancellationToken.None);
-                    return Step.Load;
+                    // SDS-OPC-290, SDS-OPC-292 — Reload first, keep the connection on failure
+                    var reload = await ReloadAsync(DeviceCommand.DeviceConfig, connection.Completion, cancellationToken);
+                    if (reload.Stop)
+                    {
+                        goto case DeviceCommand.Stop;
+                    }
+
+                    if (reload.Configuration is not { } configuration)
+                    {
+                        break;
+                    }
+
+                    return await RestartWithAsync(connection, configuration);
                 case DeviceCommand.TagConfig:
-                    await ApplyTagConfigurationAsync(connection, cancellationToken);
+                    if (await ApplyTagConfigurationAsync(connection, cancellationToken))
+                    {
+                        goto case DeviceCommand.Stop;
+                    }
+
                     break;
                 case DeviceCommand.Start:
                     // SDS-OPC-34 — Start override, already connected
@@ -398,12 +574,49 @@ public sealed class OpcUaDeviceWorker(
             }
         }
 
-        // SDS-OPC-41, SDS-OPC-127 — Reconnection stopped is Faulted, then retry
+        // SDS-OPC-41, SDS-OPC-127, SDS-OPC-264 — Stopped reconnection or server silence is Faulted, then retry
         _connectionEndedAt = timeProvider.GetTimestamp();
-        logger.LogError("Reconnection of device {DeviceName} stopped with {Reason}, starting a new attempt", device.Name, connection.Completion.Result);
-        SetState(DeviceState.Faulted);
+        var reason = await connection.Completion;
+        logger.LogError("Connection of device {DeviceName} ended with {Reason}, starting a new attempt", device.Name, reason);
+        // SDS-OPC-172, SDS-OPC-264 — Late SDK state events cannot overwrite Faulted
+        detachStateChanged();
+        SetState(DeviceState.Faulted, ContactTimestamp(connection));
         return Step.RetryConnect;
     }
+
+    // SDS-OPC-290 — Close after a successful reload, restart without delay
+    private async Task<Step> RestartWithAsync(IOpcUaConnection connection, DeviceConfiguration configuration)
+    {
+        await connection.CloseAsync(CancellationToken.None);
+        _reloaded = configuration;
+        return Step.Apply;
+    }
+
+    /// <summary>
+    /// Returns the next command, the command of a due load retry, or <c>null</c> when <paramref name="other"/> completes first.
+    /// </summary>
+    // SDS-OPC-293 — A due load retry acts as its configuration command
+    private async Task<DeviceCommand?> NextCommandOrDueReloadAsync(Task other, CancellationToken cancellationToken)
+    {
+        var command = await NextCommandAsync(ReloadTimeout(), other, cancellationToken);
+        if (command is null)
+        {
+            if (other.IsCompleted || _reloadDueAt is null)
+            {
+                return null;
+            }
+
+            _reloadDueAt = null;
+            return _reloadKind;
+        }
+
+        // SDS-OPC-301 — Tag change during pending device reload reloads device
+        return command == DeviceCommand.TagConfig && _reloadDueAt is not null && _reloadKind == DeviceCommand.DeviceConfig
+            ? DeviceCommand.DeviceConfig
+            : command;
+    }
+
+    private TimeSpan? ReloadTimeout() => _reloadDueAt is { } due ? due - timeProvider.GetUtcNow() : null;
 
     private async Task ConnectAsync(IOpcUaConnection connection, Device device, CancellationToken cancellationToken)
     {
@@ -423,16 +636,21 @@ public sealed class OpcUaDeviceWorker(
         logger.LogError(exception, "Connecting device {DeviceName} failed, retrying in {Delay} ms", device.Name, device.ReconnectPeriod);
     }
 
-    private static async Task CancelConnectAsync(CancellationTokenSource connectCancellation, Task connect)
+    private async Task CancelConnectAsync(CancellationTokenSource connectCancellation, Task connect, string deviceName)
     {
         await connectCancellation.CancelAsync();
         try
         {
             await connect;
         }
-        catch (Exception)
+        catch (OperationCanceledException)
         {
-            // The attempt was abandoned on purpose, its outcome no longer matters.
+            // The attempt was abandoned on purpose, so its cancellation is expected.
+        }
+        // SDS-OPC-141 — Error with exception and device name
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Abandoned connection attempt of device {DeviceName} failed", deviceName);
         }
     }
 
@@ -452,9 +670,10 @@ public sealed class OpcUaDeviceWorker(
             await pipeline.PublishAllBadAsync(_activeTags, timeProvider.GetUtcNow().UtcDateTime)
                 .WaitAsync(BadConfirmationTimeout, timeProvider);
         }
-        catch (TimeoutException)
+        // SDS-OPC-141 — Error with exception and device name
+        catch (TimeoutException ex)
         {
-            logger.LogWarning("Bad values of device {DeviceName} not confirmed within {Timeout} ms, closing the session",
+            logger.LogError(ex, "Bad values of device {DeviceName} not confirmed within {Timeout} ms, closing the session",
                 _device?.Name, BadConfirmationTimeout.TotalMilliseconds);
         }
         catch (Exception ex)
@@ -465,18 +684,17 @@ public sealed class OpcUaDeviceWorker(
         await connection.CloseAsync(CancellationToken.None);
     }
 
-    // SDS-OPC-32 — Reload and apply the new active tags without reconnecting
-    private async Task ApplyTagConfigurationAsync(IOpcUaConnection connection, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reloads the tags and applies the active ones to the open connection.
+    /// </summary>
+    /// <returns><c>true</c> when a stop command abandoned the reload.</returns>
+    // SDS-OPC-32, SDS-OPC-294 — Reload, then apply the active tags only after success
+    private async Task<bool> ApplyTagConfigurationAsync(IOpcUaConnection connection, CancellationToken cancellationToken)
     {
-        DeviceConfiguration configuration;
-        try
+        var (configuration, stop) = await ReloadAsync(DeviceCommand.TagConfig, connection.Completion, cancellationToken);
+        if (configuration is null)
         {
-            configuration = await configurationProvider.GetConfigurationAsync(cancellationToken);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogError(ex, "Loading the tag configuration of device {DeviceName} failed, keeping the current tags", _device?.Name);
-            return;
+            return stop;
         }
 
         var tags = ActiveTags(configuration.Tags);
@@ -487,10 +705,11 @@ public sealed class OpcUaDeviceWorker(
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError(ex, "Applying the tag configuration of device {DeviceName} failed", _device?.Name);
-            return;
+            return false;
         }
 
         _activeTags = tags;
+        return false;
     }
 
     /// <summary>
@@ -535,7 +754,13 @@ public sealed class OpcUaDeviceWorker(
         }
     }
 
-    private void OnConnectionStateChanged(DeviceState state) => SetState(state);
+    // SDS-OPC-80, SDS-OPC-172 — Loss states carry the last server contact
+    private void OnConnectionStateChanged(IOpcUaConnection connection, DeviceState state)
+        => SetState(state, state is DeviceState.Reconnecting or DeviceState.Faulted ? ContactTimestamp(connection) : null);
+
+    // SDS-OPC-172 — Last server contact, or the current time before any contact
+    private static DateTime? ContactTimestamp(IOpcUaConnection connection)
+        => connection.LastServerContact == default ? null : connection.LastServerContact;
 
     /// <summary>
     /// Sets the device state, logs the change, and publishes Bad values for the states that require it.
@@ -560,6 +785,9 @@ public sealed class OpcUaDeviceWorker(
         // SDS-OPC-130 — Log every state change at Information
         logger.LogInformation("Device state {Previous} -> {New}", previous, state);
 
+        // SDS-OPC-131 — Publish every state change
+        statePublisher.Report(state);
+
         // SDS-OPC-161 — Bad publication without awaiting it
         if (state is DeviceState.Faulted or DeviceState.Reconnecting or DeviceState.Stopped or DeviceState.Misconfigured)
         {
@@ -574,7 +802,7 @@ public sealed class OpcUaDeviceWorker(
         {
             _ = pipeline.PublishAllBadAsync(_activeTags, timestamp)
                 .ContinueWith(
-                    static (task, state) => ((ILogger)state!).LogError(task.Exception, "Publishing Bad values failed"),
+                    (task, state) => ((ILogger)state!).LogError(task.Exception, "Publishing Bad values of device {DeviceName} failed", _device?.Name),
                     logger,
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,

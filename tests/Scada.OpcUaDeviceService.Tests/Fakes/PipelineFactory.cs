@@ -15,12 +15,15 @@ internal sealed class PipelineFactory
     public DeadbandFilter Filter { get; } = new();
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 10, 8, 0, 0, TimeSpan.Zero));
     public ListLogger<TagValuePipeline> Logger { get; } = new();
+    public FakeMeterFactory MeterFactory { get; } = new();
+    public OpcUaDeviceMetrics Metrics => _metrics ??= MeterFactory.CreateMetrics();
+    private OpcUaDeviceMetrics? _metrics;
 
     /// <summary>Creates the pipeline. By default the broker is reported available, which clears the broker-down flag.</summary>
     public TagValuePipeline Create(int queueCapacity = 100_000, int maxBatchSize = 500, bool brokerAvailable = true)
     {
         var pipeline = new TagValuePipeline(Publisher, Filter, Time,
-            Options.Create(new PublishingOptions { QueueCapacity = queueCapacity, MaxBatchSize = maxBatchSize }), Logger);
+            Options.Create(new PublishingOptions { QueueCapacity = queueCapacity, MaxBatchSize = maxBatchSize }), Metrics, Logger);
         if (brokerAvailable)
         {
             Publisher.RaiseBrokerAvailable();

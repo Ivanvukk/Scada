@@ -9,9 +9,11 @@ using Opc.Ua.Client.Subscriptions.MonitoredItems;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Configuration;
+using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Tests.Fakes;
+using SubscriptionState = Opc.Ua.Client.Subscriptions.SubscriptionState;
 
 namespace Scada.OpcUaDeviceService.Tests.OpcUa;
 
@@ -22,13 +24,13 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     private TagValuePipeline? _started;
 
     private OpcUaConnection CreateConnection(TagValuePipeline pipeline, ICredentialProvider? credentials = null,
-        ILogger<OpcUaConnection>? logger = null)
+        ILogger<OpcUaConnection>? logger = null, TimeProvider? time = null)
     {
         var telemetry = new ServiceProviderTelemetryContext(_services);
         var environment = new HostingEnvironment { ContentRootPath = Path.GetTempPath() };
         var applicationFactory = new OpcUaApplicationFactory(environment, Options.Create(new OpcUaOptions()), telemetry, _factory.Time);
         return new OpcUaConnection(applicationFactory, new OpcUaUserIdentityFactory(credentials ?? new FakeCredentialProvider()), telemetry,
-            pipeline, _factory.Filter, _factory.Time, logger ?? NullLogger<OpcUaConnection>.Instance);
+            pipeline, _factory.Filter, time ?? _factory.Time, logger ?? NullLogger<OpcUaConnection>.Instance);
     }
 
     private async Task StartAsync(TagValuePipeline pipeline)
@@ -147,7 +149,9 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-OPC-10.1")]
     [Trait("Requirement", "FDS-OPC-22.9")]
+    [Trait("Requirement", "SDS-OPC-66")]
     [Trait("Requirement", "SDS-OPC-260")]
     public async Task One_thousand_active_tags_are_all_added_as_monitored_items()
     {
@@ -221,8 +225,10 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-15.1")]
+    [Trait("Requirement", "FDS-OPC-22.4")]
     [Trait("Requirement", "SDS-OPC-91")]
     [Trait("Requirement", "SDS-OPC-99")]
+    [Trait("Requirement", "SDS-OPC-157")]
     public async Task Notification_value_is_processed_and_published_by_the_value_reader()
     {
         var pipeline = _factory.Create();
@@ -238,9 +244,10 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-17.7")]
+    [Trait("Requirement", "FDS-OPC-17.14")]
+    [Trait("Requirement", "FDS-OPC-17.15")]
     [Trait("Requirement", "FDS-OPC-19.5")]
-    [Trait("Requirement", "SDS-OPC-128")]
+    [Trait("Requirement", "SDS-OPC-263")]
     [Trait("Requirement", "SDS-OPC-137")]
     [Trait("Requirement", "SDS-OPC-179")]
     public async Task Close_raises_stopped_once_and_dispose_raises_no_state_change()
@@ -341,5 +348,482 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(device, new OpcUaSettings { SecurityMode = mode }, [], CancellationToken.None));
 
         Assert.Equal(warnings, log.Count(LogLevel.Warning));
+    }
+
+    private async Task<TagValueChanged> NextBadAsync()
+    {
+        var batch = await _factory.Publisher.NextBatchAsync();
+        return Assert.Single(batch);
+    }
+
+    private static Tag ValidTag() => new() { Id = Guid.NewGuid(), Name = "T", Address = "ns=2;s=Level", ScanRate = 250 };
+
+    [Theory]
+    [InlineData(100, 10u)]
+    [InlineData(300, 3u)]
+    [InlineData(500, 2u)]
+    [InlineData(1000, 1u)]
+    [InlineData(3000, 1u)]
+    [Trait("Requirement", "FDS-OPC-23.9")]
+    [Trait("Requirement", "SDS-OPC-165")]
+    public void Keep_alive_count_requests_at_most_1000_ms_or_one_publishing_interval(int publishingInterval, uint expected)
+    {
+        Assert.Equal(expected, OpcUaConnection.KeepAliveCount(publishingInterval));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-10.2")]
+    [Trait("Requirement", "FDS-OPC-22.5")]
+    [Trait("Requirement", "FDS-OPC-23.9")]
+    [Trait("Requirement", "SDS-OPC-67")]
+    [Trait("Requirement", "SDS-OPC-158")]
+    [Trait("Requirement", "SDS-OPC-165")]
+    public void Subscription_uses_the_configured_publishing_interval_unchanged_and_is_enabled()
+    {
+        var options = OpcUaConnection.CreateSubscriptionOptions(new SubscriptionOptions { PublishingEnabled = false },
+            new OpcUaSettings { PublishingInterval = 250 });
+
+        Assert.Equal(TimeSpan.FromMilliseconds(250), options.PublishingInterval);
+        Assert.True(options.PublishingEnabled);
+        Assert.Equal(4u, options.KeepAliveCount);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-10.3")]
+    [Trait("Requirement", "FDS-OPC-10.7")]
+    [Trait("Requirement", "FDS-OPC-22.5")]
+    [Trait("Requirement", "SDS-OPC-68")]
+    [Trait("Requirement", "SDS-OPC-72")]
+    [Trait("Requirement", "SDS-OPC-158")]
+    public async Task Monitored_item_samples_the_value_attribute_of_the_tag_address_at_the_scan_rate()
+    {
+        var connection = CreateConnection(_factory.Create());
+        var subscription = new RecordingSubscription();
+        var tag = ValidTag();
+        tag.ScanRate = 50;
+
+        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+
+        var options = Assert.Single(subscription.Added).Options;
+        Assert.Equal(NodeId.Parse("ns=2;s=Level"), options.StartNodeId);
+        Assert.Equal(Attributes.Value, options.AttributeId);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), options.SamplingInterval);
+    }
+
+    public static TheoryData<string, Action<Tag>> InvalidTags() => new()
+    {
+        { "FDS-OPC-02.9", t => t.ScanRate = 0 },
+        { "FDS-OPC-02.9", t => t.ScanRate = -5 },
+        { "FDS-OPC-02.10", t => t.Deadband = -0.1 },
+        { "FDS-OPC-14.4", t => (t.RawMin, t.RawMax, t.ScaledMin, t.ScaledMax) = (10, 10, 0, 100) },
+        { "FDS-OPC-14.5", t => (t.RawMin, t.RawMax) = (0, 10) },
+        { "FDS-OPC-14.15", t => t.ScaledMax = 100 }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidTags))]
+    [Trait("Requirement", "FDS-OPC-02.9")]
+    [Trait("Requirement", "FDS-OPC-02.10")]
+    [Trait("Requirement", "FDS-OPC-11.6")]
+    [Trait("Requirement", "FDS-OPC-11.7")]
+    [Trait("Requirement", "FDS-OPC-14.4")]
+    [Trait("Requirement", "FDS-OPC-14.5")]
+    [Trait("Requirement", "FDS-OPC-14.15")]
+    [Trait("Requirement", "SDS-OPC-15")]
+    [Trait("Requirement", "SDS-OPC-169")]
+    [Trait("Requirement", "SDS-OPC-170")]
+    public async Task Invalid_tag_is_published_bad_with_no_value_and_not_monitored(string rule, Action<Tag> makeInvalid)
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        var subscription = new RecordingSubscription();
+        var tag = ValidTag();
+        makeInvalid(tag);
+
+        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+
+        Assert.Empty(subscription.Added);
+        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains(tag.Id.ToString()));
+        Assert.NotEmpty(rule);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.3")]
+    [Trait("Requirement", "SDS-OPC-170")]
+    public void Tag_with_all_four_range_limits_or_none_is_valid()
+    {
+        var scaled = ValidTag();
+        (scaled.RawMin, scaled.RawMax, scaled.ScaledMin, scaled.ScaledMax) = (0, 10, 0, 100);
+
+        Assert.Null(OpcUaConnection.TagError(scaled));
+        Assert.Null(OpcUaConnection.TagError(ValidTag()));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-11.1")]
+    [Trait("Requirement", "FDS-OPC-11.2")]
+    [Trait("Requirement", "FDS-OPC-11.3")]
+    [Trait("Requirement", "SDS-OPC-73")]
+    [Trait("Requirement", "SDS-OPC-74")]
+    [Trait("Requirement", "SDS-OPC-75")]
+    public async Task Invalid_address_is_logged_published_bad_and_the_other_tags_are_still_monitored()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        var subscription = new RecordingSubscription();
+        var broken = ValidTag();
+        broken.Name = "Broken";
+        broken.Address = "ns=x;q=?";
+        var next = ValidTag();
+
+        await connection.AddTagAsync(subscription.Subscription, broken, CancellationToken.None);
+        await connection.AddTagAsync(subscription.Subscription, next, CancellationToken.None);
+
+        Assert.Equal([next.Id.ToString()], subscription.Added.Select(a => a.Name));
+        Assert.Equal(new TagValueChanged(broken.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+        var error = Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
+        Assert.NotNull(error.Exception);
+        var properties = log.Properties.Single(p => p.Any(kv => kv.Key == "Address"));
+        Assert.Equal(("Broken", broken.Id, "ns=x;q=?"),
+            ((string)properties.First(kv => kv.Key == "TagName").Value!, (Guid)properties.First(kv => kv.Key == "TagId").Value!,
+                (string)properties.First(kv => kv.Key == "Address").Value!));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-11.4")]
+    [Trait("Requirement", "FDS-OPC-11.5")]
+    [Trait("Requirement", "SDS-OPC-276")]
+    [Trait("Requirement", "SDS-OPC-277")]
+    public async Task Refused_monitored_item_is_logged_and_published_bad()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        var subscription = new RecordingSubscription { Refuse = true };
+        var tag = ValidTag();
+
+        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+
+        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+        Assert.Contains(log.Properties, p => p.Any(kv => kv.Key == "StatusCode") && p.Any(kv => kv.Key == "TagId" && Equals(kv.Value, tag.Id)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-11.4")]
+    [Trait("Requirement", "FDS-OPC-11.5")]
+    [Trait("Requirement", "SDS-OPC-284")]
+    [Trait("Requirement", "SDS-OPC-277")]
+    [Trait("Requirement", "SDS-OPC-288")]
+    public async Task Item_rejected_by_the_server_is_logged_with_its_status_code_published_bad_and_removed()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        var subscription = new RecordingSubscription();
+        var rejected = ValidTag();
+        var accepted = ValidTag();
+        await connection.ApplyTagsAsync(subscription.Subscription, [rejected, accepted], CancellationToken.None);
+        subscription.Reject(rejected.Id.ToString(), StatusCodes.BadNodeIdUnknown);
+
+        connection.ReportRejectedItems(subscription.Items);
+        connection.ReportRejectedItems(subscription.Items);
+
+        Assert.Equal(new TagValueChanged(rejected.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+        var entry = Assert.Single(log.Properties, p => p.Any(kv => kv.Key == "StatusCode"));
+        Assert.Contains("BadNodeIdUnknown", entry.First(kv => kv.Key == "StatusCode").Value?.ToString());
+        Assert.Equal(1, log.Count(LogLevel.Error));
+        Assert.Equal([accepted.Id.ToString()], subscription.Names);
+    }
+
+    [Theory]
+    [InlineData(SubscriptionState.Created, 1)]
+    [InlineData(SubscriptionState.Modified, 1)]
+    [InlineData(SubscriptionState.Opened, 0)]
+    [InlineData(SubscriptionState.Error, 0)]
+    [InlineData(SubscriptionState.Deleted, 0)]
+    [Trait("Requirement", "FDS-OPC-11.4")]
+    [Trait("Requirement", "SDS-OPC-284")]
+    public async Task Rejected_items_are_reported_only_when_the_subscription_is_created_or_modified(SubscriptionState state, int reported)
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(_factory.Create(), logger: log);
+        var subscription = new RecordingSubscription();
+        var rejected = ValidTag();
+        await connection.ApplyTagsAsync(subscription.Subscription, [rejected], CancellationToken.None);
+        subscription.Reject(rejected.Id.ToString(), StatusCodes.BadNodeIdUnknown);
+
+        await connection.OnSubscriptionStateChangedAsync(subscription.Subscription, state, default, CancellationToken.None);
+
+        Assert.Equal(reported, log.Properties.Count(p => p.Any(kv => kv.Key == "StatusCode")));
+        Assert.Equal(1 - reported, subscription.Names.Count);
+    }
+
+    private int BadCount(Tag tag)
+        => _factory.Publisher.PriorityBatches.SelectMany(b => b).Count(m => m.TagId == tag.Id && m.Quality == Quality.Bad);
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.2")]
+    [Trait("Requirement", "FDS-OPC-11.1")]
+    [Trait("Requirement", "FDS-OPC-11.4")]
+    [Trait("Requirement", "SDS-OPC-33")]
+    [Trait("Requirement", "SDS-OPC-74")]
+    [Trait("Requirement", "SDS-OPC-254")]
+    [Trait("Requirement", "SDS-OPC-283")]
+    [Trait("Requirement", "SDS-OPC-284")]
+    [Trait("Requirement", "SDS-OPC-287")]
+    public async Task Applying_the_same_tag_configuration_twice_reports_each_error_tag_once()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        var subscription = new RecordingSubscription();
+        var invalid = ValidTag();
+        invalid.ScanRate = 0;
+        var badAddress = ValidTag();
+        badAddress.Address = "ns=x;q=?";
+        var rejected = ValidTag();
+        IReadOnlyList<Tag> tags = [invalid, badAddress, rejected];
+        await connection.ApplyTagsAsync(subscription.Subscription, tags, CancellationToken.None);
+        subscription.Reject(rejected.Id.ToString(), StatusCodes.BadNodeIdUnknown);
+        connection.ReportRejectedItems(subscription.Items);
+
+        await connection.ApplyTagsAsync(subscription.Subscription, tags, CancellationToken.None);
+
+        // The Bad reader publishes in order, so a confirmed sentinel means every earlier Bad was published.
+        await pipeline.PublishTagErrorAsync(ValidTag()).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(3, log.Count(LogLevel.Error));
+        Assert.Equal((1, 1, 1), (BadCount(invalid), BadCount(badAddress), BadCount(rejected)));
+        Assert.Single(subscription.Added);
+        Assert.Empty(subscription.Names);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.2")]
+    [Trait("Requirement", "FDS-OPC-15.8")]
+    [Trait("Requirement", "SDS-OPC-254")]
+    [Trait("Requirement", "SDS-OPC-287")]
+    public async Task Removed_error_tag_is_not_republished_when_the_broker_becomes_available()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var connection = CreateConnection(pipeline);
+        var subscription = new RecordingSubscription();
+        var invalid = ValidTag();
+        invalid.ScanRate = 0;
+        var valid = ValidTag();
+        valid.DataType = DataType.Double;
+        await connection.ApplyTagsAsync(subscription.Subscription, [invalid, valid], CancellationToken.None);
+        Assert.Equal(invalid.Id, (await NextBadAsync()).TagId);
+        await Notify(connection, Change(valid, PipelineFactory.Good(new Variant(1.0), _factory.Now)));
+        Assert.Equal(valid.Id, Assert.Single(await _factory.Publisher.NextBatchAsync()).TagId);
+
+        await connection.ApplyTagsAsync(subscription.Subscription, [valid], CancellationToken.None);
+        _factory.Publisher.RaiseBrokerAvailable();
+        // A later value queues behind every republished value, so the batches up to it hold the whole republish.
+        await Notify(connection, Change(valid, PipelineFactory.Good(new Variant(2.0), _factory.Now)));
+
+        var published = new List<TagValueChanged>();
+        while (!published.Any(m => Equals(m.Value, 2.0)))
+        {
+            published.AddRange(await _factory.Publisher.NextBatchAsync());
+        }
+
+        Assert.DoesNotContain(published, m => m.TagId == invalid.Id);
+        Assert.Contains(published, m => m.TagId == valid.Id && Equals(m.Value, 1.0));
+    }
+
+    [Theory]
+    [InlineData(501, 1)]
+    [InlineData(500, 0)]
+    [Trait("Requirement", "FDS-OPC-22.7")]
+    [Trait("Requirement", "SDS-OPC-186")]
+    public async Task Scan_rate_above_500_ms_logs_a_warning_naming_the_tag(int scanRate, int warnings)
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(_factory.Create(), logger: log);
+        var tag = ValidTag();
+        tag.Name = "Slow_Tag";
+        tag.ScanRate = scanRate;
+
+        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
+
+        Assert.Equal(warnings, log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("Slow_Tag")));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-12.7")]
+    [Trait("Requirement", "FDS-OPC-23.7")]
+    [Trait("Requirement", "SDS-OPC-166")]
+    [Trait("Requirement", "SDS-OPC-173")]
+    public async Task Notifications_keep_alives_and_connected_set_the_last_server_contact()
+    {
+        var connection = CreateConnection(_factory.Create());
+        var start = _factory.Now;
+
+        connection.RaiseState(DeviceState.Connected);
+        Assert.Equal(start, connection.LastServerContact);
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(300));
+        await connection.OnKeepAliveNotificationAsync(null!, 1, _factory.Now, default);
+        Assert.Equal(start.AddMilliseconds(300), connection.LastServerContact);
+
+        _factory.Time.Advance(TimeSpan.FromMilliseconds(300));
+        await Notify(connection);
+        Assert.Equal(start.AddMilliseconds(600), connection.LastServerContact);
+        Assert.Equal(DateTimeKind.Utc, connection.LastServerContact.Kind);
+    }
+
+    /// <summary>Clock that a test may set backwards, as another thread's earlier reading would be.</summary>
+    private sealed class SettableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-12.7")]
+    [Trait("Requirement", "FDS-OPC-23.7")]
+    [Trait("Requirement", "SDS-OPC-173")]
+    public async Task Connected_never_lowers_the_last_server_contact()
+    {
+        var time = new SettableTimeProvider(_factory.Time.GetUtcNow());
+        var connection = CreateConnection(_factory.Create(), time: time);
+        var contact = time.Now.UtcDateTime;
+        await connection.OnKeepAliveNotificationAsync(null!, 1, contact, default);
+
+        time.Now = time.Now.AddMilliseconds(-500);
+        connection.RaiseState(DeviceState.Connected);
+        Assert.Equal(contact, connection.LastServerContact);
+
+        time.Now = time.Now.AddMilliseconds(700);
+        connection.RaiseState(DeviceState.Connected);
+        Assert.Equal(contact.AddMilliseconds(200), connection.LastServerContact);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-23.7")]
+    [Trait("Requirement", "FDS-OPC-12.6")]
+    [Trait("Requirement", "SDS-OPC-265")]
+    [Trait("Requirement", "SDS-OPC-80")]
+    public async Task Silence_for_the_silence_limit_while_connected_completes_with_server_silent()
+    {
+        var connection = CreateConnection(_factory.Create());
+        connection.RaiseState(DeviceState.Connected);
+        connection.StartSilenceWatchdog(TimeSpan.FromMilliseconds(2000));
+
+        await AdvanceAsync(TimeSpan.FromMilliseconds(1000));
+        await connection.OnKeepAliveNotificationAsync(null!, 1, _factory.Now, default);
+        await AdvanceAsync(TimeSpan.FromMilliseconds(1900));
+        Assert.False(connection.Completion.IsCompleted);
+
+        await AdvanceAsync(TimeSpan.FromMilliseconds(100));
+
+        Assert.Equal(ConnectionEndReason.ServerSilent, await connection.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-23.7")]
+    [Trait("Requirement", "SDS-OPC-265")]
+    public async Task Silence_while_reconnecting_does_not_complete_the_connection()
+    {
+        var connection = CreateConnection(_factory.Create());
+        connection.RaiseState(DeviceState.Connected);
+        connection.StartSilenceWatchdog(TimeSpan.FromMilliseconds(2000));
+        connection.RaiseState(DeviceState.Reconnecting);
+
+        await AdvanceAsync(TimeSpan.FromMilliseconds(5000));
+
+        Assert.False(connection.Completion.IsCompleted);
+    }
+
+    private async Task AdvanceAsync(TimeSpan duration)
+    {
+        for (var elapsed = TimeSpan.Zero; elapsed < duration; elapsed += OpcUaConnection.SilenceCheckPeriod)
+        {
+            _factory.Time.Advance(OpcUaConnection.SilenceCheckPeriod);
+            await Task.Yield();
+            await Task.Delay(1);
+        }
+    }
+
+    [Theory]
+    [InlineData(500, 3u, 500, 1)]
+    [InlineData(500, 2u, 500, 0)]
+    [InlineData(300, 2u, 500, 1)]
+    [InlineData(300, 3u, 300, 0)]
+    [InlineData(2000, 1u, 2000, 0)]
+    [InlineData(2000, 2u, 2000, 1)]
+    [Trait("Requirement", "FDS-OPC-23.9")]
+    [Trait("Requirement", "FDS-OPC-23.10")]
+    [Trait("Requirement", "SDS-OPC-286")]
+    public void Revised_keep_alive_interval_above_the_requested_one_logs_a_warning_with_its_value(
+        int requestedPublishingInterval, uint revisedKeepAliveCount, int revisedPublishingInterval, int warnings)
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(_factory.Create(), logger: log);
+        var revised = TimeSpan.FromMilliseconds(revisedPublishingInterval) * revisedKeepAliveCount;
+
+        connection.CheckKeepAliveInterval(revisedKeepAliveCount, TimeSpan.FromMilliseconds(revisedPublishingInterval),
+            OpcUaConnection.RequestedKeepAliveInterval(requestedPublishingInterval));
+
+        Assert.Equal(warnings, log.Count(LogLevel.Warning));
+        if (warnings > 0)
+        {
+            Assert.Contains(log.Properties, p => p.Any(kv => kv.Key == "KeepAliveInterval" && Equals(kv.Value, revised.TotalMilliseconds)));
+        }
+    }
+
+    [Theory]
+    [InlineData(3u, 1)]
+    [InlineData(2u, 0)]
+    [Trait("Requirement", "FDS-OPC-23.10")]
+    [Trait("Requirement", "SDS-OPC-286")]
+    public async Task Created_subscription_with_a_revised_keep_alive_interval_above_the_requested_one_logs_a_warning(
+        uint revisedKeepAliveCount, int warnings)
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(_factory.Create(), logger: log);
+        // The failed credential check leaves the settings of the attempt in place, as a real attempt does.
+        await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(
+            UserNameDevice(), new OpcUaSettings { EndpointUrl = "opc.tcp://plc01:4840", PublishingInterval = 500 }, [], CancellationToken.None));
+        var subscription = new RecordingSubscription
+        {
+            CurrentKeepAliveCount = revisedKeepAliveCount,
+            CurrentPublishingInterval = TimeSpan.FromMilliseconds(500)
+        };
+
+        await connection.OnSubscriptionStateChangedAsync(subscription.Subscription, SubscriptionState.Created, default, CancellationToken.None);
+
+        var revised = 500.0 * revisedKeepAliveCount;
+        Assert.Equal(warnings, log.Properties.Count(p => p.Any(kv => kv.Key == "KeepAliveInterval" && Equals(kv.Value, revised))));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-20.1")]
+    [Trait("Requirement", "SDS-OPC-139")]
+    public async Task Attempt_start_and_outcome_are_logged_with_device_endpoint_and_outcome()
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(_factory.Create(), logger: log);
+        var settings = new OpcUaSettings { EndpointUrl = "opc.tcp://plc01:4840" };
+
+        await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(UserNameDevice(), settings, [], CancellationToken.None));
+
+        var outcomes = log.Properties
+            .Where(p => p.Any(kv => kv.Key == "Outcome"))
+            .Select(p => (p.First(kv => kv.Key == "DeviceName").Value, p.First(kv => kv.Key == "EndpointUrl").Value, p.First(kv => kv.Key == "Outcome").Value))
+            .ToArray();
+        Assert.Equal(
+            [("PLC_1", "opc.tcp://plc01:4840", "AttemptStarted"), ("PLC_1", "opc.tcp://plc01:4840", "Failed: CredentialException")],
+            outcomes.Select(o => ((string)o.Item1!, (string)o.Item2!, (string)o.Item3!)));
     }
 }

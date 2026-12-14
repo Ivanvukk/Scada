@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using Opc.Ua;
 using Opc.Ua.Client;
 using Opc.Ua.Client.Subscriptions;
+using IMonitoredItemCollection = Opc.Ua.Client.Subscriptions.MonitoredItems.IMonitoredItemCollection;
 using MonitoredItemOptions = Opc.Ua.Client.Subscriptions.MonitoredItems.MonitoredItemOptions;
+using SubscriptionOptions = Opc.Ua.Client.Subscriptions.SubscriptionOptions;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Processing;
@@ -25,8 +27,16 @@ public sealed class OpcUaConnection(
     // SDS-OPC-179 — Close budget of DisposeAsync
     internal static readonly TimeSpan DisposeCloseTimeout = TimeSpan.FromMilliseconds(1000);
 
+    // SDS-OPC-265 — Silence watchdog period of 100 ms
+    internal static readonly TimeSpan SilenceCheckPeriod = TimeSpan.FromMilliseconds(100);
+
+    // SDS-OPC-186 — Scan rate above which a Warning is logged
+    internal const int ScanRateWarningLimit = 500;
+
     // SDS-OPC-197 — Lock-free tag lookup from the notification callback
     private readonly ConcurrentDictionary<string, Tag> _tagsByItemName = new();
+    // SDS-OPC-254 — Tags on the tag-error path, so a removal evicts them
+    private readonly ConcurrentDictionary<string, Tag> _errorTagsByItemName = new();
     private ManagedSession? _session;
     private ISubscription? _subscription;
     // SDS-OPC-258, SDS-OPC-259 — Device settings applied to every added item
@@ -34,6 +44,11 @@ public sealed class OpcUaConnection(
     private Device? _device;
     // SDS-OPC-42 — Completion of the connection
     private readonly TaskCompletionSource<ConnectionEndReason> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // SDS-OPC-166 — UTC ticks of the last server contact
+    private long _lastServerContactTicks;
+    // SDS-OPC-265 — Whether the connection is in device state Connected
+    private volatile bool _connected;
+    private CancellationTokenSource? _watchdogStop;
 
     /// <inheritdoc />
     public event Action<DeviceState>? StateChanged;
@@ -43,14 +58,52 @@ public sealed class OpcUaConnection(
     public Task<ConnectionEndReason> Completion => _completion.Task;
 
     /// <inheritdoc />
+    // SDS-OPC-166 — Last server contact read without a lock
+    public DateTime LastServerContact => new(Interlocked.Read(ref _lastServerContactTicks), DateTimeKind.Utc);
+
+    private string DeviceName => _device?.Name ?? string.Empty;
+
+    private string EndpointUrl => _settings?.EndpointUrl ?? string.Empty;
+
+    /// <inheritdoc />
     public async Task ConnectAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
     {
         // SDS-OPC-124 — Connecting as the first action
-        StateChanged?.Invoke(DeviceState.Connecting);
+        RaiseState(DeviceState.Connecting);
 
         _settings = settings;
         _device = device;
+        // SDS-OPC-139 — Attempt start
+        OpcUaLog.ConnectionEvent(logger, device.Name, settings.EndpointUrl, "AttemptStarted");
         LogInsecureSettings();
+
+        try
+        {
+            await ConnectSessionAsync(device, settings, tags, cancellationToken);
+        }
+        // SDS-OPC-139 — Failed attempt outcome, the exception propagates unchanged
+        catch (Exception ex) when (LogAttemptFailed(ex))
+        {
+            throw;
+        }
+
+        // SDS-OPC-139 — Successful attempt outcome
+        OpcUaLog.ConnectionEvent(logger, device.Name, settings.EndpointUrl, "Connected");
+        // SDS-OPC-125 — Connected only after subscription and items exist
+        RaiseState(DeviceState.Connected);
+        // SDS-OPC-265 — Watch for server silence while Connected
+        StartSilenceWatchdog(TimeSpan.FromMilliseconds(settings.SilenceLimit));
+    }
+
+    private bool LogAttemptFailed(Exception exception)
+    {
+        OpcUaLog.ConnectionEvent(logger, DeviceName, EndpointUrl, $"Failed: {exception.GetType().Name}");
+        return false;
+    }
+
+    // SDS-OPC-66 — One session, one subscription, every active tag through AddTagAsync
+    private async Task ConnectSessionAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
+    {
 
         // SDS-OPC-62 — Identity from the injected factory after Connecting
         var identity = await identityFactory.CreateAsync(device, cancellationToken);
@@ -76,11 +129,7 @@ public sealed class OpcUaConnection(
         _session = await builder.ConnectAsync(cancellationToken);
         _session.ConnectionStateChanged += OnConnectionStateChanged;
 
-        _subscription = _session.AddSubscription(this, options => options with
-        {
-            PublishingInterval = TimeSpan.FromMilliseconds(settings.PublishingInterval),
-            PublishingEnabled = true
-        });
+        _subscription = _session.AddSubscription(this, options => CreateSubscriptionOptions(options, settings));
 
         // SDS-OPC-69 — Reset the filter before monitored items are added
         deadbandFilter.Reset();
@@ -91,9 +140,39 @@ public sealed class OpcUaConnection(
         }
 
         logger.LogInformation("Connected to {EndpointUrl}, monitoring {Count} tags", settings.EndpointUrl, _tagsByItemName.Count);
-        // SDS-OPC-125 — Connected only after subscription and items exist
-        StateChanged?.Invoke(DeviceState.Connected);
     }
+
+    /// <summary>
+    /// Sets the subscription options from the device settings.
+    /// </summary>
+    /// <param name="options">SDK default subscription options.</param>
+    /// <param name="settings">OPC UA settings of the device.</param>
+    /// <returns>The options for the subscription.</returns>
+    // SDS-OPC-67, SDS-OPC-158, SDS-OPC-165 — Publishing interval unchanged, enabled, keep-alive count
+    internal static SubscriptionOptions CreateSubscriptionOptions(SubscriptionOptions options, OpcUaSettings settings) => options with
+    {
+        PublishingInterval = TimeSpan.FromMilliseconds(settings.PublishingInterval),
+        PublishingEnabled = true,
+        KeepAliveCount = KeepAliveCount(settings.PublishingInterval)
+    };
+
+    /// <summary>
+    /// Returns the keep-alive count that requests a keep-alive interval of at most 1000 ms,
+    /// or one publishing interval when the publishing interval is above 1000 ms.
+    /// </summary>
+    /// <param name="publishingInterval">Publishing interval in milliseconds, above 0.</param>
+    /// <returns>max(1, 1000 / publishingInterval) in integer division.</returns>
+    // SDS-OPC-165 — Keep-alive count max(1, 1000 / PublishingInterval)
+    internal static uint KeepAliveCount(int publishingInterval) => (uint)Math.Max(1, 1000 / publishingInterval);
+
+    /// <summary>
+    /// Returns the keep-alive interval requested for a publishing interval.
+    /// </summary>
+    /// <param name="publishingInterval">Publishing interval in milliseconds, above 0.</param>
+    /// <returns>The publishing interval times <see cref="KeepAliveCount"/>.</returns>
+    // SDS-OPC-286 — Requested keep-alive interval to compare with
+    internal static TimeSpan RequestedKeepAliveInterval(int publishingInterval)
+        => TimeSpan.FromMilliseconds(publishingInterval) * KeepAliveCount(publishingInterval);
 
     /// <summary>
     /// Session builder arguments taken from the device and its settings.
@@ -134,14 +213,18 @@ public sealed class OpcUaConnection(
     };
 
     /// <inheritdoc />
-    // SDS-OPC-33 — Diff by Tag.Id on the existing subscription
-    public async Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
-    {
-        if (_subscription is not { } subscription)
-        {
-            return;
-        }
+    public Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
+        => _subscription is { } subscription ? ApplyTagsAsync(subscription, tags, cancellationToken) : Task.CompletedTask;
 
+    /// <summary>
+    /// Applies a new set of active tags to the subscription without reconnecting.
+    /// </summary>
+    /// <param name="subscription">Subscription of the session.</param>
+    /// <param name="tags">New active tags.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-OPC-33 — Diff by Tag.Id on the existing subscription
+    internal async Task ApplyTagsAsync(ISubscription subscription, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
+    {
         var wanted = new Dictionary<string, Tag>(tags.Count);
         foreach (var tag in tags)
         {
@@ -164,6 +247,23 @@ public sealed class OpcUaConnection(
             }
 
             _tagsByItemName.TryRemove(name, out _);
+            if (removed)
+            {
+                removedIds.Add(current.Id);
+            }
+        }
+
+        // SDS-OPC-254, SDS-OPC-287 — Removed error tags are evicted, unchanged ones not re-reported
+        foreach (var (name, current) in _errorTagsByItemName)
+        {
+            var removed = !wanted.TryGetValue(name, out var next);
+            if (!removed && !IsChanged(current, next!))
+            {
+                wanted.Remove(name);
+                continue;
+            }
+
+            _errorTagsByItemName.TryRemove(name, out _);
             if (removed)
             {
                 removedIds.Add(current.Id);
@@ -204,17 +304,91 @@ public sealed class OpcUaConnection(
     internal ValueTask AddTagAsync(ISubscription subscription, Tag tag, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        // SDS-OPC-15, SDS-OPC-169, SDS-OPC-170 — Invalid tag goes to the tag-error path
+        if (TagError(tag) is { } reason)
+        {
+            OpcUaLog.TagInvalid(logger, DeviceName, tag.Name, tag.Id, reason);
+            PublishTagError(tag);
+            return ValueTask.CompletedTask;
+        }
+
+        // SDS-OPC-186 — Warning for a scan rate above 500 ms
+        if (tag.ScanRate > ScanRateWarningLimit)
+        {
+            OpcUaLog.ScanRateAboveLimit(logger, tag.Name, tag.ScanRate);
+        }
+
+        NodeId nodeId;
+        // SDS-OPC-73, SDS-OPC-75 — Unparsable address is logged and sent to tag-error path
+        try
+        {
+            nodeId = NodeId.Parse(tag.Address);
+        }
+        catch (Exception ex)
+        {
+            OpcUaLog.TagAddressInvalid(logger, ex, DeviceName, tag.Name, tag.Id, tag.Address);
+            PublishTagError(tag);
+            return ValueTask.CompletedTask;
+        }
+
         var settings = _settings;
-        if (subscription.TryAddMonitoredItem(ItemName(tag), NodeId.Parse(tag.Address), options => ItemOptions(options, tag, settings), out _))
+        // SDS-OPC-72 — Monitor the parsed NodeId
+        if (subscription.TryAddMonitoredItem(ItemName(tag), nodeId, options => ItemOptions(options, tag, settings), out _))
         {
             TrackTag(tag);
         }
         else
         {
-            logger.LogWarning("Could not monitor tag {TagName} at {Address}", tag.Name, tag.Address);
+            // SDS-OPC-276, SDS-OPC-277 — Refused item is logged and goes to the tag-error path
+            OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, StatusCodes.BadMonitoredItemIdInvalid);
+            PublishTagError(tag);
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Returns why a tag cannot be monitored, or <c>null</c> when it is valid.
+    /// </summary>
+    /// <param name="tag">Active tag.</param>
+    /// <returns>The reason, or <c>null</c>.</returns>
+    internal static string? TagError(Tag tag)
+    {
+        // SDS-OPC-15 — Scan rate above 0 and deadband not negative
+        if (tag.ScanRate <= 0)
+        {
+            return "ScanRate must be greater than 0.";
+        }
+
+        if (tag.Deadband < 0)
+        {
+            return "Deadband must not be negative.";
+        }
+
+        // SDS-OPC-170 — All four range limits or none
+        var limits = (tag.RawMin.HasValue ? 1 : 0) + (tag.RawMax.HasValue ? 1 : 0)
+            + (tag.ScaledMin.HasValue ? 1 : 0) + (tag.ScaledMax.HasValue ? 1 : 0);
+        if (limits is > 0 and < 4)
+        {
+            return "RawMin, RawMax, ScaledMin, and ScaledMax must be set together.";
+        }
+
+        // SDS-OPC-169 — RawMin must differ from RawMax
+        if (tag.RawMin is { } rawMin && tag.RawMax is { } rawMax && rawMin.Equals(rawMax))
+        {
+            return "RawMin must differ from RawMax.";
+        }
+
+        return null;
+    }
+
+    // SDS-OPC-74, SDS-OPC-283 — Tag-error path without awaiting the confirmation
+    private void PublishTagError(Tag tag)
+    {
+        // SDS-OPC-254 — Remember the error tag for the next tag diff
+        _errorTagsByItemName[ItemName(tag)] = tag;
+        _ = pipeline.PublishTagErrorAsync(tag);
     }
 
     /// <summary>
@@ -226,7 +400,8 @@ public sealed class OpcUaConnection(
     /// <returns>The options for the monitored item.</returns>
     internal static MonitoredItemOptions ItemOptions(MonitoredItemOptions options, Tag tag, OpcUaSettings? settings)
     {
-        options = options with { SamplingInterval = TimeSpan.FromMilliseconds(tag.ScanRate) };
+        // SDS-OPC-68, SDS-OPC-72, SDS-OPC-158 — Value attribute, sampling interval equal to the scan rate
+        options = options with { AttributeId = Attributes.Value, SamplingInterval = TimeSpan.FromMilliseconds(tag.ScanRate) };
 
         // SDS-OPC-258 — Queue size only when configured
         if (settings?.QueueSize is { } queueSize)
@@ -257,6 +432,8 @@ public sealed class OpcUaConnection(
         ReadOnlyMemory<DataValueChange> notification, PublishState publishStateMask, IReadOnlyList<string> stringTable)
     {
         var receivedAt = timeProvider.GetUtcNow().UtcDateTime;
+        // SDS-OPC-166 — Notification is server contact
+        Interlocked.Exchange(ref _lastServerContactTicks, receivedAt.Ticks);
         var changes = notification.Span;
         for (var i = 0; i < changes.Length; i++)
         {
@@ -277,7 +454,7 @@ public sealed class OpcUaConnection(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Processing value {Index} of notification {SequenceNumber} failed", i, sequenceNumber);
+                logger.LogError(ex, "Processing value {Index} of notification {SequenceNumber} of device {DeviceName} failed", i, sequenceNumber, DeviceName);
             }
         }
 
@@ -290,21 +467,92 @@ public sealed class OpcUaConnection(
         => ValueTask.CompletedTask;
 
     /// <inheritdoc />
+    // SDS-OPC-166 — Keep-alive is server contact
     public ValueTask OnKeepAliveNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime,
         PublishState publishStateMask)
-        => ValueTask.CompletedTask;
+    {
+        Interlocked.Exchange(ref _lastServerContactTicks, timeProvider.GetUtcNow().UtcDateTime.Ticks);
+        return ValueTask.CompletedTask;
+    }
 
     /// <inheritdoc />
     public ValueTask OnSubscriptionStateChangedAsync(ISubscription subscription, Opc.Ua.Client.Subscriptions.SubscriptionState newState,
         PublishState publishStateMask, CancellationToken ct)
     {
         logger.LogDebug("Subscription state changed to {State}", newState);
+        // SDS-OPC-141 — SDK callback never throws, failures are logged
+        try
+        {
+            if (newState is Opc.Ua.Client.Subscriptions.SubscriptionState.Created or Opc.Ua.Client.Subscriptions.SubscriptionState.Modified)
+            {
+                ReportRejectedItems(subscription.MonitoredItems);
+            }
+
+            if (newState == Opc.Ua.Client.Subscriptions.SubscriptionState.Created && _settings is { } settings)
+            {
+                CheckKeepAliveInterval(subscription.CurrentKeepAliveCount, subscription.CurrentPublishingInterval,
+                    RequestedKeepAliveInterval(settings.PublishingInterval));
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Handling subscription state {State} of device {DeviceName} failed", newState, DeviceName);
+        }
+
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Sends every tracked tag whose monitored item the server refused to the tag-error path,
+    /// and removes that monitored item from the subscription.
+    /// </summary>
+    /// <param name="items">Monitored items of the subscription after a create or modify.</param>
+    // SDS-OPC-284, SDS-OPC-277 — Uncreated item with Bad error to tag-error path
+    internal void ReportRejectedItems(IMonitoredItemCollection items)
+    {
+        List<uint>? rejected = null;
+        foreach (var item in items.Items)
+        {
+            if (item.Created || item.Error is not { } error || !StatusCode.IsBad(error.StatusCode))
+            {
+                continue;
+            }
+
+            if (_tagsByItemName.TryRemove(item.Name, out var tag))
+            {
+                OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, error.StatusCode);
+                PublishTagError(tag);
+                (rejected ??= []).Add(item.ClientHandle);
+            }
+        }
+
+        // SDS-OPC-288 — A rejected item leaves the subscription
+        foreach (var clientHandle in rejected ?? [])
+        {
+            items.TryRemove(clientHandle);
+        }
+    }
+
+    /// <summary>
+    /// Logs a Warning when the revised keep-alive interval is above the requested one.
+    /// </summary>
+    /// <param name="keepAliveCount">Keep-alive count revised by the server.</param>
+    /// <param name="publishingInterval">Publishing interval revised by the server.</param>
+    /// <param name="requestedKeepAliveInterval">Keep-alive interval the service requested.</param>
+    // SDS-OPC-286 — Warning when the revised keep-alive interval exceeds the requested one
+    internal void CheckKeepAliveInterval(uint keepAliveCount, TimeSpan publishingInterval, TimeSpan requestedKeepAliveInterval)
+    {
+        var keepAliveInterval = publishingInterval * keepAliveCount;
+        if (keepAliveInterval > requestedKeepAliveInterval)
+        {
+            OpcUaLog.KeepAliveIntervalRevised(logger, DeviceName, keepAliveInterval.TotalMilliseconds);
+        }
     }
 
     private void OnConnectionStateChanged(object? sender, ConnectionStateChangedEventArgs e)
     {
-        logger.LogInformation("Connection state {Previous} -> {New}", e.PreviousState, e.NewState);
+        // SDS-OPC-139 — SDK connection-state change
+        OpcUaLog.ConnectionEvent(logger, DeviceName, EndpointUrl, e.NewState.ToString());
         if (e.NewState == ConnectionState.Connected)
         {
             // SDS-OPC-69 — Reset the filter on every Connected event
@@ -317,7 +565,7 @@ public sealed class OpcUaConnection(
             LogInsecureSettings();
         }
 
-        StateChanged?.Invoke(OpcUaMapper.ToDeviceState(e.NewState));
+        RaiseState(OpcUaMapper.ToDeviceState(e.NewState));
 
         // SDS-OPC-42 — Reconnection stopped completes Completion
         if (e.NewState == ConnectionState.Disconnected)
@@ -353,8 +601,75 @@ public sealed class OpcUaConnection(
         }
     }
 
+    /// <summary>
+    /// Raises a state change and tracks the Connected state for the silence watchdog.
+    /// </summary>
+    /// <param name="state">New device state.</param>
+    internal void RaiseState(DeviceState state)
+    {
+        if (state == DeviceState.Connected)
+        {
+            // SDS-OPC-173 — Connected raises the last server contact
+            RaiseLastServerContact(timeProvider.GetUtcNow().UtcDateTime);
+        }
+
+        _connected = state == DeviceState.Connected;
+        StateChanged?.Invoke(state);
+    }
+
+    // SDS-OPC-173 — Raise the last server contact only to a later time
+    private void RaiseLastServerContact(DateTime time)
+    {
+        var ticks = time.Ticks;
+        var current = Interlocked.Read(ref _lastServerContactTicks);
+        while (ticks > current)
+        {
+            var seen = Interlocked.CompareExchange(ref _lastServerContactTicks, ticks, current);
+            if (seen == current)
+            {
+                return;
+            }
+
+            current = seen;
+        }
+    }
+
+    /// <summary>
+    /// Starts the watchdog that completes <see cref="Completion"/> with <see cref="ConnectionEndReason.ServerSilent"/>
+    /// once the last server contact is <paramref name="silenceLimit"/> old while Connected.
+    /// </summary>
+    /// <param name="silenceLimit">Silence limit of the device.</param>
+    internal void StartSilenceWatchdog(TimeSpan silenceLimit)
+    {
+        var stop = new CancellationTokenSource();
+        Interlocked.Exchange(ref _watchdogStop, stop)?.Cancel();
+        _ = RunSilenceWatchdogAsync(silenceLimit, stop.Token);
+    }
+
+    // SDS-OPC-265 — 100 ms timer completes ServerSilent after the silence limit
+    private async Task RunSilenceWatchdogAsync(TimeSpan silenceLimit, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(SilenceCheckPeriod, timeProvider);
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                if (_connected && timeProvider.GetUtcNow().UtcDateTime - LastServerContact >= silenceLimit)
+                {
+                    OpcUaLog.ConnectionEvent(logger, DeviceName, EndpointUrl, "ServerSilent");
+                    _completion.TrySetResult(ConnectionEndReason.ServerSilent);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The connection was closed or disposed, so the watchdog ends.
+        }
+    }
+
     /// <inheritdoc />
-    // SDS-OPC-43, SDS-OPC-128 — Close the session, then raise Stopped
+    // SDS-OPC-43, SDS-OPC-263 — Close the session, then raise Stopped as the only member
     public async Task CloseAsync(CancellationToken cancellationToken)
     {
         var session = DetachSession();
@@ -367,13 +682,13 @@ public sealed class OpcUaConnection(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Closing the session failed");
+                logger.LogError(ex, "Closing the session of device {DeviceName} failed", DeviceName);
             }
 
             await DisposeSessionAsync(session);
         }
 
-        StateChanged?.Invoke(DeviceState.Stopped);
+        RaiseState(DeviceState.Stopped);
     }
 
     /// <inheritdoc />
@@ -393,7 +708,7 @@ public sealed class OpcUaConnection(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Closing the session on dispose failed");
+            logger.LogError(ex, "Closing the session of device {DeviceName} on dispose failed", DeviceName);
         }
 
         await DisposeSessionAsync(session);
@@ -402,6 +717,9 @@ public sealed class OpcUaConnection(
     // Unsubscribes first, so closing raises no state change from the SDK.
     private ManagedSession? DetachSession()
     {
+        // SDS-OPC-265 — The watchdog ends with the session
+        _connected = false;
+        Interlocked.Exchange(ref _watchdogStop, null)?.Cancel();
         var session = Interlocked.Exchange(ref _session, null);
         if (session is not null)
         {
@@ -410,6 +728,7 @@ public sealed class OpcUaConnection(
 
         _subscription = null;
         _tagsByItemName.Clear();
+        _errorTagsByItemName.Clear();
         return session;
     }
 
@@ -421,7 +740,7 @@ public sealed class OpcUaConnection(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Disposing the session failed");
+            logger.LogError(ex, "Disposing the session of device {DeviceName} failed", DeviceName);
         }
     }
 }
