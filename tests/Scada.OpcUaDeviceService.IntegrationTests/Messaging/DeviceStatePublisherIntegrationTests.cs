@@ -5,24 +5,18 @@ using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
 using Scada.OpcUaDeviceService.Messaging;
-using Scada.OpcUaDeviceService.Tests.Fakes;
+using Scada.OpcUaDeviceService.IntegrationTests.Fakes;
+using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 
-namespace Scada.OpcUaDeviceService.Tests.Messaging;
+namespace Scada.OpcUaDeviceService.IntegrationTests.Messaging;
 
 /// <summary>
-/// Runs against a real broker, for example the one in docker-compose.yml.
-/// Set environment variable <c>RabbitMq__Uri</c> to its AMQP URI before running.
+/// Runs against a RabbitMQ container started by <see cref="BrokerFixture"/>.
 /// </summary>
+[Collection(BrokerCollection.Name)]
 [Trait("Category", "Integration")]
-public sealed class DeviceStatePublisherIntegrationTests
+public sealed class DeviceStatePublisherIntegrationTests(BrokerFixture broker)
 {
-    private static Uri BrokerUri()
-    {
-        var uri = Environment.GetEnvironmentVariable("RabbitMq__Uri");
-        Assert.False(string.IsNullOrEmpty(uri), "Set environment variable RabbitMq__Uri to run the integration tests.");
-        return new Uri(uri);
-    }
-
     [Fact]
     [Trait("Requirement", "FDS-OPC-18.2")]
     [Trait("Requirement", "FDS-OPC-18.3")]
@@ -34,7 +28,7 @@ public sealed class DeviceStatePublisherIntegrationTests
     [Trait("Requirement", "SDS-OPC-299")]
     public async Task State_message_reaches_a_queue_bound_to_device_id_transient_with_message_id_and_timestamp()
     {
-        var uri = BrokerUri();
+        var uri = broker.BrokerUri;
         var deviceId = Guid.NewGuid();
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Device:Id"] = deviceId.ToString() })

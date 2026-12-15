@@ -1,0 +1,21 @@
+{
+  "Folder": "ScadaTest",
+  "NodeList": [
+    { "NodeId": "Scalar.Boolean", "DataType": "Boolean", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.SByte", "DataType": "SByte", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.Byte", "DataType": "Byte", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.Int16", "DataType": "Int16", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.UInt16", "DataType": "UInt16", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.Int32", "DataType": "Int32", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.UInt32", "DataType": "UInt32", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.Int64", "DataType": "Int64", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.UInt64", "DataType": "UInt64", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.Float", "DataType": "Float", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.Double", "DataType": "Double", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.String", "DataType": "String", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.DateTime", "DataType": "DateTime", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "Scalar.LocalizedText", "DataType": "LocalizedText", "ValueRank": -1, "AccessLevel": "CurrentReadOrWrite" },
+    { "NodeId": "ReadOnly.Double", "DataType": "Double", "ValueRank": -1, "AccessLevel": "CurrentRead" },
+    { "NodeId": "Array.Double", "DataType": "Double", "ValueRank": 1, "AccessLevel": "CurrentReadOrWrite" }
+  ]
+}

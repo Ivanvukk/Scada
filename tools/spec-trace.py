@@ -7,6 +7,7 @@ Usage:
 
 Reads <feature>.fds.md and <feature>.sds.md. Scans src/ for one-line `// SDS-…` code comments
 and tests/ for [Trait("Requirement", "…")]. Replaces hand-kept coverage tables.
+The "System" column counts black-box tests ([Trait("Category", "System")]) that cite the FDS line itself.
 """
 import re
 import sys
@@ -17,6 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 LINE = re.compile(r"^- (~~)?\*\*((?:FDS|SDS)-[A-Z]+-[\d.]+)\*\*(?: \(([^)]*)\))?(.*)$", re.M)
 COMMENT = re.compile(r"//\s*((?:SDS-[A-Z]+-\d+)(?:,\s*SDS-[A-Z]+-\d+)*)(?:\s+—\s+(.*))?$")
 TRAIT = re.compile(r'\[Trait\("Requirement",\s*"([A-Z]+-[A-Z]+-[\d.]+)"\)\]')
+CATEGORY = re.compile(r'\[Trait\("Category",\s*"([^"]+)"\)\]')
+CLASS_DECL = re.compile(r"\b(class|record)\s+\w+")
+METHOD_DECL = re.compile(r"^\s*(public|private|internal|protected)\b[^=;]*\(")
 VAGUE = re.compile(r"\b(etc\.|and/or|fast|quickly|appropriate|user-friendly|robust|efficient)\b", re.I)
 
 
@@ -64,6 +68,36 @@ def scan(folder, pattern, is_comment):
     return hits, bad
 
 
+def scan_tests(folder):
+    """Requirement ID -> [(location, category)]. A test without a Category trait is Unit,
+    or Integration inside an *IntegrationTests project."""
+    hits = defaultdict(list)
+    for f in (ROOT / folder).rglob("*.cs"):
+        path = f.as_posix()
+        if "/obj/" in path or "/bin/" in path:
+            continue
+        default = "Integration" if "IntegrationTests/" in path else "Unit"
+        class_cat, reqs, cat = None, [], None
+        depth, top = 0, None  # brace depth, and the depth of the first (outermost) type in the file
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            at = depth
+            depth += line.count("{") - line.count("}")
+            reqs += [(i, f"{f.relative_to(ROOT)}:{n}") for i in TRAIT.findall(line)]
+            cat = (CATEGORY.findall(line) or [cat])[-1]
+            if line.lstrip().startswith("["):
+                continue
+            if CLASS_DECL.search(line):
+                top = at if top is None else top
+                if at <= top:  # a nested type keeps the outer class's Category
+                    class_cat = cat
+                reqs, cat = [], None
+            elif METHOD_DECL.search(line):
+                for i, loc in reqs:
+                    hits[i].append((loc, cat or class_cat or default))
+                reqs, cat = [], None
+    return hits
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -104,7 +138,7 @@ def main():
                 errors.append(f"{f}: no SDS line")
 
     code, bad_comments = scan("src", None, True)
-    tests, _ = scan("tests", TRAIT, False)
+    tests = scan_tests("tests")
     errors += [f"{loc}: requirement comment not one line `// SDS-… — title ≤ 10 words`" for loc in bad_comments]
     for sid in code:
         if sid in sds_struck:
@@ -113,17 +147,20 @@ def main():
             errors.append(f"code cites unknown {sid}: {code[sid][0]}")
 
     if not check_only:
-        print("| FDS | SDS | Code | Tests |\n|---|---|---|---|")
+        print("| FDS | SDS | Code | Tests | System |\n|---|---|---|---|---|")
         for f in fds_live:
             sids = sorted(set(sds_by_fds.get(f, [])), key=lambda s: int(s.split("-")[2]))
             implemented = [s for s in sids if s in code]
             ntests = len(tests.get(f, [])) + sum(len(tests.get(s, [])) for s in sids)
+            nsys = sum(1 for _, c in tests.get(f, []) if c == "System")
             short = lambda s: s.split("-")[2]
             print(f"| {f} | {', '.join(map(short, sids)) or '—'} | "
-                  f"{len(implemented)}/{len(sids)} | {ntests or '—'} |")
+                  f"{len(implemented)}/{len(sids)} | {ntests or '—'} | {nsys or '—'} |")
         done = sum(1 for f in fds_live if any(s in code for s in sds_by_fds.get(f, [])))
+        sys_done = sum(1 for f in fds_live if any(c == "System" for _, c in tests.get(f, [])))
         print(f"\nFDS lines: {len(fds_live)} live, {len(fds_struck)} struck · SDS lines: {len(sds_live)} live, "
-              f"{len(sds_struck)} struck · FDS lines with code: {done} · SDS IDs in code: {len(code)}\n")
+              f"{len(sds_struck)} struck · FDS lines with code: {done} · SDS IDs in code: {len(code)} · "
+              f"FDS lines with a System test: {sys_done}\n")
 
     print("\n".join(f"ERROR {e}" for e in errors) or "OK: no errors")
     sys.exit(1 if errors else 0)

@@ -40,7 +40,7 @@ The service has two configuration sources (FDS-OPC-01.6, 01.7, SDS-OPC-04):
 
 Integration tests run the host in **Development** and give it a per-test JSON file with `Device`, `Device:Settings`, and `Tags`. No ManagementService and no stub are needed. Rules:
 
-- The test adds its JSON file as a configuration source after the defaults. It must set every setting the test relies on, because `appsettings.Development.json` turns auto-accept on.
+- Each test runs with its own empty content root, so the shipped `appsettings*.json` files are not loaded. Configuration arrays merge by position, so the 2 tags in `appsettings.Development.json` would leak into tests with fewer tags. The test's JSON file therefore sets every setting the test relies on, including `Logging`.
 - Configuration change tests edit the JSON file, then send the configuration change message over the broker. The provider reads `IConfiguration` again on reload.
 - A reload failure is made by removing the `Device` section from the file, because the provider then throws.
 - FDS lines that only hold in production wait for a ManagementService stub: 01.2, 01.6, and 19.7. They are listed as deferred in the coverage report. The stub is built when those lines, or ManagementService itself, are tested.

@@ -3,24 +3,18 @@ using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Messaging;
-using Scada.OpcUaDeviceService.Tests.Fakes;
+using Scada.OpcUaDeviceService.IntegrationTests.Fakes;
+using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 
-namespace Scada.OpcUaDeviceService.Tests.Messaging;
+namespace Scada.OpcUaDeviceService.IntegrationTests.Messaging;
 
 /// <summary>
-/// Runs against a real broker, for example the one in docker-compose.yml.
-/// Set environment variable <c>RabbitMq__Uri</c> to its AMQP URI before running.
+/// Runs against a RabbitMQ container started by <see cref="BrokerFixture"/>.
 /// </summary>
+[Collection(BrokerCollection.Name)]
 [Trait("Category", "Integration")]
-public sealed class RabbitMqTagValuePublisherIntegrationTests
+public sealed class RabbitMqTagValuePublisherIntegrationTests(BrokerFixture broker)
 {
-    private static Uri BrokerUri()
-    {
-        var uri = Environment.GetEnvironmentVariable("RabbitMq__Uri");
-        Assert.False(string.IsNullOrEmpty(uri), "Set environment variable RabbitMq__Uri to run the integration tests.");
-        return new Uri(uri);
-    }
-
     [Fact]
     [Trait("Requirement", "FDS-OPC-15.1")]
     [Trait("Requirement", "FDS-OPC-15.2")]
@@ -33,7 +27,7 @@ public sealed class RabbitMqTagValuePublisherIntegrationTests
     [Trait("Requirement", "SDS-OPC-299")]
     public async Task Confirmed_value_message_reaches_a_queue_bound_to_its_routing_key()
     {
-        var uri = BrokerUri();
+        var uri = broker.BrokerUri;
         var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var publisher = new RabbitMqTagValuePublisher(Options.Create(new RabbitMqOptions { Uri = uri }), TimeProvider.System,
             new ListLogger<RabbitMqTagValuePublisher>());

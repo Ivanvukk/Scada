@@ -26,7 +26,8 @@ Every case has one of these statuses:
 
 ### Parts
 
-- **Service under test:** the real host from `OpcUaDeviceServiceHost.CreateBuilder(args)`, in the test process, with environment Development. Configuration comes from a per-test JSON file with `Device`, `Device:Settings`, and `Tags` (FDS-OPC-01.7). The test may *add* a logger provider and a metrics exporter, but it never replaces a service component.
+- **Service under test:** the real host from `OpcUaDeviceServiceHost.CreateBuilder(args)`, in the test process, with environment Development. Configuration comes from a per-test JSON file with `Device`, `Device:Settings`, `Tags`, and `Logging` (FDS-OPC-01.7). The broker URI is passed in memory (SDS-OPC-248). The test may *add* a logger provider and a metrics exporter, but it never replaces a service component.
+- **Content root:** each test gets its own empty content root, so the shipped `appsettings*.json` files are not loaded. Configuration arrays merge by position, so the 2 tags in `appsettings.Development.json` would leak into any test with fewer tags.
 - **OPC PLC:** container `mcr.microsoft.com/iotedge/opc-plc`, with a pinned tag [PROPOSED], started by Testcontainers. Options are listed below.
 - **Toxiproxy:** a container on the same Docker network. The service connects to Toxiproxy, and Toxiproxy forwards to OPC PLC by its network alias. Toxics used:
   - **Down:** disable the proxy, so the connection is refused and the open one is reset.
@@ -36,26 +37,27 @@ Every case has one of these statuses:
 - **RabbitMQ:** a container. A test consumer reads value-changed and device state messages. Write requests and start, stop, and configuration change messages are sent per ADR-0002.
 - **PKI:** a new temporary folder per test for `OpcUa:PkiRoot`.
 
-### OPC PLC options [PROPOSED]
+### OPC PLC options
 
-The options below are verified against the pinned image in phase 1. Options marked † are not confirmed yet.
+Image `mcr.microsoft.com/iotedge/opc-plc:2.15.16`, checked in phase 1. Options marked † exist on this image but are not used by a test yet.
 
 - `--pn=50000`: port.
 - `--ut`: offer security mode None as well as Sign and SignAndEncrypt.
 - `--aa`: auto-accept the service's certificate. Trust on the *server* side is not under test.
-- `--cdn=localhost,<toxiproxy alias>`: extra DNS names in OPC PLC's certificate, so the host name check passes through the proxy (FDS-OPC-08.4, 08.5).
-- `--ph=<name>` †: host name in the advertised endpoint URL.
-- `--defaultuser`, `--defaultpassword` †: the user name login.
-- `--daa`, `--dua`, `--dca` †: switch anonymous, user name, or certificate login off.
-- `--appcertstorepath` †: load a test-made server certificate (used for the certificate variants).
-- `--nf=/config/nodes.json` †: the test address space below.
+- `--cdn=toxiproxy`: the Toxiproxy alias as the only extra DNS name. Do not add `localhost`, and do not use `--ph`. OPC PLC advertises every `--cdn` name, and with `localhost` the client keeps the advertised port 50000 and bypasses the proxy (spike 1).
+- `--du`, `--dc`: the default user name and password, for user name login.
+- `--au`, `--ac`: the admin user name and password. Only the admin user may read the diagnostics arrays.
+- `--daa`: switch anonymous login off. † `--dua` and `--dca` switch user name and certificate login off.
+- † `--ap`, `--at`, and `--af`, `--pk`, `--cp`: certificate store and test-made server certificate (needed for the certificate variants of IT-OPC-14).
+- `--nf=/config/nodes.json`: the test address space below.
 - `--fn=5 --fr=1`: 5 fast nodes changing every 1 s, for "values flowing" checks.
+- There is no `--ctb` option. Boiler options exist only as `--b2*`.
 
 ### Standard device settings
 
 Every test uses these values unless it says otherwise:
 
-- Endpoint URL: `opc.tcp://localhost:<Toxiproxy mapped port>`
+- Endpoint URL: `opc.tcp://127.0.0.1:<Toxiproxy mapped port>`
 - Security mode: SignAndEncrypt
 - Authentication mode: None
 - Auto-accept: off. OPC PLC's certificate is copied to `{PkiRoot}/trusted` before start. The JSON file sets auto-accept to false explicitly, because `appsettings.Development.json` sets it to true.
@@ -67,20 +69,20 @@ Every test uses these values unless it says otherwise:
 
 ### Test address space
 
-Defined in `nodes.json` [PROPOSED] for OPC PLC's `--nf` option. It appears in namespace `ns=3` or the namespace OPC PLC assigns; the fixture resolves the index at start.
+Defined in `Rig/nodes.json` for OPC PLC's `--nf` option. The nodes appear in namespace `http://microsoft.com/Opc/OpcPlc/`, and the fixture resolves its index at start.
 
-- `Scalar.<Type>`: one read-write node per type: Boolean, SByte, Byte, Int16, UInt16, Int32, UInt32, Int64, UInt64, Float, Double, String, DateTime, LocalizedText. †LocalizedText and DateTime depend on the node file supporting them.
+- `Scalar.<Type>`: one read-write node per type: Boolean, SByte, Byte, Int16, UInt16, Int32, UInt32, Int64, UInt64, Float, Double, String, DateTime, LocalizedText. All 14 work.
 - `ReadOnly.Double`: access level CurrentRead.
-- `Array.Double`: Double[3]. Alternative: OPC PLC's `--sntype=uintarray` slow nodes.
-- Structure: a variable of OPC PLC's complex type boiler (`--ctb`) †.
+- `Array.Double`: a Double array. It starts as null, because the node file cannot set array values, so the test client writes the array first.
+- Structure: no node yet. A `--b2*` boiler variable may serve, which phase 3 checks for IT-OPC-52.
 
 ### What the tests can observe on the server
 
 OPC PLC has no API that lists what a client requested. The tests use:
 
 - **Session count:** `ServerDiagnosticsSummary.CurrentSessionCount`, read by the test client.
-- **Session details** (name, timeout, security mode, user) †: `SessionDiagnosticsArray` and `SessionSecurityDiagnosticsArray`, if OPC PLC enables server diagnostics.
-- **Subscription details** (publishing interval, keep-alive count) †: `SubscriptionDiagnosticsArray`, same condition.
+- **Session details** (name, timeout, security mode, user): `SessionDiagnosticsArray` and `SessionSecurityDiagnosticsArray`. The test client reads them as the admin user over SignAndEncrypt. Anonymous reads get `BadUserAccessDenied`.
+- **Subscription details** (publishing interval, keep-alive count, monitored item count): `SubscriptionDiagnosticsArray`, with the same condition.
 - **Writes:** the node value read by the test client, and for order, a test client subscription on the node with queue size 100.
 - **Not observable:** per monitored item sampling interval, queue size, and discard policy. These are checked at tier 1, on the revised values the client SDK holds (tagged with SDS and FDS IDs).
 
@@ -98,19 +100,19 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 
 ### A. Connection and session
 
-**IT-OPC-01 Connect with each security mode** — Ready
+**IT-OPC-01 Connect with each security mode** — Done (phase 1), with a deviation
 - FDS: 06.1, 17.2, 17.3
 - Setup: run once per security mode, as a theory: None, Sign, SignAndEncrypt.
 - Pass:
   - `CurrentSessionCount` rises by 1 within 5 s.
   - Device state messages show Connecting, then Connected.
-  - Where session diagnostics are available †, the session's security mode equals the configured one.
+  - The session's security mode, from session diagnostics, equals the configured one.
+- Deviation: the Connecting-then-Connected order is read from the state-change log, because the service loses the Connecting message at startup (bug raised against SDS-OPC-131). Restore the broker assertion once that is fixed.
 
-**IT-OPC-02 Session parameters** — Verify (session diagnostics)
+**IT-OPC-02 Session parameters** — Done (phase 1)
 - FDS: 06.2, 06.3
 - Steps: start the service with device name `Line1`.
 - Pass: the session is named `Scada.Line1`, with a session timeout of 10000 ms (the revised timeout, if only that is visible).
-- Fallback: tier 1 on the client's session object.
 
 **IT-OPC-03 Initial connection fails, then succeeds** — Ready
 - FDS: 06.5, 17.5, 20.1
@@ -204,11 +206,11 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - Connected.
   - On each connection attempt, a Warning that names the device and says auto-accept is on.
 
-**IT-OPC-14 Certificate refused even with auto-accept on** — Verify (`--appcertstorepath`)
+**IT-OPC-14 Certificate refused even with auto-accept on** — Blocked by a product bug, then Verify (`--af`, `--pk`)
 - FDS: 08.5, 08.7, 08.8
 - Setup: auto-accept on. OPC PLC runs with a test-made certificate. Run once per variant, as a theory: wrong host name, expired, not yet valid, revoked (the CRL is in the service's `{PkiRoot}/issuer`).
 - Pass: no session, and Faulted, in every variant.
-- Note: wrong host name also works without a custom certificate, by leaving `localhost` out of `--cdn`. That variant is Ready.
+- Blocked: the service runs with the host name check off (`CheckDomain = false`, raised against SDS-OPC-37 and 56). The standard set-up already connects with a host name mismatch: `127.0.0.1` versus `toxiproxy`. Once fixed, the standard set-up needs a test-made server certificate with the `127.0.0.1` address (`--af`, `--pk`), and the wrong-host-name variant uses one without it.
 
 **IT-OPC-15 Trusted, valid certificate accepted** — Ready
 - FDS: 08.4
@@ -220,7 +222,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 - FDS: 09.1
 - Pass: Connected while OPC PLC allows anonymous login. With `--daa` †, the same settings give Faulted, which proves no user token is sent.
 
-**IT-OPC-21 User name** — Verify (`--defaultuser`, `--daa`)
+**IT-OPC-21 User name** — Ready
 - FDS: 09.2, 04.1, 04.3
 - Setup: authentication UserName. The credential is in the secret store, and matches OPC PLC's default user. OPC PLC runs with anonymous login off.
 - Pass:
@@ -230,7 +232,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 **IT-OPC-22 User certificate** — Deferred (OPC PLC user certificate login not confirmed)
 - FDS: 09.3
 
-**IT-OPC-23 Identity rejected** — Verify (`--defaultuser`)
+**IT-OPC-23 Identity rejected** — Ready
 - FDS: 09.4, 09.5
 - Setup: authentication UserName, with a wrong password.
 - Pass:
@@ -256,7 +258,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - The error names the device and the missing item.
   - Connected within 1 reconnect period (+ 500 ms) after the password is added.
 
-**IT-OPC-26 UserName over security mode None** — Verify (`--defaultuser`)
+**IT-OPC-26 UserName over security mode None** — Ready
 - FDS: 25.1, 25.2, 25.3, 24.2
 - Setup: security mode None, and authentication UserName.
 - Pass:
@@ -266,13 +268,13 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 
 ### D. Subscription and monitored items
 
-**IT-OPC-30 One subscription for all active tags** — Ready, details Verify
+**IT-OPC-30 One subscription for all active tags** — Done (phase 1)
 - FDS: 10.1, 10.7, 01.5
 - Setup: 10 tags: 8 active, 1 disabled, 1 not active.
 - Pass:
   - All 8 active tags publish values.
   - The disabled and the inactive tag publish nothing.
-  - With subscription diagnostics †: 1 subscription with 8 monitored items.
+  - Subscription diagnostics: 1 subscription with 8 monitored items.
 
 **IT-OPC-31 Publishing and sampling intervals** — T1 (Integration)
 - FDS: 10.2, 10.3
@@ -331,7 +333,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 
 ### F. Values, quality, and timestamps
 
-**IT-OPC-50 Every scalar type end to end** — Verify (node file types)
+**IT-OPC-50 Every scalar type end to end** — Done (phase 1)
 - FDS: 14.1, 14.13, 14.14, 15.2, 15.3
 - Setup: one tag per `Scalar.<Type>` node. Run as a theory over the types.
 - Steps: the test client writes a typical value, then the minimum and the maximum of the type.
@@ -351,7 +353,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - 40000 gives Bad quality.
   - `"abc"` gives Bad quality.
 
-**IT-OPC-52 Non-finite, array, and structure values** — Ready for NaN, ∞, and array. Verify for structure (`--ctb`).
+**IT-OPC-52 Non-finite, array, and structure values** — Ready for NaN, ∞, and array. Verify for structure (a `--b2*` boiler variable).
 - FDS: 14.9, 14.11, 14.12
 - Pass: each is published with Bad quality, and the NaN and ∞ cases have no value.
 
@@ -362,25 +364,24 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - 500 is published as 50.
   - `Double.MaxValue` with scaled range 0–1E308, which overflows to ∞, gives Bad quality and no value.
 
-**IT-OPC-54 Status code to quality** — Verify (status write)
+**IT-OPC-54 Status code to quality** — Ready
 - FDS: 12.1, 12.2, 12.3
 - Steps: the test client writes a DataValue with status `Good`, then `UncertainLastUsableValue`, then `BadSensorFailure`.
 - Pass: the published quality is Good, then Uncertain, then Bad.
-- If OPC PLC refuses status writes, the case becomes Deferred.
+- A status must be written together with a value. A status-only write gets `BadTypeMismatch`.
 
-**IT-OPC-55 Source timestamp and publish time** — Verify (timestamp write)
+**IT-OPC-55 Source timestamp and publish time** — Ready
 - FDS: 12.4, 12.5
 - Steps: write with source timestamp 2026-01-01T00:00:00Z, then write with none.
 - Pass:
   - The first value's timestamp equals the source timestamp.
   - The second value's timestamp is within 1 publishing interval of the time the test received it.
-- If timestamp writes are refused, 12.4 is checked on the fast nodes (timestamp ≠ receive time, within 1 s), and 12.5 becomes Deferred.
 
 ### G. Writing
 
 All write cases use Output tags and send write requests over the broker.
 
-**IT-OPC-60 Write succeeds** — Verify (node file types)
+**IT-OPC-60 Write succeeds** — Ready
 - FDS: 16.1, 16.3, 16.15
 - Setup: run as a theory over the `Scalar.<Type>` nodes.
 - Pass:
@@ -530,20 +531,30 @@ All write cases use Output tags and send write requests over the broker.
 - **Own test server needed:**
   - IT-OPC-22 (user certificate login, 09.3)
   - IT-OPC-35 revised keep-alive (23.10)
-  - status and timestamp writes, if OPC PLC refuses them (IT-OPC-54, 55)
 - **ManagementService stub needed:** 01.2, 01.6, 19.7.
 - **Container tests needed:** 07.5, 19.5 exit code, 20.6, 22.2.
 - **Unit only:** 07.6, 07.7, 07.8.
 
-## Phase 1 spike
+## Phase 1 spike results
 
-Check these first, and record each result here:
+Checked on 2026-12-15 with OPC PLC 2.15.16, Testcontainers 4.17.0, and client SDK 2.0.3.
 
-1. **Endpoint through the proxy.** OPC PLC advertises `opc.tcp://<its host name>:50000`. Check that the service connects through Toxiproxy, and not to the advertised URL. If it does not, set `--ph` and `--cdn` so the advertised URL resolves through the proxy.
-2. **OPC PLC options marked †** on the pinned image: user name login, switching logins off, the certificate store, the node file and its data types, the complex type, and the diagnostics arrays.
-3. **Status and timestamp writes** to nodes from the node file.
-4. **OPC PLC certificate across container restarts** (IT-OPC-05).
-5. **Testcontainers in CI and for the tester agent:** Docker reachable from `dotnet test`.
+1. **Endpoint through the proxy: works, with a set-up rule.** The SDK replaces the advertised host and port only when the advertised host differs from the one it dialled. With `localhost` in `--cdn`, OPC PLC advertises `opc.tcp://localhost:50000`, and the client keeps port 50000, bypassing the proxy. Rule: `--cdn=toxiproxy` only, no `--ph`, and the service dials `127.0.0.1:<proxy port>`.
+2. **OPC PLC options:**
+   - `--du`, `--dc`, `--daa`, and `--nf` work, and so do all 14 scalar types.
+   - Diagnostics need the admin user (`--au`, `--ac`) over SignAndEncrypt.
+   - `--ctb` does not exist.
+   - `--dua`, `--dca`, `--ap`, `--at`, `--af`, `--pk`, and `--cp` exist but are not tried yet.
+3. **Status and timestamp writes:** value, status, and source timestamp written together read back exactly. A status-only write gets `BadTypeMismatch`.
+4. **OPC PLC certificate across container restarts:** unchanged. The mapped port changes, but the service reaches OPC PLC through Toxiproxy, so it is not affected.
+5. **Testcontainers from `dotnet test`:** works locally. Not yet confirmed on the GitHub runner.
+
+Findings for the product, raised in phase 1:
+
+- **SDS-OPC-131 (FDS-OPC-18.2):** a device state change is dropped while the broker connection is not open yet. Connecting, and with security modes None and Sign also Connected, are lost at startup.
+- **SDS-OPC-37, 56 (FDS-OPC-08.4, 08.5):** the server host name check is off, because `ManagedSessionBuilder` defaults to `CheckDomain = false`.
+- **FDS-OPC-14.13:** an empty localized text arrives as null. The FDS does not say whether to publish null or an empty string.
+- **SDS-OPC-67:** no subscription lifetime count is set. The SDK warns that the lifetime is shorter than the session timeout, and OPC PLC revises the count to 100.
 
 ## Coverage
 
