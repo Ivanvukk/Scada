@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.18.0
+version: 0.19.0
 last_updated: 2026-12-16
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.18.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
+FDS 0.20.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -207,7 +207,7 @@ FDS 0.18.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 ### Change filtering
 
 - **SDS-OPC-82** (FDS-OPC-13.1, 13.2, 13.6) `DeadbandFilter.IsWithinDeadband` shall suppress a numeric value only while `Math.Abs(new − last)` is less than `Tag.Deadband`, whose default is 0 (see FDS Q-30).
-- **SDS-OPC-83** (FDS-OPC-13.3) `DeadbandFilter` shall suppress a value when `Equals(last, new)` holds and the quality is unchanged.
+- **SDS-OPC-83** (FDS-OPC-13.3) `DeadbandFilter` shall suppress a value when `Equals(last, new)` holds, or `JsonNode.DeepEquals` for a `JsonNode` (SDS-OPC-327), and the quality is unchanged.
 - **SDS-OPC-84** (FDS-OPC-13.4) `DeadbandFilter.ShouldSend` shall pass any value whose quality differs from the last published quality of its tag.
 - **SDS-OPC-85** (FDS-OPC-13.5) `DeadbandFilter` shall pass a value that `TryToDouble` rejects as non-numeric whenever it differs from the last published value.
 - **SDS-OPC-86** (FDS-OPC-13.1, 13.2, 13.3, 13.4, 13.5) `DeadbandFilter.ShouldSend` shall compare the converted, unscaled value and record it as last published when it passes, before broker confirmation (see FDS Q-30).
@@ -216,7 +216,16 @@ FDS 0.18.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 
 - **SDS-OPC-87** (FDS-OPC-14.1) `TagValueConverter.TryConvert` (`Processing/TagValueConverter.cs`) shall convert each value to the CLR type of `Tag.DataType` with `Convert.ChangeType` and `CultureInfo.InvariantCulture`, except for integer types (SDS-OPC-215 … 217).
 - **SDS-OPC-88** (FDS-OPC-14.1, 14.13, 14.14) `TagValueConverter` shall map `LocalizedText` to its `Text` (empty string when it has none, SDS-OPC-305) and `DateTime` to an ISO 8601 UTC string.
-- **SDS-OPC-89** (FDS-OPC-14.1, 14.2, 14.11, 14.12) `TagValueConverter` shall report a conversion failure for arrays and `ExtensionObject` values, which SDS-OPC-90 publishes with `Quality.Bad`.
+- ~~**SDS-OPC-89**~~ Removed in 0.19.0 — FDS 0.19.0 supports arrays and structures, replaced by SDS-OPC-319 … 326.
+- **SDS-OPC-319** (FDS-OPC-14.17) `TagValueConverter.TryConvert` shall map a `Variant` with `ValueRank` other than `Scalar` to a `JsonArray` [PROPOSED] (`System.Text.Json.Nodes`) holding its elements, converted as in SDS-OPC-88.
+- **SDS-OPC-320** (FDS-OPC-14.18) `TagValueConverter.TryConvert` shall map an `ExtensionObject` body to a `JsonObject` [PROPOSED] with one member per field, named as the field.
+- **SDS-OPC-321** (FDS-OPC-14.19) `OpcUaConnection.ConnectAsync` shall call `ComplexTypeSystem.LoadAsync` [PROPOSED] on each new session, so server-defined structures decode to `BaseComplexType` instances without a configured type.
+- **SDS-OPC-322** (FDS-OPC-14.19) The csproj shall reference `OPCFoundation.NetStandard.Opc.Ua.Client.ComplexTypes` 2.0.3 [PROPOSED], which `OPCFoundation.NetStandard.Opc.Ua.Client` 2.0.3 does not include.
+- **SDS-OPC-323** (FDS-OPC-14.20, 14.21) The JSON mapping of SDS-OPC-319 and 320 shall recurse over each element and field, so nested structures, arrays, and arrays of structures become nested JSON.
+- **SDS-OPC-324** (FDS-OPC-14.22) `Scada.Domain.Tags.DataType` shall gain the member `Json` [PROPOSED] after `String`, keeping the existing numeric values.
+- **SDS-OPC-325** (FDS-OPC-14.22) For `DataType.Json`, `TagValueConverter` shall return the JSON value of SDS-OPC-319 or 320 as is, without `Convert.ChangeType` (see Q-40).
+- **SDS-OPC-326** (FDS-OPC-14.23) When the converted value is a `JsonNode` and any of `RawMin`, `RawMax`, `ScaledMin`, `ScaledMax` is set, `TagValuePipeline.Process` shall treat it as a conversion failure.
+- **SDS-OPC-327** (FDS-OPC-13.5) `DeadbandFilter` shall treat a `JsonNode` as non-numeric and compare it with `JsonNode.DeepEquals` against the last published value, instead of `Equals`.
 - **SDS-OPC-90** (FDS-OPC-14.2, 14.7, 14.9, 14.10) On a conversion failure, `TagValuePipeline.Process` shall publish `TagValueChanged` with `Quality.Bad`, a `null` value, and the value timestamp (see Q-10).
 - **SDS-OPC-91** (FDS-OPC-13.1, 14.1) `OnDataChangeNotificationAsync` shall pass each value to `TagValuePipeline.Process` (`Processing/TagValuePipeline.cs`), which converts, change-filters, and scales it in that order (see FDS Q-30).
 - **SDS-OPC-215** (FDS-OPC-14.8) For an integer type, `TagValueConverter` shall round a `float`, `double`, or `decimal` value with `Math.Round(x, MidpointRounding.AwayFromZero)`, never through `Convert.ChangeType`, which rounds half to even.
@@ -530,6 +539,7 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - ~~**Q-36**~~ Resolved in 0.18.0: current value of every active tag requested after a reconnect (SDS-OPC-316).
 - ~~**Q-37**~~ Resolved in 0.18.0: provider call made inside the load handling, sync or async (SDS-OPC-317).
 - ~~**Q-38**~~ Resolved in 0.18.0: divide by the raw span before multiplying (SDS-OPC-92).
+- **Q-40** [RAISE TO FDS] @ivu — A tag of data type Json that receives a scalar value, or a tag of another data type that receives an array or structure: FDS-OPC-14.17, 14.18, 14.22 do not say. Default: arrays and structures always publish as JSON, a scalar on a Json tag gives Bad (FDS-OPC-14.2).
 - **Q-39** @ivu — Not verifiable in the repository: does SDK 2.0.3 `WithReconnectPolicy` accept a retry limit of zero (SDS-OPC-309), so `ConnectAsync` makes one attempt and loss gives `ConnectionState.Disconnected`? Do the exceptions of SDS-OPC-314, 315 carry the status code, server message, and `SocketException`? Does the server offer `ResendData` (SDS-OPC-316)? Default: if not, the failed attempts of a lost-connection reconnect cannot be logged per FDS-OPC-20.9, 20.10, and the owner decides. Checked 2026-12-16 in the SDK 2.0.3 XML docs: `ReconnectPolicyOptions.MaxRetries` and `IReconnectPolicy.TryGetNextDelay` (which receives the StatusCode of each failed attempt) exist, and `Subscription.ResendDataAsync` exists. Whether MaxRetries = 0 means no retry is still unconfirmed.
 
 ## Changelog
@@ -551,5 +561,6 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.17.0 2026-12-16 @ivu — Follows FDS 0.17.0 (owner decision, Q-32): struck 303 and 304, 131 limited to an open connection, added 308 (drop while closed), 300 rationale limited to an open connection, Q-32 resolved.
 - 0.17.1 2026-12-16 @ivu — Questions only: Q-33 … 38 from the phase 3 integration test defects, no design line changed.
 - 0.18.0 2026-12-16 @ivu — Follows FDS 0.18.0: struck 40, 80, 127, 264, added 309 … 318 (one-attempt connect, loss and failure states, logging, resend, reload catch, enum), amended 41, 42, 92, 126, 129, 161, 162, 172, 179, 180 … 183, 212, 251, resolved Q-33 … 38, Q-39.
+- 0.19.0 2026-12-16 @ivu — Follows FDS 0.20.0: struck 89, added 319 … 327 (arrays and structures as JSON, ComplexTypes, Json data type, no scaling, whole-value change filter), Q-40.
 - 0.11.0 2026-12-14 @ivu — ADR-0002 accepted: cited, `[PROPOSED]` removed from fixed names, added 271 … 275, 278 … 280, 281 … 284 (two-shall lines split), struck 76 and 77 for 276 and 277, folded implementer findings into 74, 139, 141, 143, 147, 150, 172, 245, resolved Q-14.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.
