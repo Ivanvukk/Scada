@@ -5,3 +5,4 @@ Specs owned by this project. Rules: [`docs/way-of-working-specifications.md`](..
 | Feature | FDS | SDS | Status | Owner |
 |---|---|---|---|---|
 | OPC UA device service | [fds](opc-ua-device.fds.md) | [sds](opc-ua-device.sds.md) | In Review | @ivu |
+| EUROMAP 77 machine connection | [fds](euromap77.fds.md) | — | Draft | @ivu |

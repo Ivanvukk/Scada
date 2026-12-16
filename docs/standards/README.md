@@ -17,6 +17,8 @@ The owner decides per standard whether we target compliance. Until a standard is
 | IEC 62541 (OPC UA) | OPC UA, incl. its security model | Not evaluated | [iec-62541-opc-ua.md](iec-62541-opc-ua.md) |
 | ISA-101 | HMI design for process automation | Not evaluated | [isa-101-hmi.md](isa-101-hmi.md) |
 | ISA-95 / IEC 62264 | Enterprise–control system integration | Not evaluated | [isa-95-iec-62264-integration.md](isa-95-iec-62264-integration.md) |
+| EUROMAP 77 (OPC 40077) | Injection moulding machine to MES over OPC UA | **Selected** (2026-12-16) | [euromap-77-imm-mes.md](euromap-77-imm-mes.md) |
+| EUROMAP 83 (OPC 40083) | General types for plastics and rubber machinery | **Selected — only as used by EUROMAP 77** (2026-12-16) | [euromap-83-general-types.md](euromap-83-general-types.md) |
 
 **Deliberately excluded:**
 - Industry-specific regulations: GAMP 5, FDA 21 CFR Part 11, EU GMP Annex 11 (pharma), and IEC 61850 / IEC 62351 (power utilities). We don't target a specific industry.

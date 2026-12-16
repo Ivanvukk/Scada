@@ -75,6 +75,8 @@ Why tag values and device state are transient: only the current value matters, a
 
 `value` is a JSON number, boolean, or string, or `null` when `quality` is Bad (SDS Q-10). A scaled value is a number (SDS Q-13).
 
+An array value is a JSON array and a structure value is a JSON object (amended 2026-12-16, see point 8 below).
+
 **`DeviceStateMessage`** on `scada.device-state`: sent on every state change and at least every 1 s as a heartbeat (FDS-OPC-18.2, 18.3).
 
 `configurationOutdated` is `true` while the device keeps reading with an older configuration because loading a changed one failed (FDS-OPC-05.9). AlarmService raises an alarm for the device while it is `true` (URS-DAQ-11). Added 2026-12-14 by the owner, as an additive change under rule 1.2.
@@ -107,6 +109,8 @@ Why tag values and device state are transient: only the current value matters, a
 
 - **`Quality`:** Good 0, Bad 1, Uncertain 2.
 - **`DeviceState`:** Stopped 0, Connecting 1, Connected 2, Reconnecting 3, Faulted 4, Misconfigured 5.
+
+Value 3 (Reconnecting) is reserved and no longer sent (amended 2026-12-16, see point 7 below).
 - **`WriteResult`:** ServerStatus 0, Rejected 1, OutcomeUnknown 2.
 - **`WriteRejectReason`:** UnknownTag 0, TagDisabled 1, InputTag 2, ReadOnly 3, NotConnected 4, RequestTooOld 5, ConversionFailed 6, OutOfRange 7, Timeout 8.
 
@@ -132,6 +136,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 4. **`WriteRejectReason` as an enum with the numbers above.** The order follows the SDS lines SDS-OPC-108 … 113, 116, 221, 189.
 5. **Queue durability:** the command queue is durable, so a stop command is not lost while the service restarts. The write queue is non-durable, because a write after a restart would exceed the reply deadline anyway.
 6. **No authentication scheme is decided here** for the HTTPS endpoint or for broker users. That needs a separate decision.
+7. **Amendment 2026-12-16, owner decision:** device state Reconnecting is dropped. Every connection attempt, the first or one after a lost connection, is reported as Connecting (FDS-OPC 0.18.0). `DeviceState` value 3 stays reserved, and no other value is renumbered.
+8. **Amendment 2026-12-16, owner decision:** arrays and structures are supported and published as JSON in `value`: an array as a JSON array, a structure as a JSON object (FDS-OPC, euromap77 FDS Q-04).
 
 ## Consequences
 

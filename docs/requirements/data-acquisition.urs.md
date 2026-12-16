@@ -4,8 +4,8 @@ level: URS
 area: DAQ
 status: In Review
 owner: "@ivu"
-version: 0.3.0
-last_updated: 2026-12-15
+version: 0.4.0
+last_updated: 2026-12-16
 ---
 
 # Data acquisition — User Requirements
@@ -17,6 +17,7 @@ What Process engineers, Maintenance technicians, and Administrators need to set 
 - **Tag configuration:** the settings a Process engineer enters so that the system can read one tag.
 - **Configuration error:** a part of a device configuration or tag configuration that the system cannot use to read values.
 - **Engineering unit:** the unit of measure in which users read a tag value, for example m, °C, or bar.
+- **EUROMAP 77:** the OPC UA interface for data exchange between injection moulding machines and an MES, also published as OPC 40077.
 - **Diagnostic figures:** per device, the connection state, the number of values read per second, the delay from reading a value to passing it on, and the number of errors.
 
 ## Requirements
@@ -30,6 +31,7 @@ What Process engineers, Maintenance technicians, and Administrators need to set 
 - **URS-DAQ-09** If a device configuration contains a configuration error, then the system shall raise an alarm that names the device.
 - **URS-DAQ-10** The Process engineer shall be able to open, from a device configuration, the latest log entries of that device, filtered to that device.
 - **URS-DAQ-11** If the system cannot apply a saved configuration change to the reading of a device, then the system shall raise an alarm that names the device.
+- **URS-DAQ-12** The Process engineer shall be able to connect an injection moulding machine that offers a EUROMAP 77 interface.
 
 ### Engineering units
 - **URS-DAQ-06** The Process engineer shall be able to configure, for each tag, how the system converts the value read from the device into engineering units.
@@ -50,6 +52,7 @@ What Process engineers, Maintenance technicians, and Administrators need to set 
 - ~~**Q-02**~~ Resolved 2026-12-14: the Administrator and the Maintenance technician need the diagnostic figures (URS-DAQ-08), only as summary figures, with no custom display in the product.
 
 ## Changelog
+- 0.4.0 2026-12-16 @ivu — Owner decision 2026-12-16: injection moulding machines with a EUROMAP 77 interface (URS-DAQ-12).
 - 0.2.0 2026-12-14 @ivu — Resolved Q-01 and Q-02 as decided by the owner: added URS-DAQ-09 and URS-DAQ-10, widened URS-DAQ-08 to the Maintenance technician, extended Out of scope.
 - 0.3.0 2026-12-14 @ivu — Added URS-DAQ-11 as decided by the owner: an alarm when a configuration change cannot be applied to a device.
 - 0.1.0 2026-12-10 @ivu — Initial draft (drafted by urs-writer) of the minimal needs that parent the OPC UA device FDS groups 01, 02, 14, and 21, as decided by the owner on FDS Q-01.
