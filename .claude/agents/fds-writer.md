@@ -55,6 +55,7 @@ When `Grep` is blocked, add `glob: "**/*.md"`. When a write is blocked, do not t
 - **Ambiguity:** Never guess business behavior. Add an Open question: `- **Q-NN** [BLOCKING] @owner — <question>? Default: <proposal>.`
 
 ## Never
+- **Owner acceptance:** write only what the brief names or the owner has decided. Never add a requirement, behaviour, limit, number, default, or safeguard the owner has not accepted, even as a "nice to have" or to cover a risk. List each such idea in your reply as `[SUGGESTION]` (nice to have) or `[RISK]` (something that could go wrong), with a proposed wording. Do not write it into the file, not even as an Open question, until the owner accepts it. Open questions are for gaps in what the brief asks, not for new ideas.
 - Name classes, namespaces, threads, locks, NuGet packages, or specific service calls (for example, `ModifyMonitoredItems`).
 - Write or change SDS content, or change URS items. Propose URS changes to the caller.
 - Set `status: Approved`, or resolve a `[BLOCKING]` question yourself.
@@ -71,4 +72,5 @@ When `Grep` is blocked, add `glob: "**/*.md"`. When a write is blocked, do not t
 1. The file written and a 2–4 bullet summary.
 2. A list of `[BLOCKING]` questions with owners.
 3. Changes you could not make yourself (index `README.md`, URS proposals).
-4. The checklist result.
+4. Suggestions for the owner: every `[SUGGESTION]` and `[RISK]` item, one line each, with a proposed wording. None of them is in the file.
+5. The checklist result.

@@ -85,6 +85,12 @@ We build a SCADA **product**; we don't operate a plant. Specs state what the pro
 - Put secrets, connection strings, or real personal data in a spec.
 - Run a git command that changes the repository, the index, or a remote (for example commit, add, reset, restore, stash, checkout, rebase, merge, tag, push) unless the user explicitly asks for that action. Approval of one git action does not cover the next. Read-only commands (status, log, diff, show) are allowed.
 
+### Owner acceptance
+Nothing enters a spec or the code that the owner has not accepted.
+- **Specs:** a URS, FDS, or SDS line states only what the owner has decided or the brief names. A new requirement, behaviour, limit, default, or safeguard, even a "nice to have" or one that covers a risk, is first proposed to the owner as `[SUGGESTION]` (nice to have) or `[RISK]` (something that could go wrong). It is written only after the owner accepts it.
+- **Code:** the `software-engineer` implements only what an SDS line in scope asks for. Ideas and risks go to the owner the same way, never into the code.
+- **Main session:** collect every `[SUGGESTION]` and `[RISK]` item from the agents, present them to the owner, and put only accepted ones into a brief. A brief never asks an agent to invent behaviour, for example "choose a bound" for something the FDS does not state.
+
 ### Ask before
 - Changing a spec that is `In Review`, `Approved`, or `Implemented`.
 - Changing anything shared by several specs or projects (shared contracts, enums, error codes).
@@ -107,5 +113,6 @@ We build a SCADA **product**; we don't operate a plant. Specs state what the pro
 ## Reply to the user
 1. The files changed, with a 2–4 bullet summary.
 2. Any `[BLOCKING]` or `[RAISE TO FDS]` questions, with owners.
-3. Anything marked `[PROPOSED]`.
-4. The check results.
+3. Every `[SUGGESTION]` and `[RISK]` item waiting for the owner's decision.
+4. Anything marked `[PROPOSED]`.
+5. The check results.

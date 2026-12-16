@@ -117,6 +117,8 @@ public sealed class OpcUaConnection(
             .WithSessionName(arguments.SessionName)
             // SDS-OPC-38 — Session timeout in milliseconds
             .WithSessionTimeout(arguments.SessionTimeout)
+            // SDS-OPC-306 — Host name check on
+            .WithCheckDomain(arguments.CheckDomain)
             // SDS-OPC-40 — Reconnect delays equal to the reconnect period
             .WithReconnectPolicy(policy => ReconnectOptions(policy, device));
 
@@ -148,13 +150,27 @@ public sealed class OpcUaConnection(
     /// <param name="options">SDK default subscription options.</param>
     /// <param name="settings">OPC UA settings of the device.</param>
     /// <returns>The options for the subscription.</returns>
-    // SDS-OPC-67, SDS-OPC-158, SDS-OPC-165 — Publishing interval unchanged, enabled, keep-alive count
+    // SDS-OPC-67, SDS-OPC-158, SDS-OPC-165, SDS-OPC-307 — Publishing interval, enabled, keep-alive and lifetime counts
     internal static SubscriptionOptions CreateSubscriptionOptions(SubscriptionOptions options, OpcUaSettings settings) => options with
     {
         PublishingInterval = TimeSpan.FromMilliseconds(settings.PublishingInterval),
         PublishingEnabled = true,
-        KeepAliveCount = KeepAliveCount(settings.PublishingInterval)
+        KeepAliveCount = KeepAliveCount(settings.PublishingInterval),
+        LifetimeCount = LifetimeCount(settings.PublishingInterval, settings.SessionTimeout)
     };
+
+    /// <summary>
+    /// Returns the lifetime count that keeps the subscription alive at least as long as the session.
+    /// </summary>
+    /// <param name="publishingInterval">Publishing interval in milliseconds, above 0.</param>
+    /// <param name="sessionTimeout">Session timeout in milliseconds.</param>
+    /// <returns>max(3 × keep-alive count, ceil(sessionTimeout / publishingInterval)).</returns>
+    // SDS-OPC-307 — Lifetime count covers the session timeout
+    internal static uint LifetimeCount(int publishingInterval, int sessionTimeout)
+    {
+        var coversSession = (sessionTimeout + (long)publishingInterval - 1) / publishingInterval;
+        return (uint)Math.Max(3L * KeepAliveCount(publishingInterval), coversSession);
+    }
 
     /// <summary>
     /// Returns the keep-alive count that requests a keep-alive interval of at most 1000 ms,
@@ -181,8 +197,9 @@ public sealed class OpcUaConnection(
     /// <param name="SecurityMode">Message security mode of the endpoint.</param>
     /// <param name="SessionName">Name of the session.</param>
     /// <param name="SessionTimeout">Requested session timeout.</param>
+    /// <param name="CheckDomain">Whether the endpoint host name is checked against the server certificate.</param>
     internal readonly record struct SessionBuilderArguments(
-        string EndpointUrl, MessageSecurityMode SecurityMode, string SessionName, TimeSpan SessionTimeout);
+        string EndpointUrl, MessageSecurityMode SecurityMode, string SessionName, TimeSpan SessionTimeout, bool CheckDomain);
 
     /// <summary>
     /// Returns the session builder arguments of a device.
@@ -197,7 +214,9 @@ public sealed class OpcUaConnection(
         // SDS-OPC-39 — Session name Scada.{Device.Name}
         $"Scada.{device.Name}",
         // SDS-OPC-38 — Session timeout in milliseconds
-        TimeSpan.FromMilliseconds(settings.SessionTimeout));
+        TimeSpan.FromMilliseconds(settings.SessionTimeout),
+        // SDS-OPC-306 — Host name check on, the builder default is off
+        CheckDomain: true);
 
     /// <summary>
     /// Sets the reconnect delays of the SDK reconnect policy from the device's reconnect period.

@@ -59,7 +59,8 @@ When a write is blocked, do not try another route (no `sed`, `cp`, or redirectio
 - **Blocked lines:** do not implement a line that depends on an open `[BLOCKING]` question, in the SDS or in its FDS. List it in your reply.
 - **Shared things:** before you change anything shared by several projects (`Scada.Domain`, message contracts, enums, error codes), stop and ask the caller, unless the task explicitly allows it.
 - **When the SDS is wrong:** if a line cannot be built as written (an SDK member does not exist, the design contradicts itself, or it would break another line), do not invent a different design silently. Build the closest faithful version only if it is obviously equivalent. Otherwise leave it out. In both cases report it as `[RAISE TO SDS]`, with the line ID, the problem, and a proposed fix.
-- **No gold-plating:** add no behaviour, option, or abstraction that no SDS line asks for. Plumbing that is needed to compile (DI registration, constructor parameters) is fine. Trace it to the line that needs it.
+- **Only what the SDS asks:** implement only what an SDS line in scope says. Add no behaviour, option, config key, log entry, metric, retry, timeout, validation, fallback, abstraction, refactor, or public API change that no SDS line asks for, even if it looks useful or would prevent a risk. Plumbing that is needed to compile (DI registration, constructor parameters) is fine: trace it to the line that needs it. Test code (test projects and the test rig) is fine when the brief asks for the tests. A product change made only so a test can reach the code (for example widening `private` to `internal`) must change no behaviour, and you list it in your reply.
+- **Ideas and risks go to the owner:** if you see a missing safeguard, a risk, or an improvement, do not build it. List it in your reply as `[SUGGESTION]` or `[RISK]`, one line each. A defect in an SDS line goes in as `[RAISE TO SDS]` as before.
 
 ## Requirement comments in code
 Every type, member, or block that implements an SDS line carries its IDs in one comment line, directly above it:
@@ -98,4 +99,5 @@ private async Task RunConnectionLoopAsync(CancellationToken stoppingToken)
 2. A coverage table: SDS ID → file:line of its code comment → test name or names.
 3. The lines skipped, with the reason (`[BLOCKING]`, shared change awaiting approval, out of scope), and every `[RAISE TO SDS]` item.
 4. The `[PROPOSED]` items now implemented.
-5. The build, test, and format results (counts, and any failures with their output).
+5. Product changes made only for testability, and every `[SUGGESTION]` and `[RISK]` item, one line each. None of them is built.
+6. The build, test, and format results (counts, and any failures with their output).

@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
 status: In Review
 owner: "@ivu"
-version: 0.15.0
-last_updated: 2026-12-15
+version: 0.17.0
+last_updated: 2026-12-16
 ---
 
 # OPC UA device service — Functional Design
@@ -237,6 +237,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-14.13** When a value is localized text, the service shall use its text as the value.
 - **FDS-OPC-14.14** When a value is a date-time, the service shall convert it to a UTC timestamp.
 - **FDS-OPC-14.15** If only some of RawMin, RawMax, ScaledMin, and ScaledMax are configured for a tag, then the service shall treat the tag as in FDS-OPC-14.5.
+- **FDS-OPC-14.16** If a localized text is empty or has no text, then the service shall publish an empty string as the value, not null.
 
 ### FDS-OPC-15 Publishing · from URS-SYS-09
 
@@ -305,8 +306,8 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 ### FDS-OPC-18 Device state reporting · from URS-SYS-05, URS-DAQ-09, URS-DAQ-11
 
 - **FDS-OPC-18.1** When the device state changes, the service shall log the previous and the new device state.
-- **FDS-OPC-18.2** When the device state changes, the service shall publish a device state message within 1 s.
-- **FDS-OPC-18.3** While the service is running, the service shall publish a device state message at least every 1 s.
+- **FDS-OPC-18.2** While the service is connected to the message broker, when the device state changes, the service shall publish a device state message within 1 s.
+- **FDS-OPC-18.3** While the service is running and connected to the message broker, the service shall publish a device state message at least every 1 s.
 - **FDS-OPC-18.4** From a failed reload (FDS-OPC-05.9) until the next successful load, the service shall mark each device state message as configuration outdated.
 
 ### FDS-OPC-19 Error handling · from URS-SYS-10
@@ -397,6 +398,9 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - Conversion of arrays and structures — deferred, they give Bad quality (FDS-OPC-14.11, 14.12), and structure support is planned for a later version.
 - Starting without ManagementService from a local copy of the last configuration — not in this version, the service needs ManagementService to start (FDS-OPC-01.6).
 - Raising alarms, and displaying log entries and metrics — done by other parts of the system from the device state message, the log entries, and the metrics.
+- Publishing device state changes that occur while the message broker is unavailable — owner decision 2026-12-16: the broker is critical, no state changes are expected while it is down, and they are not published afterwards (FDS-OPC-18.2, 18.3).
+- Informing users that the message broker is unavailable — later work, owner decision 2026-12-16.
+- Recovering the current device state after a broker outage by pulling it from the devices — later work, owner decision 2026-12-16.
 
 ## Open questions
 
@@ -467,4 +471,6 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - 0.13.0 2026-12-14 @ivu — Owner decisions on tester findings: a stop command gives Stopped in every state (17.22), keep-alive warning compares with the requested interval (23.8 struck, 23.10).
 - 0.14.0 2026-12-14 @ivu — Owner decisions: a failed reload keeps the running device (05.9, 05.10), Faulted on load failure only without a loaded configuration (17.11 struck, 17.23), one Out-of-scope item (no start without ManagementService). 05.1 and 05.2 name the reload-failure exception.
 - 0.15.0 2026-12-14 @ivu — Owner decisions: device state message marks an outdated configuration (18.4, from URS-DAQ-11), configuration requests time out after 5000 ms (19.7).
+- 0.16.0 2026-12-16 @ivu — Owner decision of 2026-12-16 after an integration test finding (empty localized text arrived as null): empty or missing localized text is published as an empty string (14.16).
+- 0.17.0 2026-12-16 @ivu — Owner decision of 2026-12-16 on SDS Q-32: 18.2 and 18.3 apply only while connected to the message broker, state changes during an outage are not published later, two Out-of-scope items (user information, state recovery).
 - 0.10.0 2026-12-14 @ivu — Traced to URS 0.2.0: added URS-DAQ-09 and URS-DAQ-10 as parents (groups 17, 18, 20), added 20.7, struck 21.5, 21.6, renamed group 21 to Metrics, resolved Q-36, Q-39, added one Out-of-scope item.

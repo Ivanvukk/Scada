@@ -74,7 +74,7 @@ Defined in `Rig/nodes.json` for OPC PLC's `--nf` option. The nodes appear in nam
 - `Scalar.<Type>`: one read-write node per type: Boolean, SByte, Byte, Int16, UInt16, Int32, UInt32, Int64, UInt64, Float, Double, String, DateTime, LocalizedText. All 14 work.
 - `ReadOnly.Double`: access level CurrentRead.
 - `Array.Double`: a Double array. It starts as null, because the node file cannot set array values, so the test client writes the array first.
-- Structure: no node yet. A `--b2*` boiler variable may serve, which phase 3 checks for IT-OPC-52.
+- Structure: Boiler #1's `BoilerStatus` (Boiler #2, `--b2*`, has no structure variable).
 
 ### What the tests can observe on the server
 
@@ -107,14 +107,14 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - `CurrentSessionCount` rises by 1 within 5 s.
   - Device state messages show Connecting, then Connected.
   - The session's security mode, from session diagnostics, equals the configured one.
-- Deviation: the Connecting-then-Connected order is read from the state-change log, because the service loses the Connecting message at startup (bug raised against SDS-OPC-131). Restore the broker assertion once that is fixed.
+- The Connecting-then-Connected order is read from the state-change log. On the broker, only Connected is asserted, because state changes before the broker connection opens are dropped by design (owner decision 2026-12-16, FDS-OPC-18.2 in 0.17.0).
 
 **IT-OPC-02 Session parameters** — Done (phase 1)
 - FDS: 06.2, 06.3
 - Steps: start the service with device name `Line1`.
 - Pass: the session is named `Scada.Line1`, with a session timeout of 10000 ms (the revised timeout, if only that is visible).
 
-**IT-OPC-03 Initial connection fails, then succeeds** — Ready
+**IT-OPC-03 Initial connection fails, then succeeds** — Built, skipped: product defect, SDS Q-33
 - FDS: 06.5, 17.5, 20.1
 - Setup: Toxiproxy down.
 - Steps:
@@ -126,7 +126,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - Connected within 1500 ms after the proxy is enabled.
   - One log entry per attempt.
 
-**IT-OPC-04 Connection lost, then restored** — Ready
+**IT-OPC-04 Connection lost, then restored** — Done (phase 3)
 - FDS: 06.4, 17.4, 12.6, 12.7, 23.6
 - Steps:
   1. Connect, with 5 tags on the fast nodes.
@@ -139,7 +139,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - Reconnect attempts are 500 ms apart (± 250 ms).
   - Connected again.
 
-**IT-OPC-05 Reconnection stops, a new attempt follows** — Ready
+**IT-OPC-05 Reconnection stops, a new attempt follows** — Built, skipped: product defect, SDS Q-35
 - FDS: 06.6, 17.6, 17.17
 - Setup: session timeout 2000 ms. The test has its own OPC PLC container.
 - Steps:
@@ -151,7 +151,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - `CurrentSessionCount` is 1 again, within 1 reconnect period (+ OPC PLC start-up time) after OPC PLC is ready.
 - Risk: OPC PLC makes a new certificate on every start (see `docker-compose.yml`). The fixture must keep its PKI in a container volume.
 
-**IT-OPC-06 Session closed on shutdown** — Ready
+**IT-OPC-06 Session closed on shutdown** — Done (phase 3)
 - FDS: 06.7, 23.3, 17.14
 - Steps:
   1. Connect, with 5 tags.
@@ -161,7 +161,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - The state is Stopped.
   - `CurrentSessionCount` drops by 1. A dropped session count proves an explicit close, because a session that is not closed stays until its timeout of 10000 ms.
 
-**IT-OPC-07 Session close fails on shutdown** — Ready
+**IT-OPC-07 Session close fails on shutdown** — Built, skipped: product defect, SDS Q-34
 - FDS: 19.4, 19.5
 - Steps:
   1. Connect.
@@ -218,11 +218,11 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 
 ### C. Authentication
 
-**IT-OPC-20 Anonymous session** — Ready
+**IT-OPC-20 Anonymous session** — Built. The anonymous-login-off variant is skipped (SDS Q-33). The main check does not yet prove an anonymous session (tester finding, phase 4)
 - FDS: 09.1
 - Pass: Connected while OPC PLC allows anonymous login. With `--daa` †, the same settings give Faulted, which proves no user token is sent.
 
-**IT-OPC-21 User name** — Ready
+**IT-OPC-21 User name** — Done (phase 3)
 - FDS: 09.2, 04.1, 04.3
 - Setup: authentication UserName. The credential is in the secret store, and matches OPC PLC's default user. OPC PLC runs with anonymous login off.
 - Pass:
@@ -232,14 +232,14 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 **IT-OPC-22 User certificate** — Deferred (OPC PLC user certificate login not confirmed)
 - FDS: 09.3
 
-**IT-OPC-23 Identity rejected** — Ready
+**IT-OPC-23 Identity rejected** — Built, skipped: product defect, SDS Q-33
 - FDS: 09.4, 09.5
 - Setup: authentication UserName, with a wrong password.
 - Pass:
   - Faulted.
   - A log entry with status code `BadUserAccessDenied` or `BadIdentityTokenRejected`.
 
-**IT-OPC-24 Bad PKCS#12 file or password** — Ready
+**IT-OPC-24 Bad PKCS#12 file or password** — Done (phase 3)
 - FDS: 09.6, 09.7, 04.3
 - Setup: authentication Certificate. Run once each, as a theory: missing file, corrupt file, wrong password.
 - Pass:
@@ -247,7 +247,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - No password in the log.
 - The failure happens before login, so OPC PLC's support for certificate login does not matter.
 
-**IT-OPC-25 Missing or incomplete credential** — Ready
+**IT-OPC-25 Missing or incomplete credential** — Done (phase 3)
 - FDS: 04.5, 04.6, 04.7, 04.8, 17.10, 17.12
 - Setup: authentication UserName, with no password in the secret store.
 - Steps:
@@ -258,7 +258,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - The error names the device and the missing item.
   - Connected within 1 reconnect period (+ 500 ms) after the password is added.
 
-**IT-OPC-26 UserName over security mode None** — Ready
+**IT-OPC-26 UserName over security mode None** — Done (phase 3)
 - FDS: 25.1, 25.2, 25.3, 24.2
 - Setup: security mode None, and authentication UserName.
 - Pass:
@@ -289,7 +289,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 - FDS: 10.10, 10.11
 - Pass: the service sends no explicit queue size or policy, so the request defaults apply.
 
-**IT-OPC-34 First value after (re)connect ignores deadband** — Ready
+**IT-OPC-34 First value after (re)connect ignores deadband** — Built, skipped: product defect, SDS Q-36
 - FDS: 10.4
 - Setup: deadband 100 on `Scalar.Double`. The test client sets the value 5 and leaves it.
 - Steps:
@@ -301,7 +301,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 - FDS: 23.9 (T1). 23.10 is Deferred, because OPC PLC cannot be made to revise the keep-alive.
 - Pass (T1): the requested keep-alive is ≤ 1000 ms at publishing interval 100 ms, and equals 2000 ms at publishing interval 2000 ms.
 
-**IT-OPC-36 Slow-interval warning** — Ready
+**IT-OPC-36 Slow-interval warning** — Done (phase 3)
 - FDS: 22.7
 - Setup: publishing interval 1000 ms, and one tag at scan rate 600 ms.
 - Pass: Warnings name the device and the tag.
@@ -343,7 +343,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - A DateTime is published as UTC.
   - The timestamp is in UTC.
 
-**IT-OPC-51 Conversion to a different tag type** — Ready
+**IT-OPC-51 Conversion to a different tag type** — Done (phase 3)
 - FDS: 14.1, 14.2, 14.7, 14.8
 - Setup:
   - `Scalar.Double` read as an Int16 tag, with values 2.5, −2.5, and 40000.
@@ -353,24 +353,24 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - 40000 gives Bad quality.
   - `"abc"` gives Bad quality.
 
-**IT-OPC-52 Non-finite, array, and structure values** — Ready for NaN, ∞, and array. Verify for structure (a `--b2*` boiler variable).
+**IT-OPC-52 Non-finite, array, and structure values** — Done for NaN, ∞, and array (phase 3). Structure: Boiler #2 (`--b2*`) has none. Boiler #1 `BoilerStatus` is a structure and is used in phase 4
 - FDS: 14.9, 14.11, 14.12
 - Pass: each is published with Bad quality, and the NaN and ∞ cases have no value.
 
-**IT-OPC-53 Scaling end to end** — Ready
+**IT-OPC-53 Scaling end to end** — Done (phase 3)
 - FDS: 14.3, 14.10
 - Setup: raw range 0–1000 and scaled range 0–100.
 - Pass:
   - 500 is published as 50.
   - `Double.MaxValue` with scaled range 0–1E308, which overflows to ∞, gives Bad quality and no value.
 
-**IT-OPC-54 Status code to quality** — Ready
+**IT-OPC-54 Status code to quality** — Done (phase 3)
 - FDS: 12.1, 12.2, 12.3
 - Steps: the test client writes a DataValue with status `Good`, then `UncertainLastUsableValue`, then `BadSensorFailure`.
 - Pass: the published quality is Good, then Uncertain, then Bad.
 - A status must be written together with a value. A status-only write gets `BadTypeMismatch`.
 
-**IT-OPC-55 Source timestamp and publish time** — Ready
+**IT-OPC-55 Source timestamp and publish time** — Done (phase 3)
 - FDS: 12.4, 12.5
 - Steps: write with source timestamp 2026-01-01T00:00:00Z, then write with none.
 - Pass:
@@ -458,7 +458,7 @@ All write cases use Output tags and send write requests over the broker.
 
 ### I. Control and configuration
 
-**IT-OPC-80 Stop command** — Ready
+**IT-OPC-80 Stop command** — Done (phase 3)
 - FDS: 05.4, 05.5, 23.2, 17.22
 - Steps:
   1. Connect, with 5 tags.
@@ -469,7 +469,7 @@ All write cases use Output tags and send write requests over the broker.
   - Stopped.
   - `CurrentSessionCount` drops by 1 and stays there.
 
-**IT-OPC-81 Start command** — Ready
+**IT-OPC-81 Start command** — Done (phase 3)
 - FDS: 05.8, 05.6, 05.7
 - Steps:
   1. After IT-OPC-80, send a start command.
@@ -478,7 +478,7 @@ All write cases use Output tags and send write requests over the broker.
   - A new session after the first start.
   - No session after the second start, and a Warning naming the device.
 
-**IT-OPC-82 Device configuration change** — Ready
+**IT-OPC-82 Device configuration change** — Done (phase 3)
 - FDS: 05.1, 05.10, 17.15
 - Steps: change the publishing interval to 200 ms in the JSON file, then send a device configuration change message.
 - Pass:
@@ -486,21 +486,21 @@ All write cases use Output tags and send write requests over the broker.
   - Values keep flowing with the new configuration.
   - With subscription diagnostics †: the new subscription has 200 ms.
 
-**IT-OPC-83 Tag configuration change** — Ready
+**IT-OPC-83 Tag configuration change** — Done (phase 3)
 - FDS: 05.2
 - Steps: add 1 tag and disable 1 tag in the JSON file, then send a tag configuration change message.
 - Pass:
   - No state change, so the session is kept.
   - The added tag publishes, and the disabled tag stops, within 1 reconnect period.
 
-**IT-OPC-84 Reload fails while running** — Ready
+**IT-OPC-84 Reload fails while running** — Built, skipped: product defect, SDS Q-37
 - FDS: 05.9, 18.4
 - Steps: remove the `Device` section from the JSON file, then send a device configuration change message.
 - Pass:
   - Still Connected, and values keep flowing.
   - State messages are marked configuration outdated.
 
-**IT-OPC-85 Device disabled, or not OPC UA** — Ready
+**IT-OPC-85 Device disabled, or not OPC UA** — Done (phase 3)
 - FDS: 01.3, 01.4, 17.9
 - Setup: run as a theory: device disabled, and device type not OPC UA.
 - Pass:
@@ -551,7 +551,7 @@ Checked on 2026-12-15 with OPC PLC 2.15.16, Testcontainers 4.17.0, and client SD
 
 Findings for the product, raised in phase 1:
 
-- **SDS-OPC-131 (FDS-OPC-18.2):** a device state change is dropped while the broker connection is not open yet. Connecting, and with security modes None and Sign also Connected, are lost at startup.
+- **SDS-OPC-131 (FDS-OPC-18.2):** a device state change is dropped while the broker connection is not open yet. Resolved by an owner decision of 2026-12-16: this is intended, and FDS-OPC-18.2 now applies only while connected to the broker.
 - **SDS-OPC-37, 56 (FDS-OPC-08.4, 08.5):** the server host name check is off, because `ManagedSessionBuilder` defaults to `CheckDomain = false`.
 - **FDS-OPC-14.13:** an empty localized text arrives as null. The FDS does not say whether to publish null or an empty string.
 - **SDS-OPC-67:** no subscription lifetime count is set. The SDK warns that the lifetime is shorter than the session timeout, and OPC PLC revises the count to 100.

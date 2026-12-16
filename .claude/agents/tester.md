@@ -80,5 +80,6 @@ Severity:
 
 Then add:
 - **Not testable as written:** SDS or FDS lines that need a spec change, as `[RAISE TO SDS]` or `[RAISE TO FDS]`, one line each.
+- **Suggestions for the owner:** a suggested fix must stay within what the SDS and FDS already ask. A new behaviour, safeguard, or improvement is not a finding: list it here as `[SUGGESTION]` or `[RISK]`, one line each, so the owner can decide.
 - **Not checked:** anything you could not run or read, and why.
 - **Check results:** build, test counts, format, and spec-trace, in one line each.

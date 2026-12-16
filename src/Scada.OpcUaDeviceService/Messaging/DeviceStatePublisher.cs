@@ -172,10 +172,11 @@ public sealed class DeviceStatePublisher(
     }
 
     // SDS-OPC-131, SDS-OPC-244, SDS-OPC-272, SDS-OPC-299 — JSON body, routing key, transient, message-id
-    private async ValueTask PublishToBrokerAsync(DeviceStateMessage message, CancellationToken cancellationToken)
+    internal async ValueTask PublishToBrokerAsync(DeviceStateMessage message, CancellationToken cancellationToken)
     {
         // Nothing is published while the broker connection is closed. The next heartbeat carries the current state.
         var channel = Volatile.Read(ref _channel);
+        // SDS-OPC-308 — Drop the change while the broker connection is not open
         if (Volatile.Read(ref _connection) is not { IsOpen: true } || channel is null)
         {
             return;

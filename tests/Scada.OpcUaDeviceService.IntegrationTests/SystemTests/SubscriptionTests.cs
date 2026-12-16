@@ -1,8 +1,11 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Opc.Ua;
+using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 using Xunit.Abstractions;
+using static Scada.OpcUaDeviceService.IntegrationTests.SystemTests.SystemTestKit;
 
 namespace Scada.OpcUaDeviceService.IntegrationTests.SystemTests;
 
@@ -15,6 +18,8 @@ public sealed class SubscriptionTests(RigFixture rig, ITestOutputHelper output)
 {
     [Fact]
     [Trait("TestCase", "IT-OPC-30")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
     [Trait("Requirement", "FDS-OPC-10.1")]
     [Trait("Requirement", "FDS-OPC-10.7")]
     [Trait("Requirement", "FDS-OPC-01.5")]
@@ -69,6 +74,74 @@ public sealed class SubscriptionTests(RigFixture rig, ITestOutputHelper output)
         Assert.NotNull(session);
         var subscription = Assert.Single(await client.SubscriptionDiagnosticsAsync(), s => s.SessionId == session.SessionId);
         Assert.Equal(8u, subscription.MonitoredItemCount);
+    }
+
+    [Fact(Skip = "Product defect, raised to FDS/SDS (FDS-OPC-10.4, SDS-OPC-69): after an SDK session reconnect the subscription is kept and OPC PLC sends no value for an unchanged node, so the tag published Bad at Reconnecting stays Bad.")]
+    [Trait("TestCase", "IT-OPC-34")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-10.4")]
+    public async Task First_value_after_connect_and_after_reconnect_is_published_regardless_of_deadband()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        await client.WriteAsync(client.TestNode("Scalar.Double"), new Variant(5.0));
+        var tag = new TestTag("Double", client.TestAddress("Scalar.Double"), DataType.Double, Deadband: 100);
+        var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = "It34", Tags = [tag] };
+        await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, [tag.Id]);
+        await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
+
+        await Eventually.HoldsAsync(() => consumer.Values.Any(IsFive), Eventually.DefaultDeadline, "value 5 is published after the connect");
+
+        var lostAt = DateTimeOffset.UtcNow;
+        await rig.Proxies.SetEnabledAsync(rig.OpcPlc.ProxyName, false);
+        try
+        {
+            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= lostAt && c.New is DeviceState.Reconnecting or DeviceState.Faulted),
+                Eventually.DefaultDeadline, "the connection loss is noticed");
+        }
+        finally
+        {
+            await rig.Proxies.SetEnabledAsync(rig.OpcPlc.ProxyName, true);
+        }
+
+        await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= lostAt && c.New == DeviceState.Connected), Eventually.DefaultDeadline,
+            "Connected again");
+        var reconnectedAt = service.StateChanges().Last(c => c.New == DeviceState.Connected).At;
+        // The node still holds 5, so only the deadband-free first value after the reconnect can publish it again.
+        await Eventually.HoldsAsync(() => consumer.Values.Any(v => v.ReceivedAt >= lostAt && IsFive(v)), Eventually.DefaultDeadline,
+            () => $"value 5 is published again after the reconnect at {reconnectedAt:O}");
+    }
+
+    private static bool IsFive(ReceivedValue value)
+        => value.Quality == Quality.Good && value.Value.ValueKind == JsonValueKind.Number && value.Value.GetDouble() == 5.0;
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-36")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-22.7")]
+    public async Task Slow_publishing_interval_and_scan_rate_are_warned_with_the_device_and_tag_name()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = new TestTag("SlowTag36", client.TestAddress("Scalar.Double"), DataType.Double, ScanRate: 600);
+        var device = new TestDeviceConfiguration
+        {
+            EndpointUrl = rig.ServiceEndpointUrl,
+            DeviceName = "It36",
+            PublishingInterval = 1000,
+            Tags = [tag],
+            // Validation needs a silence limit above 2 publishing intervals.
+            SilenceLimit = 2500
+        };
+        await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, [tag.Id]);
+
+        await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
+
+        await WaitForStateAsync(consumer, DeviceState.Connected);
+        Assert.Contains(service.Logs.Entries, e => e.Level == LogLevel.Warning
+            && e.Message.Contains("It36", StringComparison.Ordinal) && e.Message.Contains("1000", StringComparison.Ordinal));
+        Assert.Contains(service.Logs.Entries, e => e.Level == LogLevel.Warning
+            && e.Message.Contains("SlowTag36", StringComparison.Ordinal) && e.Message.Contains("600", StringComparison.Ordinal));
     }
 
     private static Variant ToNodeType(string node, int value) => node switch

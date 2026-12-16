@@ -4,7 +4,6 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
-using Scada.OpcUaDeviceService.Messaging;
 
 namespace Scada.OpcUaDeviceService.IntegrationTests.Rig;
 
@@ -20,10 +19,28 @@ internal sealed record ReceivedState(Guid DeviceId, DeviceState State, bool Conf
 
 /// <summary>
 /// Test consumer on the broker. It reads the value-changed messages of the given tags and the device state messages
-/// of one device, each from its own exclusive queue (ADR-0002 names, from <see cref="MessageContracts"/>).
+/// of one device, each from its own exclusive queue, and sends commands to the device. Names are the literal ones of
+/// ADR-0002, not the product's constants, so a wrong constant in the product fails here.
 /// </summary>
 internal sealed class BrokerConsumer : IAsyncDisposable
 {
+    // ADR-0002, section 2.
+    private const string TagValuesExchange = "scada.tag-values";
+    private const string DeviceStateExchange = "scada.device-state";
+    private const string TopicExchange = "topic";
+
+    /// <summary>ADR-0002 command type of a device configuration change.</summary>
+    public const string DeviceConfigurationChanged = "DeviceConfigurationChanged";
+
+    /// <summary>ADR-0002 command type of a tag configuration change.</summary>
+    public const string TagConfigurationChanged = "TagConfigurationChanged";
+
+    /// <summary>ADR-0002 start command type.</summary>
+    public const string StartDevice = "StartDevice";
+
+    /// <summary>ADR-0002 stop command type.</summary>
+    public const string StopDevice = "StopDevice";
+
     private readonly IConnection _connection;
     private readonly IChannel _channel;
     private readonly ConcurrentQueue<ReceivedValue> _values = new();
@@ -49,21 +66,20 @@ internal sealed class BrokerConsumer : IAsyncDisposable
         var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
         var consumer = new BrokerConsumer(connection, channel);
 
-        // Same arguments as the service, so a mismatch in type or durability fails here with PRECONDITION_FAILED.
-        await channel.ExchangeDeclareAsync(MessageContracts.TagValuesExchange, MessageContracts.TagValuesExchangeType,
-            MessageContracts.TagValuesExchangeDurable, autoDelete: false, cancellationToken: cancellationToken);
-        await channel.ExchangeDeclareAsync(MessageContracts.DeviceStateExchange, MessageContracts.DeviceStateExchangeType,
-            MessageContracts.DeviceStateExchangeDurable, autoDelete: false, cancellationToken: cancellationToken);
+        // ADR-0002 arguments (durable topic exchanges), so a mismatch with the service fails here with PRECONDITION_FAILED.
+        await channel.ExchangeDeclareAsync(TagValuesExchange, TopicExchange, durable: true, autoDelete: false, cancellationToken: cancellationToken);
+        await channel.ExchangeDeclareAsync(DeviceStateExchange, TopicExchange, durable: true, autoDelete: false, cancellationToken: cancellationToken);
 
         var valueQueue = (await channel.QueueDeclareAsync(cancellationToken: cancellationToken)).QueueName;
         foreach (var tagId in tagIds)
         {
-            await channel.QueueBindAsync(valueQueue, MessageContracts.TagValuesExchange, MessageContracts.TagValueRoutingKey(tagId),
-                cancellationToken: cancellationToken);
+            await channel.QueueBindAsync(valueQueue, TagValuesExchange, $"tag.{tagId:D}", cancellationToken: cancellationToken);
         }
 
         var stateQueue = (await channel.QueueDeclareAsync(cancellationToken: cancellationToken)).QueueName;
-        await channel.QueueBindAsync(stateQueue, MessageContracts.DeviceStateExchange, MessageContracts.DeviceStateRoutingKey(deviceId),
+        await channel.QueueBindAsync(stateQueue, DeviceStateExchange, $"device.{deviceId:D}", cancellationToken: cancellationToken);
+        // The durable command queue (ADR-0002), declared here too, so a command sent before the service consumes is kept.
+        await channel.QueueDeclareAsync(CommandQueue(deviceId), durable: true, exclusive: false, autoDelete: false,
             cancellationToken: cancellationToken);
 
         var values = new AsyncEventingBasicConsumer(channel);
@@ -99,11 +115,41 @@ internal sealed class BrokerConsumer : IAsyncDisposable
         return consumer;
     }
 
+    private static string CommandQueue(Guid deviceId) => $"scada.device.{deviceId:D}";
+
+    /// <summary>Sends a command of ADR-0002 type <paramref name="type"/> to the device's command queue through the default exchange.</summary>
+    public async Task SendCommandAsync(Guid deviceId, string type, CancellationToken cancellationToken = default)
+    {
+        var properties = new BasicProperties { Type = type, ContentType = "application/json" };
+        var body = JsonSerializer.SerializeToUtf8Bytes(new { deviceId });
+        await _channel.BasicPublishAsync(string.Empty, CommandQueue(deviceId), mandatory: false, properties, body, cancellationToken);
+    }
+
     /// <summary>Returns the states in arrival order, with heartbeat repeats of the same state collapsed.</summary>
-    public IReadOnlyList<DeviceState> StateChanges()
+    public IReadOnlyList<DeviceState> StateChanges() => StateChanges(_states.ToArray());
+
+    /// <summary>Returns the states received from index <paramref name="skip"/> on, with repeats of the same state collapsed.</summary>
+    public IReadOnlyList<DeviceState> StateChangesSince(int skip) => StateChanges(_states.Skip(skip).ToArray());
+
+    /// <summary>Whether the received states hold <paramref name="expected"/> in that order, other states in between allowed.</summary>
+    public bool HasStatesInOrder(int skip, params DeviceState[] expected)
+    {
+        var next = 0;
+        foreach (var state in _states.Skip(skip))
+        {
+            if (next < expected.Length && state.State == expected[next])
+            {
+                next++;
+            }
+        }
+
+        return next == expected.Length;
+    }
+
+    private static List<DeviceState> StateChanges(IEnumerable<ReceivedState> states)
     {
         var changes = new List<DeviceState>();
-        foreach (var state in _states)
+        foreach (var state in states)
         {
             if (changes.Count == 0 || changes[^1] != state.State)
             {

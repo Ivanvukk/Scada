@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
@@ -39,9 +38,9 @@ public sealed class DeviceStatePublisherIntegrationTests(BrokerFixture broker)
         await using var connection = await new ConnectionFactory { Uri = uri }.CreateConnectionAsync();
         await using var channel = await connection.CreateChannelAsync();
         // Same arguments as the publisher, so a mismatch in type or durability fails here with PRECONDITION_FAILED.
-        await channel.ExchangeDeclareAsync(MessageContracts.DeviceStateExchange, "topic", durable: true, autoDelete: false);
+        await channel.ExchangeDeclareAsync("scada.device-state", "topic", durable: true, autoDelete: false);
         var queue = (await channel.QueueDeclareAsync()).QueueName;
-        await channel.QueueBindAsync(queue, MessageContracts.DeviceStateExchange, $"device.{deviceId}");
+        await channel.QueueBindAsync(queue, "scada.device-state", $"device.{deviceId}");
 
         var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         await publisher.StartAsync(CancellationToken.None);
@@ -51,16 +50,8 @@ public sealed class DeviceStatePublisherIntegrationTests(BrokerFixture broker)
 
             // The heartbeat repeats the state every 500 ms, so a message arrives once the publisher has connected.
             BasicGetResult? delivered = null;
-            var watch = Stopwatch.StartNew();
-            while (delivered is null && watch.Elapsed < TimeSpan.FromSeconds(10))
-            {
-                delivered = await channel.BasicGetAsync(queue, autoAck: true);
-                if (delivered is null)
-                {
-                    await Task.Delay(100);
-                }
-            }
-
+            await Eventually.HoldsAsync(async ct => (delivered = await channel.BasicGetAsync(queue, autoAck: true, ct)) is not null,
+                TimeSpan.FromSeconds(10), "a device state message arrives once the publisher has connected");
             Assert.NotNull(delivered);
             Assert.Equal("scada.device-state", delivered.Exchange);
             Assert.Equal($"device.{deviceId}", delivered.RoutingKey);

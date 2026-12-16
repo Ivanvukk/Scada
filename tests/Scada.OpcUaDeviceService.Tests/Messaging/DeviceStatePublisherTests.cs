@@ -246,4 +246,19 @@ public sealed class DeviceStatePublisherTests : IAsyncDisposable
 
         Assert.False(_published.Reader.TryRead(out _));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-18.2")]
+    [Trait("Requirement", "FDS-OPC-18.3")]
+    [Trait("Requirement", "SDS-OPC-308")]
+    public async Task Change_read_while_the_broker_connection_is_not_open_is_dropped_without_error()
+    {
+        // No broker connection was ever opened: the change is dropped, not published, kept, or thrown.
+        var publish = _publisher.PublishToBrokerAsync(new DeviceStateMessage(DeviceId, DeviceState.Connecting, false, DateTime.UnixEpoch),
+            CancellationToken.None);
+
+        Assert.True(publish.IsCompletedSuccessfully);
+        await publish;
+        Assert.Empty(_log.Entries);
+    }
 }

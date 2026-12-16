@@ -110,6 +110,17 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-OPC-08.4")]
+    [Trait("Requirement", "FDS-OPC-08.5")]
+    [Trait("Requirement", "SDS-OPC-306")]
+    public void Session_checks_the_endpoint_host_name_against_the_server_certificate()
+    {
+        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), new OpcUaSettings());
+
+        Assert.True(arguments.CheckDomain);
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-OPC-06.2")]
     [Trait("Requirement", "SDS-OPC-38")]
     public void Session_requests_the_configured_session_timeout()
@@ -386,6 +397,27 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Equal(TimeSpan.FromMilliseconds(250), options.PublishingInterval);
         Assert.True(options.PublishingEnabled);
         Assert.Equal(4u, options.KeepAliveCount);
+    }
+
+    [Theory]
+    // 3 × 10 = 30 < 10000 / 100 = 100
+    [InlineData(100, 10000, 100u)]
+    // Rounded up: 10001 / 100 = 100.01
+    [InlineData(100, 10001, 101u)]
+    // 3 × 10 = 30 > 2000 / 100 = 20
+    [InlineData(100, 2000, 30u)]
+    // 3 × 1 = 3 > 1000 / 2000 rounded up = 1
+    [InlineData(2000, 1000, 3u)]
+    [InlineData(1000, 60000, 60u)]
+    [Trait("Requirement", "FDS-OPC-10.2")]
+    [Trait("Requirement", "SDS-OPC-165")]
+    [Trait("Requirement", "SDS-OPC-307")]
+    public void Subscription_lifetime_count_covers_the_session_timeout_and_three_keep_alives(int publishingInterval, int sessionTimeout, uint expected)
+    {
+        var options = OpcUaConnection.CreateSubscriptionOptions(new SubscriptionOptions(),
+            new OpcUaSettings { PublishingInterval = publishingInterval, SessionTimeout = sessionTimeout });
+
+        Assert.Equal(expected, options.LifetimeCount);
     }
 
     [Fact]

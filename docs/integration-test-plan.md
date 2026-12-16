@@ -145,8 +145,9 @@ The next phase starts when the previous phase's gate passes. Each phase is one s
 
 1. **Rig** — done 2026-12-15 (commit 46a8557). IT-OPC-01, 02, 30, 50, with 13 FDS lines System-tested.
 2. **Spec batch**, approved by the owner on 2026-12-16:
-   - FDS: FDS-OPC-14.13, publish an empty localized text as an empty string (owner decision).
-   - SDS: SDS-OPC-131 (state changes lost at startup), SDS-OPC-37 and 56 (host name check on), SDS-OPC-67 (subscription lifetime count).
+   - FDS: FDS-OPC-14.16 (new), publish an empty localized text as an empty string (owner decision).
+   - SDS: SDS-OPC-305 (empty localized text), 306 (host name check on), 307 (subscription lifetime count).
+   - Owner decision on SDS Q-32: state changes while the broker is down are dropped, not published later. FDS-OPC-18.2 and 18.3 apply only while connected to the broker (FDS 0.17.0). SDS-OPC-303 and 304 are struck.
 3. **Happy paths:**
    - The product fixes of the spec batch.
    - The tester's phase 1 findings 1–6.
@@ -197,7 +198,7 @@ Cases for FDS lines that do not show on the OPC UA interface: the broker side, d
 
 ### K. Startup and configuration
 
-**IT-SVC-01 Startup state and configuration from appsettings** — Ready
+**IT-SVC-01 Startup state and configuration from appsettings** — Done (phase 3)
 - FDS: 01.1, 01.7, 17.1
 - Steps: start the service with 3 tags.
 - Pass:
@@ -205,12 +206,12 @@ Cases for FDS lines that do not show on the OPC UA interface: the broker side, d
   - All 3 tags from the test's JSON file publish values.
 - Note: also tag every other System test with 01.1 and 01.7, because every test relies on them.
 
-**IT-SVC-02 One device per instance** — Ready
+**IT-SVC-02 One device per instance** — Done (phase 3)
 - FDS: 22.1
 - Steps: start 2 service instances with different device IDs and different tags, on the same broker.
 - Pass: each instance publishes state messages for its own device ID only, and values for its own tags only.
 
-**IT-SVC-03 Maximum tag count** — Verify (1,000 nodes in the node file)
+**IT-SVC-03 Maximum tag count** — Done (phase 3)
 - FDS: 22.9
 - Setup: 1,000 active tags on 1,000 nodes.
 - Pass:
@@ -219,12 +220,12 @@ Cases for FDS lines that do not show on the OPC UA interface: the broker side, d
 
 ### L. Credentials
 
-**IT-SVC-04 Credential not taken from the device settings** — Ready
+**IT-SVC-04 Credential not taken from the device settings** — Done (phase 3)
 - FDS: 04.2
 - Setup: authentication UserName. The user name and password are placed in `Device:Settings`, and the secret store is empty.
 - Pass: Misconfigured, with an error naming the missing credential item.
 
-**IT-SVC-05 Credential not written to disk** — Ready
+**IT-SVC-05 Credential not written to disk** — Done (phase 3)
 - FDS: 04.4
 - Steps: run the user name case (IT-OPC-21) to Connected, then stop.
 - Pass: no file under the content root or the PKI folder contains the password, searched as UTF-8 and as UTF-16.
@@ -274,12 +275,25 @@ All cases change the test's JSON file while the service runs. The service reads 
 
 ### N. Device state reporting
 
-**IT-SVC-15 State change logged and published** — Blocked by SDS-OPC-131
+**IT-SVC-15 State change logged and published** — Ready
 - FDS: 18.1, 18.2
 - Steps: connect, then disable the OPC PLC proxy.
 - Pass:
   - Every state change is logged with the previous and the new state.
-  - Every state change, including Connecting at startup, has a state message within 1 s.
+  - While the broker link is up, every state change has a state message within 1 s.
+
+**IT-SVC-17 No state changes published from a broker outage** — Ready
+- FDS: 18.2, 18.3
+- Steps:
+  1. Connect.
+  2. Disable the broker link.
+  3. Disable the OPC PLC proxy, so the state changes during the outage.
+  4. Enable the OPC PLC proxy, and wait for Connected in the log.
+  5. Enable the broker link.
+- Pass:
+  - After the broker is back, no state message carries a state that existed only during the outage (Reconnecting or Faulted).
+  - The current state, Connected, arrives within 1 s (+ 200 ms) of the broker link coming back.
+- Owner decision of 2026-12-16: state changes during a broker outage are not published later (FDS 0.17.0, Out of scope).
 
 **IT-SVC-16 Periodic state message** — Ready
 - FDS: 18.3

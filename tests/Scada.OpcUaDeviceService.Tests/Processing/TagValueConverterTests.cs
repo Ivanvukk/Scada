@@ -179,6 +179,26 @@ public sealed class TagValueConverterTests
         Assert.Equal("Running", result);
     }
 
+    public static TheoryData<Variant> EmptyLocalizedTexts() => new()
+    {
+        new Variant(LocalizedText.Null),
+        new Variant(new LocalizedText("en", string.Empty)),
+        new Variant(new LocalizedText("en", (string?)null))
+    };
+
+    [Theory]
+    [MemberData(nameof(EmptyLocalizedTexts))]
+    [Trait("Requirement", "FDS-OPC-14.13")]
+    [Trait("Requirement", "FDS-OPC-14.16")]
+    [Trait("Requirement", "SDS-OPC-88")]
+    [Trait("Requirement", "SDS-OPC-305")]
+    public void Empty_or_missing_localized_text_is_converted_to_an_empty_string_not_null(Variant value)
+    {
+        Assert.True(TagValueConverter.TryConvert(value, DataType.String, out var result));
+
+        Assert.Equal(string.Empty, result);
+    }
+
     [Fact]
     [Trait("Requirement", "FDS-OPC-14.1")]
     [Trait("Requirement", "FDS-OPC-14.14")]

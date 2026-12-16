@@ -21,21 +21,51 @@ internal sealed record TestTag(
 {
     /// <summary>Tag id, new per test.</summary>
     public Guid Id { get; init; } = Guid.NewGuid();
+
+    /// <summary>Raw range minimum, for scaling.</summary>
+    public double? RawMin { get; init; }
+
+    /// <summary>Raw range maximum, for scaling.</summary>
+    public double? RawMax { get; init; }
+
+    /// <summary>Scaled range minimum, for scaling.</summary>
+    public double? ScaledMin { get; init; }
+
+    /// <summary>Scaled range maximum, for scaling.</summary>
+    public double? ScaledMax { get; init; }
 }
 
 /// <summary>
 /// Device and tag configuration of one test, written as the per-test JSON file (FDS-OPC-01.7).
 /// Defaults are the standard device settings of the OPC UA integration test plan.
 /// </summary>
-internal sealed class TestDeviceConfiguration
+internal sealed record TestDeviceConfiguration
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
 
-    /// <summary>Device id, new per test.</summary>
-    public Guid DeviceId { get; } = Guid.NewGuid();
+    /// <summary>Device id, new per test. A copy made with <c>with</c> keeps it.</summary>
+    public Guid DeviceId { get; init; } = Guid.NewGuid();
 
     /// <summary>Device name. The session is named <c>Scada.{DeviceName}</c>.</summary>
     public string DeviceName { get; init; } = "ItDevice";
+
+    /// <summary>Device type, OPC UA unless a test says otherwise.</summary>
+    public DeviceType DeviceType { get; init; } = DeviceType.OpcUa;
+
+    /// <summary>Whether the device is enabled.</summary>
+    public bool IsEnabled { get; init; } = true;
+
+    /// <summary>Credential reference into the secret store, for UserName and Certificate authentication.</summary>
+    public Guid? CredentialId { get; init; }
+
+    /// <summary>Extra entries of <c>Device:Settings</c>, for example a credential placed where it must not be read from.</summary>
+    public IReadOnlyDictionary<string, string> ExtraSettings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Whether the file holds the <c>Device</c> section. Off makes a configuration load fail.</summary>
+    public bool IncludeDevice { get; init; } = true;
+
+    /// <summary>Log level of the OPC UA SDK categories (<c>Opc.Ua</c>).</summary>
+    public string OpcUaLogLevel { get; init; } = "Warning";
 
     /// <summary>Endpoint URL, by default OPC PLC through Toxiproxy.</summary>
     public required string EndpointUrl { get; init; }
@@ -72,7 +102,7 @@ internal sealed class TestDeviceConfiguration
         var tags = new JsonArray();
         foreach (var tag in Tags)
         {
-            tags.Add(new JsonObject
+            var json = new JsonObject
             {
                 ["Id"] = tag.Id,
                 ["Name"] = tag.Name,
@@ -82,7 +112,45 @@ internal sealed class TestDeviceConfiguration
                 ["ScanRate"] = tag.ScanRate,
                 ["Deadband"] = tag.Deadband,
                 ["IsEnabled"] = tag.IsEnabled
-            });
+            };
+            if (tag.RawMin is not null)
+            {
+                json["RawMin"] = tag.RawMin;
+                json["RawMax"] = tag.RawMax;
+                json["ScaledMin"] = tag.ScaledMin;
+                json["ScaledMax"] = tag.ScaledMax;
+            }
+
+            tags.Add(json);
+        }
+
+        var settings = new JsonObject
+        {
+            ["EndpointUrl"] = EndpointUrl,
+            ["SecurityMode"] = SecurityMode.ToString(),
+            ["PublishingInterval"] = PublishingInterval,
+            ["SessionTimeout"] = SessionTimeout,
+            ["SilenceLimit"] = SilenceLimit,
+            ["AutoAcceptUntrustedCertificates"] = AutoAcceptUntrustedCertificates
+        };
+        foreach (var (key, value) in ExtraSettings)
+        {
+            settings[key] = value;
+        }
+
+        var device = new JsonObject
+        {
+            ["Id"] = DeviceId,
+            ["Name"] = DeviceName,
+            ["DeviceType"] = DeviceType.ToString(),
+            ["IsEnabled"] = IsEnabled,
+            ["ReconnectPeriod"] = ReconnectPeriod,
+            ["Authentication"] = Authentication.ToString(),
+            ["Settings"] = settings
+        };
+        if (CredentialId is { } credentialId)
+        {
+            device["CredentialId"] = credentialId;
         }
 
         var root = new JsonObject
@@ -92,30 +160,16 @@ internal sealed class TestDeviceConfiguration
                 ["LogLevel"] = new JsonObject
                 {
                     ["Default"] = "Information",
-                    ["Opc.Ua"] = "Warning"
+                    ["Opc.Ua"] = OpcUaLogLevel
                 }
             },
             ["OpcUa"] = new JsonObject { ["PkiRoot"] = pkiRoot },
-            ["Device"] = new JsonObject
-            {
-                ["Id"] = DeviceId,
-                ["Name"] = DeviceName,
-                ["DeviceType"] = DeviceType.OpcUa.ToString(),
-                ["IsEnabled"] = true,
-                ["ReconnectPeriod"] = ReconnectPeriod,
-                ["Authentication"] = Authentication.ToString(),
-                ["Settings"] = new JsonObject
-                {
-                    ["EndpointUrl"] = EndpointUrl,
-                    ["SecurityMode"] = SecurityMode.ToString(),
-                    ["PublishingInterval"] = PublishingInterval,
-                    ["SessionTimeout"] = SessionTimeout,
-                    ["SilenceLimit"] = SilenceLimit,
-                    ["AutoAcceptUntrustedCertificates"] = AutoAcceptUntrustedCertificates
-                }
-            },
             ["Tags"] = tags
         };
+        if (IncludeDevice)
+        {
+            root["Device"] = device;
+        }
 
         File.WriteAllText(path, root.ToJsonString(JsonOptions));
     }

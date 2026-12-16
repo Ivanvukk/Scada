@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Networks;
@@ -10,10 +12,11 @@ namespace Scada.OpcUaDeviceService.IntegrationTests.Rig;
 /// <summary>
 /// The containers of the test rig on one Docker network: RabbitMQ, OPC PLC, and Toxiproxy in front of both.
 /// Shared by every test of the <see cref="RigCollection"/>. Each test uses its own device id, queues, and PKI folder.
+/// Tests that need other OPC PLC options, or that stop OPC PLC, get an own OPC PLC container with its own proxy.
 /// </summary>
 public sealed class RigFixture : IAsyncLifetime
 {
-    /// <summary>Network alias of OPC PLC.</summary>
+    /// <summary>Network alias of the shared OPC PLC.</summary>
     public const string OpcPlcAlias = "opcplc";
 
     /// <summary>Network alias of RabbitMQ.</summary>
@@ -25,23 +28,30 @@ public sealed class RigFixture : IAsyncLifetime
     /// <summary>Port of OPC PLC inside the network.</summary>
     public const int OpcPlcPort = 50000;
 
-    /// <summary>Toxiproxy proxy between the service and OPC PLC.</summary>
-    public const string OpcPlcProxy = "opcplc";
-
     /// <summary>Toxiproxy proxy between the service and RabbitMQ.</summary>
     public const string RabbitMqProxy = "rabbitmq";
 
-    private const int OpcPlcProxyPort = ToxiproxyBuilder.FirstProxiedPort;
-    private const int RabbitMqProxyPort = ToxiproxyBuilder.FirstProxiedPort + 1;
+    /// <summary>Number of load nodes <c>Load.0000</c> … <c>Load.0999</c> added to the nodes file (IT-SVC-03).</summary>
+    public const int LoadNodeCount = 1000;
+
+    // Toxiproxy's container exposes 32 proxy ports from FirstProxiedPort on.
+    private const int ProxyPortCount = 32;
+    private const int RabbitMqProxyPort = ToxiproxyBuilder.FirstProxiedPort;
+    private const int FirstOpcPlcProxyPort = ToxiproxyBuilder.FirstProxiedPort + 1;
     private const string NodesFilePath = "/config/nodes.json";
-    private const string OpcPlcCertificateFolder = "/app/pki/own/certs";
+    private const string CertificateFilePath = "/config/opcplc.der";
+    private const string PrivateKeyFilePath = "/config/opcplc.pem";
 
     private readonly string _rabbitMqUser = "scada-it";
     private readonly string _rabbitMqPassword = TestSecrets.NewPassword();
+    private readonly SemaphoreSlim _serversLock = new(1, 1);
     private INetwork? _network;
     private RabbitMqContainer? _rabbitMq;
     private ToxiproxyContainer? _toxiproxy;
-    private IContainer? _opcPlc;
+    private OpcPlcServer? _opcPlc;
+    private OpcPlcServer? _noAnonymousOpcPlc;
+    private byte[] _nodes = [];
+    private int _servers;
 
     /// <summary>User name of OPC PLC's admin user, which may read the diagnostics of every session.</summary>
     public string OpcPlcAdminUser { get; } = "scada-it-admin";
@@ -49,17 +59,20 @@ public sealed class RigFixture : IAsyncLifetime
     /// <summary>Password of <see cref="OpcPlcAdminUser"/>, generated per run.</summary>
     public string OpcPlcAdminPassword { get; } = TestSecrets.NewPassword();
 
-    /// <summary>OPC PLC, for its log and for tests that stop it.</summary>
-    public IContainer OpcPlc => _opcPlc ?? throw new InvalidOperationException("Rig not started.");
+    /// <summary>User name of OPC PLC's default user, for user name login.</summary>
+    public string OpcPlcUser { get; } = "scada-it-user";
+
+    /// <summary>Password of <see cref="OpcPlcUser"/>, generated per run.</summary>
+    public string OpcPlcUserPassword { get; } = TestSecrets.NewPassword();
+
+    /// <summary>The shared OPC PLC, with anonymous login on.</summary>
+    public OpcPlcServer OpcPlc => _opcPlc ?? throw new InvalidOperationException("Rig not started.");
 
     /// <summary>Control API of Toxiproxy.</summary>
     internal ToxiproxyClient Proxies { get; private set; } = null!;
 
-    /// <summary>Endpoint URL the service uses: OPC PLC through Toxiproxy.</summary>
-    public string ServiceEndpointUrl { get; private set; } = string.Empty;
-
-    /// <summary>Endpoint URL the test client uses: OPC PLC directly.</summary>
-    public string DirectEndpointUrl { get; private set; } = string.Empty;
+    /// <summary>Endpoint URL the service uses: the shared OPC PLC through Toxiproxy.</summary>
+    public string ServiceEndpointUrl => OpcPlc.ServiceEndpointUrl;
 
     /// <summary>Broker URI the service uses: RabbitMQ through Toxiproxy.</summary>
     public Uri ServiceBrokerUri { get; private set; } = null!;
@@ -67,12 +80,10 @@ public sealed class RigFixture : IAsyncLifetime
     /// <summary>Broker URI the test consumer uses: RabbitMQ directly.</summary>
     public Uri DirectBrokerUri { get; private set; } = null!;
 
-    /// <summary>DER bytes of OPC PLC's application certificate, copied into each test's trusted store.</summary>
-    public byte[] OpcPlcCertificate { get; private set; } = [];
-
     /// <inheritdoc />
     public async Task InitializeAsync()
     {
+        _nodes = NodesFile();
         _network = new NetworkBuilder().Build();
         await _network.CreateAsync();
 
@@ -88,55 +99,52 @@ public sealed class RigFixture : IAsyncLifetime
             .Build();
         await Task.WhenAll(_rabbitMq.StartAsync(), _toxiproxy.StartAsync());
 
-        _opcPlc = BuildOpcPlc(_network);
-        await _opcPlc.StartAsync();
-        OpcPlcCertificate = await ReadOpcPlcCertificateAsync(_opcPlc);
-
         Proxies = new ToxiproxyClient(new Uri(string.Create(CultureInfo.InvariantCulture,
             $"http://{_toxiproxy.Hostname}:{_toxiproxy.GetMappedPublicPort(ToxiproxyBuilder.ToxiproxyControlPort)}")));
-        await Proxies.CreateProxyAsync(OpcPlcProxy, OpcPlcProxyPort, $"{OpcPlcAlias}:{OpcPlcPort}");
         await Proxies.CreateProxyAsync(RabbitMqProxy, RabbitMqProxyPort, $"{RabbitMqAlias}:{RabbitMqBuilder.RabbitMqPort}");
-
-        ServiceEndpointUrl = string.Create(CultureInfo.InvariantCulture,
-            $"opc.tcp://{_toxiproxy.Hostname}:{_toxiproxy.GetMappedPublicPort(OpcPlcProxyPort)}");
-        DirectEndpointUrl = string.Create(CultureInfo.InvariantCulture,
-            $"opc.tcp://{_opcPlc.Hostname}:{_opcPlc.GetMappedPublicPort(OpcPlcPort)}");
         DirectBrokerUri = new Uri(_rabbitMq.GetConnectionString());
         ServiceBrokerUri = new UriBuilder(DirectBrokerUri)
         {
             Host = _toxiproxy.Hostname,
             Port = _toxiproxy.GetMappedPublicPort(RabbitMqProxyPort)
         }.Uri;
+
+        _opcPlc = await StartServerAsync(ownedByTest: false);
     }
 
-    /// <summary>Connects a new test client to OPC PLC directly, as admin user so it may read every session's diagnostics.</summary>
-    /// <remarks>The SDK retries a failed connect forever, so the connect has a deadline of 15 s.</remarks>
-    internal async Task<OpcUaTestClient> ConnectTestClientAsync()
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        return await OpcUaTestClient.ConnectAsync(DirectEndpointUrl, OpcPlcAdminUser, OpcPlcAdminPassword, deadline.Token);
-    }
+    /// <summary>Connects a new test client to the shared OPC PLC directly, as admin user.</summary>
+    internal Task<OpcUaTestClient> ConnectTestClientAsync() => OpcPlc.ConnectTestClientAsync();
 
-    /// <summary>Returns the last lines of OPC PLC's container log, for the test output on failure.</summary>
-    public async Task<string> OpcPlcLogTailAsync(int lines = 200)
+    /// <summary>Returns the OPC PLC with anonymous login off (<c>--daa</c>), started on first use and shared after that.</summary>
+    internal async Task<OpcPlcServer> NoAnonymousOpcPlcAsync()
     {
-        if (_opcPlc is null)
+        await _serversLock.WaitAsync();
+        try
         {
-            return string.Empty;
+            return _noAnonymousOpcPlc ??= await StartServerAsync(ownedByTest: false, "--daa");
         }
-
-        var (stdout, stderr) = await _opcPlc.GetLogsAsync();
-        var all = (stdout + stderr).Split('\n');
-        return string.Join('\n', all.Skip(Math.Max(0, all.Length - lines)));
+        finally
+        {
+            _serversLock.Release();
+        }
     }
+
+    /// <summary>Starts an OPC PLC that only the calling test uses, for example to stop it. The test disposes it.</summary>
+    internal Task<OpcPlcServer> StartOwnOpcPlcAsync() => StartServerAsync(ownedByTest: true);
+
+    /// <summary>Returns the last lines of the shared OPC PLC's container log, for the test output on failure.</summary>
+    public Task<string> OpcPlcLogTailAsync(int lines = 200) => _opcPlc?.LogTailAsync(lines) ?? Task.FromResult(string.Empty);
 
     /// <inheritdoc />
     public async Task DisposeAsync()
     {
         Proxies?.Dispose();
-        if (_opcPlc is not null)
+        foreach (var server in new[] { _opcPlc, _noAnonymousOpcPlc })
         {
-            await _opcPlc.DisposeAsync();
+            if (server is not null)
+            {
+                await server.Container.DisposeAsync();
+            }
         }
 
         if (_toxiproxy is not null)
@@ -153,17 +161,47 @@ public sealed class RigFixture : IAsyncLifetime
         {
             await _network.DisposeAsync();
         }
+
+        _serversLock.Dispose();
     }
 
-    private IContainer BuildOpcPlc(INetwork network)
+    private async Task<OpcPlcServer> StartServerAsync(bool ownedByTest, params string[] extraOptions)
     {
-        var nodes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Rig", "nodes.json"));
+        var index = Interlocked.Increment(ref _servers) - 1;
+        if (index >= ProxyPortCount - 1)
+        {
+            throw new InvalidOperationException("Toxiproxy has no free proxy port left.");
+        }
+
+        var alias = index == 0 ? OpcPlcAlias : $"{OpcPlcAlias}{index}";
+        // Each OPC PLC has its own host name, so its own application URI and certificate: two servers with one URI
+        // but other endpoints (for example --daa) make the client's endpoint check fail.
+        var certificate = ServerCertificate.Create(alias, [ToxiproxyAlias, "localhost"]);
+        var container = BuildOpcPlc(alias, certificate, extraOptions);
+        await container.StartAsync();
+
+        var proxyPort = FirstOpcPlcProxyPort + index;
+        await Proxies.CreateProxyAsync(alias, proxyPort, $"{alias}:{OpcPlcPort}");
+        var server = new OpcPlcServer(this, container, certificate.Der, alias,
+            string.Create(CultureInfo.InvariantCulture, $"opc.tcp://{_toxiproxy!.Hostname}:{_toxiproxy.GetMappedPublicPort(proxyPort)}"),
+            string.Empty, ownedByTest);
+        server.RefreshDirectEndpoint();
+        return server;
+    }
+
+    private IContainer BuildOpcPlc(string alias, ServerCertificate certificate, string[] extraOptions)
+    {
         return new ContainerBuilder(TestImages.OpcPlc)
-            .WithNetwork(network)
-            .WithNetworkAliases(OpcPlcAlias)
+            .WithNetwork(_network)
+            .WithNetworkAliases(alias)
+            // The host name sets OPC PLC's application URI, which must match the test-made certificate.
+            .WithHostname(alias)
             .WithPortBinding(OpcPlcPort, true)
-            .WithResourceMapping(nodes, FilePath.Of(NodesFilePath))
+            .WithResourceMapping(_nodes, FilePath.Of(NodesFilePath))
+            .WithResourceMapping(certificate.Der, FilePath.Of(CertificateFilePath))
+            .WithResourceMapping(Encoding.ASCII.GetBytes(certificate.PrivateKeyPem), FilePath.Of(PrivateKeyFilePath))
             .WithCommand(
+            [
                 string.Create(CultureInfo.InvariantCulture, $"--pn={OpcPlcPort}"),
                 // Auto-accept the service's certificate: trust on the server side is not under test.
                 "--aa",
@@ -173,22 +211,43 @@ public sealed class RigFixture : IAsyncLifetime
                 // host equals the one it dialled, with port 50000, so localhost or 127.0.0.1 here would reach a server on the
                 // host's port 50000 instead of the mapped port. Only names the host cannot dial are listed.
                 $"--cdn={ToxiproxyAlias}",
+                // The test-made certificate also holds 127.0.0.1, the host the service dials, for its host name check.
+                $"--af={CertificateFilePath}",
+                $"--pk={PrivateKeyFilePath}",
                 $"--nf={NodesFilePath}",
                 "--fn=5",
                 "--fr=1",
                 $"--au={OpcPlcAdminUser}",
-                $"--ac={OpcPlcAdminPassword}")
+                $"--ac={OpcPlcAdminPassword}",
+                $"--du={OpcPlcUser}",
+                $"--dc={OpcPlcUserPassword}",
+                .. extraOptions
+            ])
             .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("PLC simulation started"))
             .Build();
     }
 
-    private static async Task<byte[]> ReadOpcPlcCertificateAsync(IContainer opcPlc)
+    /// <summary>The nodes file of <c>Rig/nodes.json</c>, with the load nodes for the maximum tag count added.</summary>
+    private static byte[] NodesFile()
     {
-        var listing = await opcPlc.ExecAsync(["ls", OpcPlcCertificateFolder]);
-        var file = listing.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Single(name => name.EndsWith(".der", StringComparison.OrdinalIgnoreCase));
-        return await opcPlc.ReadFileAsync($"{OpcPlcCertificateFolder}/{file}");
+        var root = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Rig", "nodes.json")))!.AsObject();
+        var nodes = root["NodeList"]!.AsArray();
+        for (var i = 0; i < LoadNodeCount; i++)
+        {
+            nodes.Add(new JsonObject
+            {
+                ["NodeId"] = LoadNode(i),
+                ["DataType"] = "Int32",
+                ["ValueRank"] = -1,
+                ["AccessLevel"] = "CurrentReadOrWrite"
+            });
+        }
+
+        return Encoding.UTF8.GetBytes(root.ToJsonString());
     }
+
+    /// <summary>Returns the node name of load node <paramref name="index"/>.</summary>
+    public static string LoadNode(int index) => string.Create(CultureInfo.InvariantCulture, $"Load.{index:D4}");
 }
 
 /// <summary>

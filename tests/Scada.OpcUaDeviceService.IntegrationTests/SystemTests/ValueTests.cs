@@ -49,9 +49,10 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
             new(new Variant(LongText), LongText)]),
         "DateTime" => new(DataType.String, [new(new Variant(new DateTimeUtc(TypicalDateTime)), TypicalDateTime),
             new(new Variant(new DateTimeUtc(MinDateTime)), MinDateTime), new(new Variant(new DateTimeUtc(MaxDateTime)), MaxDateTime)]),
-        // No empty text: the binary encoding drops an empty text, so it arrives as null, and the FDS does not say what to publish then.
+        // An empty text arrives without text (the binary encoding drops it) and is published as an empty string, not null.
         "LocalizedText" => new(DataType.String, [new(new Variant(new LocalizedText("en", "Hello")), "Hello"),
-            new(new Variant(new LocalizedText("en", "a")), "a"), new(new Variant(new LocalizedText("en", LongText)), LongText)]),
+            new(new Variant(new LocalizedText("en", "a")), "a"), new(new Variant(new LocalizedText("en", LongText)), LongText),
+            new(new Variant(new LocalizedText("en", string.Empty)), string.Empty)]),
         _ => throw new ArgumentOutOfRangeException(nameof(node), node, null)
     };
 
@@ -71,6 +72,9 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
     [InlineData("DateTime")]
     [InlineData("LocalizedText")]
     [Trait("TestCase", "IT-OPC-50")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.16")]
     [Trait("Requirement", "FDS-OPC-14.1")]
     [Trait("Requirement", "FDS-OPC-14.13")]
     [Trait("Requirement", "FDS-OPC-14.14")]
@@ -100,6 +104,184 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
             Assert.Equal(tag.Id, published!.TagId);
             Assert.Equal(Quality.Good, published.Quality);
             AssertUtc(published.Timestamp);
+        }
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-51")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "FDS-OPC-14.2")]
+    [Trait("Requirement", "FDS-OPC-14.7")]
+    [Trait("Requirement", "FDS-OPC-14.8")]
+    public async Task Value_is_converted_to_another_tag_type_rounding_half_away_from_zero_and_Bad_when_it_cannot_be()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        await client.WriteAsync(client.TestNode("Scalar.String"), new Variant("1"));
+        var integer = new TestTag("DoubleAsInt16", client.TestAddress("Scalar.Double"), DataType.Int16);
+        var number = new TestTag("StringAsDouble", client.TestAddress("Scalar.String"), DataType.Double);
+        await using var run = await StartAsync(client, "It51", integer, number);
+
+        await run.WriteAndExpectAsync(integer, "Scalar.Double", new DataValue(new Variant(2.5)), Quality.Good, (short)3);
+        await run.WriteAndExpectAsync(integer, "Scalar.Double", new DataValue(new Variant(-2.5)), Quality.Good, (short)-3);
+        await run.WriteAndExpectAsync(integer, "Scalar.Double", new DataValue(new Variant(40000.0)), Quality.Bad, null);
+        await run.WriteAndExpectAsync(number, "Scalar.String", new DataValue(new Variant("abc")), Quality.Bad, null);
+    }
+
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("Array")]
+    [Trait("TestCase", "IT-OPC-52")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.9")]
+    [Trait("Requirement", "FDS-OPC-14.11")]
+    public async Task Non_finite_and_array_values_are_published_Bad_and_non_finite_ones_without_a_value(string kind)
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var node = kind == "Array" ? "Array.Double" : "Scalar.Double";
+        await client.WriteAsync(client.TestNode("Scalar.Double"), new Variant(1.0));
+        var tag = new TestTag(node, client.TestAddress(node), DataType.Double);
+        await using var run = await StartAsync(client, $"It52{kind}", tag);
+
+        var written = kind switch
+        {
+            "NaN" => new Variant(double.NaN),
+            "Infinity" => new Variant(double.PositiveInfinity),
+            _ => new Variant(new[] { 1.0, 2.0, 3.0 })
+        };
+        // Non-finite values have no value; for an array the FDS asks only for Bad quality.
+        var published = await run.WriteAndExpectAsync(tag, node, new DataValue(written), Quality.Bad, kind == "Array" ? Any : null);
+        Assert.Equal(Quality.Bad, published.Quality);
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-53")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.3")]
+    [Trait("Requirement", "FDS-OPC-14.10")]
+    public async Task Scaled_value_is_published_and_a_scaling_overflow_is_Bad_without_a_value()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        // Each check on its own node, so the overflow tag sees only Double.MaxValue after its start value 0.
+        await client.WriteAsync(client.TestNode("Scalar.Float"), new Variant(0f));
+        await client.WriteAsync(client.TestNode("Scalar.Double"), new Variant(0.0));
+        var scaled = new TestTag("Scaled", client.TestAddress("Scalar.Float"), DataType.Double)
+        {
+            RawMin = 0,
+            RawMax = 1000,
+            ScaledMin = 0,
+            ScaledMax = 100
+        };
+        var overflow = new TestTag("Overflow", client.TestAddress("Scalar.Double"), DataType.Double)
+        {
+            RawMin = 0,
+            RawMax = 1000,
+            ScaledMin = 0,
+            ScaledMax = 1E308
+        };
+        await using var run = await StartAsync(client, "It53", scaled, overflow);
+
+        await run.WriteAndExpectAsync(scaled, "Scalar.Float", new DataValue(new Variant(500f)), Quality.Good, 50.0);
+        await run.WriteAndExpectAsync(overflow, "Scalar.Double", new DataValue(new Variant(double.MaxValue)), Quality.Bad, null);
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-54")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-12.1")]
+    [Trait("Requirement", "FDS-OPC-12.2")]
+    [Trait("Requirement", "FDS-OPC-12.3")]
+    public async Task Server_status_code_maps_to_Good_Uncertain_and_Bad_quality()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = new TestTag("Int32", client.TestAddress("Scalar.Int32"), DataType.Int32);
+        await using var run = await StartAsync(client, "It54", tag);
+
+        // A status is written together with a value: a status-only write gets BadTypeMismatch.
+        await run.WriteAndExpectAsync(tag, "Scalar.Int32", new DataValue(new Variant(541), StatusCodes.Good), Quality.Good, 541);
+        await run.WriteAndExpectAsync(tag, "Scalar.Int32", new DataValue(new Variant(542), StatusCodes.UncertainLastUsableValue), Quality.Uncertain, Any);
+        await run.WriteAndExpectAsync(tag, "Scalar.Int32", new DataValue(new Variant(543), StatusCodes.BadSensorFailure), Quality.Bad, Any);
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-55")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-12.4")]
+    [Trait("Requirement", "FDS-OPC-12.5")]
+    public async Task Source_timestamp_is_the_value_timestamp_and_without_one_the_publish_time_is_used()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = new TestTag("Int32", client.TestAddress("Scalar.Int32"), DataType.Int32);
+        await using var run = await StartAsync(client, "It55", tag);
+        var source = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var withSource = await run.WriteAndExpectAsync(tag, "Scalar.Int32",
+            new DataValue(new Variant(551), StatusCodes.Good, new DateTimeUtc(source)), Quality.Good, 551);
+        var withoutSource = await run.WriteAndExpectAsync(tag, "Scalar.Int32", new DataValue(new Variant(552)), Quality.Good, 552);
+
+        Assert.Equal(source, ParseUtc(withSource.Timestamp));
+        // Within 1 publishing interval (100 ms) of the time the test received it.
+        var difference = withoutSource.ReceivedAt.UtcDateTime - ParseUtc(withoutSource.Timestamp);
+        Assert.InRange(difference.TotalMilliseconds, -100, 100);
+    }
+
+    private static DateTime ParseUtc(string timestamp)
+        => DateTime.Parse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+
+    /// <summary>Marks an expected value that is not checked.</summary>
+    private static readonly object Any = new();
+
+    private async Task<Run> StartAsync(OpcUaTestClient client, string deviceName, params TestTag[] tags)
+    {
+        var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = deviceName, Tags = tags };
+        var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, tags.Select(t => t.Id));
+        try
+        {
+            var service = await ServiceUnderTest.StartAsync(rig, device, output);
+            var run = new Run(client, consumer, service);
+            // The first value of every tag is the node's current value, published once the tag is monitored.
+            await Eventually.HoldsAsync(() => tags.All(t => consumer.Values.Any(v => v.TagId == t.Id)), Eventually.DefaultDeadline,
+                "every tag publishes its current value");
+            return run;
+        }
+        catch
+        {
+            await consumer.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>A started service with its broker consumer, for tests that write a value and wait for what is published.</summary>
+    private sealed class Run(OpcUaTestClient client, BrokerConsumer consumer, ServiceUnderTest service) : IAsyncDisposable
+    {
+        /// <summary>
+        /// Writes <paramref name="written"/> to <paramref name="node"/> and waits for a message of <paramref name="tag"/> with
+        /// <paramref name="quality"/> and <paramref name="expected"/> (null: no value, <see cref="Any"/>: not checked).
+        /// </summary>
+        public async Task<ReceivedValue> WriteAndExpectAsync(TestTag tag, string node, DataValue written, Quality quality, object? expected)
+        {
+            var seen = consumer.Values.Count;
+            await client.WriteAsync(client.TestNode(node), written);
+            ReceivedValue? published = null;
+            await Eventually.HoldsAsync(
+                () => (published = consumer.Values.Skip(seen).FirstOrDefault(v => v.TagId == tag.Id && v.Quality == quality
+                    && (ReferenceEquals(expected, Any) || (expected is null ? v.Value.ValueKind == JsonValueKind.Null : Matches(v.Value, expected))))) is not null,
+                Eventually.DefaultDeadline,
+                () => $"{tag.Name}: {written.WrappedValue} is published {quality} as {expected ?? "null"}; got [{string.Join(", ",
+                    consumer.Values.Where(v => v.TagId == tag.Id).Select(v => $"{v.Quality} {v.Value.GetRawText()}"))}] (all values of the tag)");
+            return published!;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await service.DisposeAsync();
+            await consumer.DisposeAsync();
         }
     }
 

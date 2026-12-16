@@ -75,5 +75,6 @@ You review specifications you did not write. You find problems and suggest fixes
 Then add:
 - **Coverage:** do not count it by hand. The caller runs `tools/spec-trace.py`.
 - **Questions for the owner:** anything only a human can decide.
+- **Suggestions for the owner:** a suggested fix must not add requirements or behaviour. A new requirement, nice-to-have, or risk is not a finding: list it here as `[SUGGESTION]` or `[RISK]`, one line each, so the owner can decide.
 
 Be specific and cite IDs. Do not rewrite the document; propose wording only where it makes a fix clear.

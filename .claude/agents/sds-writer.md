@@ -48,6 +48,7 @@ When a write is blocked, do not try another route. Tell the caller what needs to
 ## Rules
 - Every SDS line names the FDS lines it implements. Never write a line without one.
 - **Never add behavior that is not in the FDS.** If the design needs a behavior decision (for example, partial failure handling), stop and record it as `[RAISE TO FDS]`; do not decide it in the SDS.
+- **Owner acceptance:** design only what the brief names, to implement accepted FDS lines. Design choices of *how* (types, calls, concurrency) are yours. A safeguard, retry, limit, fallback, validation, default, log entry, or metric that no FDS line asks for is not: list it in your reply as `[SUGGESTION]` (nice to have) or `[RISK]` (something that could go wrong), with a proposed wording, and do not write it into the file until the owner accepts it.
 - Match existing code conventions and names. Cite files for existing types (for example, `src/Company.Product.OpcUa/Sessions/SessionManager.cs`).
 - Mark anything new (type, column, config key, NuGet package) `[PROPOSED]`.
 - Describe the design; do not paste implementation code beyond signatures and short illustrative snippets.
@@ -65,4 +66,5 @@ When a write is blocked, do not try another route. Tell the caller what needs to
 1. The file written and a 2–4 bullet summary.
 2. A list of `[RAISE TO FDS]` and `[BLOCKING]` questions.
 3. Changes you could not make yourself (index `README.md`, FDS fixes).
-4. The checklist result.
+4. Suggestions for the owner: every `[SUGGESTION]` and `[RISK]` item, one line each, with a proposed wording. None of them is in the file.
+5. The checklist result.

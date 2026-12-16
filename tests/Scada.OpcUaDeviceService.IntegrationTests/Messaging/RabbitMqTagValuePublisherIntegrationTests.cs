@@ -41,7 +41,7 @@ public sealed class RabbitMqTagValuePublisherIntegrationTests(BrokerFixture brok
             await using var channel = await connection.CreateChannelAsync();
             var queue = (await channel.QueueDeclareAsync()).QueueName;
             var message = new TagValueChanged(Guid.NewGuid(), 21.5, Quality.Good, new DateTime(2026, 12, 10, 8, 0, 0, DateTimeKind.Utc));
-            await channel.QueueBindAsync(queue, MessageContracts.TagValuesExchange, MessageContracts.TagValueRoutingKey(message.TagId));
+            await channel.QueueBindAsync(queue, "scada.tag-values", $"tag.{message.TagId}");
 
             var confirmed = await publisher.PublishBatchAsync([message], CancellationToken.None);
 

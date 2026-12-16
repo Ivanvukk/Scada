@@ -20,6 +20,13 @@ public static class TagValueConverter
     public static bool TryConvert(Variant value, DataType dataType, out object? result)
     {
         result = null;
+        // SDS-OPC-305 — Null or empty localized text converts as an empty string
+        if (value.TypeInfo.BuiltInType == BuiltInType.LocalizedText && value.TypeInfo.ValueRank == ValueRanks.Scalar
+            && (value.IsNull || value.AsBoxedObject() is not LocalizedText { Text.Length: > 0 }))
+        {
+            return TryConvert(string.Empty, dataType, out result);
+        }
+
         if (value.IsNull)
         {
             return true;

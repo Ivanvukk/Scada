@@ -161,6 +161,43 @@ internal sealed class OpcUaTestClient : IAsyncDisposable
         return null;
     }
 
+    /// <summary>Returns the number of sessions named <paramref name="sessionName"/>.</summary>
+    public async Task<int> CountSessionsNamedAsync(string sessionName, CancellationToken cancellationToken = default)
+    {
+        var count = 0;
+        foreach (var session in await SessionDiagnosticsAsync(cancellationToken))
+        {
+            if (session.SessionName == sessionName)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Returns the subscriptions of the session <paramref name="sessionId"/>.</summary>
+    public async Task<IReadOnlyList<SubscriptionDiagnosticsDataType>> SubscriptionsOfAsync(NodeId sessionId, CancellationToken cancellationToken = default)
+    {
+        var result = new List<SubscriptionDiagnosticsDataType>();
+        foreach (var subscription in await SubscriptionDiagnosticsAsync(cancellationToken))
+        {
+            if (subscription.SessionId == sessionId)
+            {
+                result.Add(subscription);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Writes a full data value (value, status code, timestamps). Fails the test when the server rejects the write.</summary>
+    public async Task WriteAsync(NodeId nodeId, DataValue value, CancellationToken cancellationToken = default)
+    {
+        var status = await TryWriteAsync(nodeId, value, cancellationToken);
+        Assert.True(StatusCode.IsGood(status), $"Write to {nodeId} returned {status}.");
+    }
+
     private async Task<IReadOnlyList<T>> ReadStructuresAsync<T>(NodeId nodeId, CancellationToken cancellationToken)
         where T : class, IEncodeable
     {

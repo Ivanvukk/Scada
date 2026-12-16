@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.15.0
-last_updated: 2026-12-15
+version: 0.17.1
+last_updated: 2026-12-16
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.15.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
+FDS 0.17.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -125,6 +125,7 @@ FDS 0.15.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-40** (FDS-OPC-06.4) `ConnectAsync` shall call `WithReconnectPolicy` with `InitialDelay` and `MaxDelay` both equal to `Device.ReconnectPeriod`.
 - **SDS-OPC-41** (FDS-OPC-06.5, 06.6) When `ConnectAsync` throws or `Completion` completes, `OpcUaDeviceWorker` shall dispose the connection and wait `Device.ReconnectPeriod` minus the time elapsed since that event.
 - **SDS-OPC-42** (FDS-OPC-06.6) `OpcUaConnection.Completion` [PROPOSED] shall complete with reason `Disconnected` [PROPOSED] when `ManagedSession.ConnectionStateChanged` reports `ConnectionState.Disconnected` (see SDS Q-20).
+- **SDS-OPC-306** (FDS-OPC-08.4, 08.5) `ConnectAsync` shall switch the host name check on with `ManagedSessionBuilder.WithCheckDomain(true)` [PROPOSED], because the builder default is `CheckDomain = false` (see Q-20).
 - **SDS-OPC-43** (FDS-OPC-06.7) On `stoppingToken` cancellation, `OpcUaDeviceWorker` shall call `OpcUaConnection.CloseAsync`, which calls `ManagedSession.CloseAsync`.
 - **SDS-OPC-179** (FDS-OPC-17.4, 17.16, 17.17) `OpcUaConnection.DisposeAsync` shall close the `ManagedSession` within 1000 ms, then dispose it, without raising `StateChanged`.
 
@@ -163,6 +164,7 @@ FDS 0.15.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 
 - **SDS-OPC-66** (FDS-OPC-10.1) `ConnectAsync` shall create exactly one `ISubscription` with `ManagedSession.AddSubscription` and add every active tag to it through `AddTagAsync`.
 - **SDS-OPC-67** (FDS-OPC-10.2) The subscription options shall set `PublishingInterval` from `OpcUaSettings.PublishingInterval` and `PublishingEnabled` to true.
+- **SDS-OPC-307** (FDS-OPC-10.2) The subscription option `LifetimeCount` [PROPOSED] shall be the larger of 3 × `KeepAliveCount` (SDS-OPC-165) and `OpcUaSettings.SessionTimeout` divided by `PublishingInterval`, rounded up.
 - **SDS-OPC-68** (FDS-OPC-10.3) Each monitored item's options shall set `SamplingInterval` from `Tag.ScanRate`.
 - **SDS-OPC-69** (FDS-OPC-10.4) `DeadbandFilter.Reset` shall be called before monitored items are added and on every `ConnectionState.Connected` event.
 - ~~**SDS-OPC-70**~~ Removed in 0.7.0 — FDS-OPC-10.5 struck, queue size is per device (SDS-OPC-258).
@@ -208,7 +210,7 @@ FDS 0.15.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 ### Value conversion
 
 - **SDS-OPC-87** (FDS-OPC-14.1) `TagValueConverter.TryConvert` (`Processing/TagValueConverter.cs`) shall convert each value to the CLR type of `Tag.DataType` with `Convert.ChangeType` and `CultureInfo.InvariantCulture`, except for integer types (SDS-OPC-215 … 217).
-- **SDS-OPC-88** (FDS-OPC-14.1, 14.13, 14.14) `TagValueConverter` shall map `LocalizedText` to its `Text` and `DateTime` to an ISO 8601 UTC string.
+- **SDS-OPC-88** (FDS-OPC-14.1, 14.13, 14.14) `TagValueConverter` shall map `LocalizedText` to its `Text` (empty string when it has none, SDS-OPC-305) and `DateTime` to an ISO 8601 UTC string.
 - **SDS-OPC-89** (FDS-OPC-14.1, 14.2, 14.11, 14.12) `TagValueConverter` shall report a conversion failure for arrays and `ExtensionObject` values, which SDS-OPC-90 publishes with `Quality.Bad`.
 - **SDS-OPC-90** (FDS-OPC-14.2, 14.7, 14.9, 14.10) On a conversion failure, `TagValuePipeline.Process` shall publish `TagValueChanged` with `Quality.Bad`, a `null` value, and the value timestamp (see Q-10).
 - **SDS-OPC-91** (FDS-OPC-13.1, 14.1) `OnDataChangeNotificationAsync` shall pass each value to `TagValuePipeline.Process` (`Processing/TagValuePipeline.cs`), which converts, change-filters, and scales it in that order (see FDS Q-30).
@@ -223,6 +225,7 @@ FDS 0.15.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-253** (FDS-OPC-14.1, 14.7) `TagValueConverter` shall map `DataType.Byte` to `System.Byte`, so values outside 0 to 255 are out of range.
 - **SDS-OPC-269** (FDS-OPC-14.1, 14.7) The XML doc comment of `DataType.Byte` in `Scada.Domain/Tags/DataType.cs` shall change from "8-bit signed" to "8-bit unsigned (`System.Byte`, 0 to 255)".
 - **SDS-OPC-255** (FDS-OPC-14.10) When `LinearScaler.TryScale` returns a non-finite result, `TagValuePipeline.Process` shall treat it as a conversion failure, which SDS-OPC-90 publishes with `Quality.Bad` and a `null` value.
+- **SDS-OPC-305** (FDS-OPC-14.16) When a `LocalizedText` value is `null` or its `Text` is `null` or empty, `TagValueConverter` shall return an empty string, never `null`.
 
 ### Scaling
 
@@ -339,13 +342,16 @@ FDS 0.15.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 ### Device state reporting
 
 - **SDS-OPC-130** (FDS-OPC-18.1) `SetState` shall keep logging `Device state {Previous} -> {New}` at Information.
-- **SDS-OPC-131** (FDS-OPC-18.2) `DeviceStatePublisher` [PROPOSED] shall publish `DeviceStateMessage` to exchange `scada.device-state` with routing key `device.{deviceId}` on every `SetState` change (ADR-0002).
+- **SDS-OPC-131** (FDS-OPC-18.2) `DeviceStatePublisher` [PROPOSED] shall publish `DeviceStateMessage` to exchange `scada.device-state` with routing key `device.{deviceId}` on every `SetState` change while its broker connection is open (ADR-0002).
 - **SDS-OPC-271** (FDS-OPC-18.2) After creating its channel, `DeviceStatePublisher` shall declare `scada.device-state` as a durable topic exchange with `IChannel.ExchangeDeclareAsync` (ADR-0002).
 - **SDS-OPC-132** (FDS-OPC-18.3) `DeviceStatePublisher` shall republish the current state on each 500 ms `PeriodicTimer` tick (see FDS Q-37).
 - ~~**SDS-OPC-213**~~ Removed in 0.5.0 — enums are integers on the wire, see SDS-OPC-97 and 244.
 - **SDS-OPC-244** (FDS-OPC-18.2, 18.3, 18.4) `DeviceStateMessage` shall carry `deviceId`, `state`, `configurationOutdated` (bool), and `timestamp`, with `state` as its integer value, which is 5 for `Misconfigured` by SDS-OPC-202 (ADR-0002).
 - **SDS-OPC-299** (FDS-OPC-15.1, 18.2) Every published message shall set AMQP `message-id` to a new GUID and `timestamp` to the publish time (ADR-0002 section 1.6).
-- **SDS-OPC-300** (FDS-OPC-18.2, 18.3) The `DeviceStatePublisher` change queue shall hold at most 100 changes and drop the oldest change, because the heartbeat restores the current state.
+- **SDS-OPC-300** (FDS-OPC-18.2, 18.3) The `DeviceStatePublisher` change queue shall hold at most 100 changes and drop the oldest change, because the heartbeat restores the current state while the broker connection is open.
+- **SDS-OPC-308** (FDS-OPC-18.2, 18.3) While its broker connection is not open, `PublishToBrokerAsync` shall drop each change it reads, as the owner decision of 2026-12-16 excludes those changes.
+- ~~**SDS-OPC-303**~~ Struck in 0.17.0: owner decision 2026-12-16 (FDS 0.17.0), changes during a broker outage are not kept.
+- ~~**SDS-OPC-304**~~ Struck in 0.17.0: owner decision 2026-12-16 (FDS 0.17.0), changes during a broker outage are not published later.
 
 ### Error handling
 
@@ -487,6 +493,8 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - **Q-20** @ivu — Verify these OPC UA SDK 2.0.3 members during implementation. Default: update the member names in this SDS if they differ, and raise a design change if a behavior differs.
   - Verified in 0.11.0: SDK 2.0.3 creates items in the background, `TryAddMonitoredItem` false carries no server code (SDS-OPC-276, 277).
   - The option names `QueueSize`, `DiscardOldest`, and `KeepAliveCount`, and `ConnectionState.Disconnected` as "reconnection stopped".
+  - That `ManagedSessionBuilder.WithCheckDomain(bool)` exists in SDK 2.0.3 and turns the host name check on (SDS-OPC-306).
+  - That the server accepts `LifetimeCount` at the requested value, or that the SDK names the option differently (SDS-OPC-307).
   - `UseEndpoint` with a `null` policy selecting the most secure policy (SDS-OPC-37).
   - That every SDK logger category starts with `Opc.Ua`, so `Logging:LogLevel:Opc.Ua` filters them all (SDS-OPC-142).
   - That a host name mismatch reaches the `CertificateValidation` handler as `BadCertificateHostNameInvalid`, rather than being refused earlier or not checked (SDS-OPC-56).
@@ -505,6 +513,13 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - **Q-29** [RAISE TO FDS] @ivu — When a start command arrives while the device is disabled (FDS-OPC-05.6), does it still end a stop command (FDS-OPC-05.5), so that the device connects once it is enabled? Default: no, the start command is ignored entirely and a new start command is needed after enabling (SDS-OPC-200).
 - ~~**Q-30**~~ Resolved in 0.9.0: a stop command in force gives Stopped (FDS-OPC-17.18, 17.19, SDS-OPC-209, 210).
 - ~~**Q-31**~~ Resolved in 0.6.0: a non-finite scaled value is published Bad with no value (FDS-OPC-14.10, SDS-OPC-255).
+- ~~**Q-32**~~ Resolved in 0.17.0: owner decision 2026-12-16, changes while the broker is down are not kept or published later (FDS-OPC-18.2, 18.3, SDS-OPC-131, 300).
+- **Q-33** @ivu — `ManagedSessionBuilder.ConnectAsync` retries a failed initial connect forever under the reconnect policy (refused TCP connection, rejected user identity), so the device stays Connecting, never reaches Faulted, and logs no entry per attempt (FDS-OPC-06.5, 17.5, 09.4, 20.1, SDS-OPC-37, 40). Skipped tests: IT-OPC-03, IT-OPC-20 (anonymous login off), IT-OPC-23. Default: bound the initial connect to one attempt (an SDK option or a timeout per attempt) and keep the worker's own retry loop.
+- **Q-34** @ivu — At shutdown the worker calls `CloseAsync(CancellationToken.None)` (`OpcUaDeviceWorker.cs:684`) with no time budget, so with a silent server the host runs into its 30 s shutdown timeout and logs no close error (FDS-OPC-19.4, 19.5, SDS-OPC-179). Skipped test: IT-OPC-07. Default: apply the 1000 ms close budget of SDS-OPC-179 on the shutdown path too.
+- **Q-35** [RAISE TO FDS] @ivu — `ManagedSession` in SDK 2.0.3 never stops reconnecting, so "reconnection stopped" never happens and FDS-OPC-06.6, 17.6, and 17.17 cannot be triggered (SDS-OPC-42). Skipped test: IT-OPC-05. Default: the owner chooses between (a) the service stops the SDK reconnect itself after a limit, which is new behavior and needs an FDS number for the limit, or (b) striking those FDS lines, because the SDK reconnects until the server is back.
+- **Q-36** [RAISE TO FDS] @ivu — After an SDK session reconnect the subscription is kept and the server sends no value for a node that has not changed, so a tag published Bad at Reconnecting stays Bad until its value changes (FDS-OPC-10.4, SDS-OPC-69). Skipped test: IT-OPC-34. Default: after a reconnect, request the current value of every active tag (for example with the server's ResendData method, or a read), so 10.4 holds.
+- **Q-37** @ivu — `AppSettingsDeviceConfigurationProvider` throws synchronously, so the exception escapes `ReloadAsync` before `CompleteLoadAsync` can catch it, and a failed reload is not marked configuration outdated (FDS-OPC-05.9, 18.4, SDS-OPC-295, 298). Skipped test: IT-OPC-84. Default: catch the provider call inside the reload handling, whether it throws synchronously or asynchronously.
+- **Q-38** @ivu — The scaling formula `(raw − RawMin) × (ScaledMax − ScaledMin) / (RawMax − RawMin)` overflows mid-calculation, so raw 500 with scaled range 0–1E308 gives Bad instead of 5E307 (FDS-OPC-14.3, 14.10, SDS-OPC-92). No test skipped, as IT-OPC-53 used separate nodes as a fallback. Default: divide by the raw span before multiplying.
 
 ## Changelog
 
@@ -521,5 +536,8 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.13.0 2026-12-14 @ivu — Follows FDS 0.14.0: struck 31 and 211 for 290 (reload before close) and 291 (Faulted only without a loaded configuration), added 292 … 294 (failed reload keeps the device), repointed 129, 289 to 17.23, 133 and Retry delay term widened.
 - 0.14.0 2026-12-14 @ivu — Follows FDS 0.15.0 and amended ADR-0002: 02 extended, added 295 … 301 (timeout, https, body shape, outdated flag, message-id, state queue, tag-config during failed reload), 244 and 279 extended, heartbeat note.
 - 0.15.0 2026-12-14 @ivu — Implementer findings: 302 (reload runs beside command and connection handling), 298 names `ReportConfigurationOutdated`, 300 holds 100 changes, two Notes (inline reload in Idle and Misconfigured, AMQP timestamp in seconds).
+- 0.16.0 2026-12-16 @ivu — Follows FDS 0.16.0 and the phase 1 integration test findings: added 305 (empty localized text), 306 (host name check on), 307 (lifetime count), 303, 304 (state changes kept until the broker connection opens), Q-32, 88 cites 305.
+- 0.17.0 2026-12-16 @ivu — Follows FDS 0.17.0 (owner decision, Q-32): struck 303 and 304, 131 limited to an open connection, added 308 (drop while closed), 300 rationale limited to an open connection, Q-32 resolved.
+- 0.17.1 2026-12-16 @ivu — Questions only: Q-33 … 38 from the phase 3 integration test defects, no design line changed.
 - 0.11.0 2026-12-14 @ivu — ADR-0002 accepted: cited, `[PROPOSED]` removed from fixed names, added 271 … 275, 278 … 280, 281 … 284 (two-shall lines split), struck 76 and 77 for 276 and 277, folded implementer findings into 74, 139, 141, 143, 147, 150, 172, 245, resolved Q-14.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.

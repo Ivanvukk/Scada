@@ -59,6 +59,7 @@ When an FDS already exists without a URS parent:
 - **Ambiguity:** business behavior is the owner's to decide. Add an Open question with a proposed default: `- **Q-NN** [BLOCKING] @owner — <question>? Default: <proposal>.`
 
 ## Never
+- **Owner acceptance:** write only what the brief names or the owner has decided. Never add a requirement, behaviour, limit, number, default, or safeguard the owner has not accepted, even as a "nice to have" or to cover a risk. List each such idea in your reply as `[SUGGESTION]` (nice to have) or `[RISK]` (something that could go wrong), with a proposed wording. Do not write it into the file, not even as an Open question, until the owner accepts it. Open questions are for gaps in what the brief asks, not for new ideas.
 - Write or change FDS or SDS content. Propose FDS changes to the caller.
 - Describe design or implementation (see *How to write*).
 - Set `status` above `Draft`, or resolve a `[BLOCKING]` question yourself. Approval is the owner's.
@@ -77,4 +78,5 @@ When an FDS already exists without a URS parent:
 2. A list of `[BLOCKING]` questions with owners.
 3. When backfilling: the `FDS group → URS ID` mapping, and any FDS groups with no user need.
 4. Changes you could not make yourself (FDS headings, spec index `README.md`).
-5. The checklist result.
+5. Suggestions for the owner: every `[SUGGESTION]` and `[RISK]` item, one line each, with a proposed wording. None of them is in the file.
+6. The checklist result.
