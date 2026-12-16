@@ -1,12 +1,31 @@
 # Integration test plan — OPC UA device service
 
-As of 2026-12-15. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*).
+As of 2026-12-15. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*). Phase 1 done.
 
 ## Goal
 
 Prove each FDS line of [`opc-ua-device.fds.md`](../src/Scada.OpcUaDeviceService/docs/specs/opc-ua-device.fds.md) against real dependencies, by watching the service from outside. Today 187 of 208 live FDS lines have tagged tests, but nearly all of them run against fakes (`FakeOpcUaConnection`, `FakeTagValuePublisher`). Only 2 test classes use a real broker, and no test uses a real OPC UA server. This plan closes that gap. It is the FAT / integration step of the V-model in [`way-of-working-specifications.md`](way-of-working-specifications.md), and it builds the fault-injection item of [`quality-evidence-plan.md`](quality-evidence-plan.md), Workstream 3.
 
 The OPC UA side is detailed case by case in [`opc-ua-integration-test-plan.md`](opc-ua-integration-test-plan.md).
+
+## Done when
+
+Integration testing of the OPC UA device service is closed when every live FDS line is in one of three states, and the owner has accepted every entry in the two lists below:
+
+- **System-tested:** at least one passing `[Trait("Category", "System")]` test, or a container test, cites the line, and that test is green in CI on GitHub.
+- **Unit-only:** listed in *Unit-only lines*, with a reason.
+- **Deferred:** listed in *Deferred lines*, with a reason and the test set-up that will cover it later.
+
+Status on 2026-12-15:
+
+- 208 live FDS lines.
+- 13 System-tested.
+- 121 planned in an IT-OPC case and not built yet.
+- 32 planned in an IT-SVC case (below) and not built yet.
+- 28 unit-only (accepted).
+- 14 deferred (accepted). 2 of them, 09.3 and 23.10, also have a deferred IT-OPC case.
+
+`spec-trace.py` shows the System-tested count. The two lists are kept here by hand.
 
 ## Test projects
 
@@ -124,16 +143,194 @@ One entry per FDS group. **T2** = system test, **T1** = component integration, *
 
 The next phase starts when the previous phase's gate passes. Each phase is one software-engineer run, then one tester run. FDS or SDS fixes found in a phase are collected and done in one writer run at the start of the next phase.
 
-1. **Rig.**
-   - Create the integration project, and move the 2 existing integration classes.
-   - Add the Testcontainers fixtures (RabbitMQ, OPC PLC, Toxiproxy), the test client, the appsettings fixture, and the observers.
-   - First cases: IT-OPC-01, 02, 30, 50.
-   - Spike the risks listed in the OPC UA plan.
-   - Gate: green in CI on a PR, and the spike results recorded in the OPC UA plan.
-2. **Happy paths:** OPC UA plan sections A, C, D, F, I. Gate: those cases pass.
-3. **Failure paths:** sections B, E, G, H, J. Gate: those cases pass, and the first bugs found are logged (Quality evidence plan, Workstream 3).
+1. **Rig** — done 2026-12-15 (commit 46a8557). IT-OPC-01, 02, 30, 50, with 13 FDS lines System-tested.
+2. **Spec batch**, approved by the owner on 2026-12-16:
+   - FDS: FDS-OPC-14.13, publish an empty localized text as an empty string (owner decision).
+   - SDS: SDS-OPC-131 (state changes lost at startup), SDS-OPC-37 and 56 (host name check on), SDS-OPC-67 (subscription lifetime count).
+3. **Happy paths:**
+   - The product fixes of the spec batch.
+   - The tester's phase 1 findings 1–6.
+   - OPC UA plan sections A, C, D, F, I.
+   - IT-SVC sections K and L.
+   - Gate: those cases pass, and CI is green on GitHub.
+4. **Failure paths:**
+   - OPC UA plan sections B, E, G, H, J, and the T1 cases.
+   - IT-SVC sections M, N, O, P.
+   - Gate: those cases pass, and the first bugs found are logged (Quality evidence plan, Workstream 3).
+5. **Stub and containers:** the ManagementService stub and the container tests for the lines in *Deferred lines*. Gate: *Done when* holds.
 
-Container tests, the ManagementService stub, an own OPC UA test server, and load tests come later. Each gets its own plan update when it is needed.
+Load tests and an own OPC UA test server come later, under their own plan updates.
+
+## Unit-only lines
+
+Accepted by the owner on 2026-12-16. Each line is fully covered by unit tests, and a system test would add nothing that the unit tests and the end-to-end cases do not already show.
+
+- **FDS-OPC-02.1–02.8, 02.12, 02.13 (settings validation):** pure rules on the settings. One invalid setting is shown end to end in IT-SVC-08.
+- **FDS-OPC-03.1–03.5, 03.8 (defaults):** pure rules. Every system test sets all settings explicitly, so a default never shows from outside.
+- **FDS-OPC-07.6, 07.7, 07.8 (certificate validity and expiry):** periods of 12 months, 7 days, and 30 days. These need `FakeTimeProvider`.
+- **FDS-OPC-13.1–13.6 (change filtering):** a matrix of cases on values. The end-to-end path is shown in IT-OPC-34.
+- **FDS-OPC-14.6, 14.15 (scaling outside the raw range, partial ranges):** arithmetic and a rule shown end to end in IT-OPC-53 and IT-OPC-42.
+- **FDS-OPC-19.6 (one failing value does not stop the others):** a value cannot be made to fail from outside without replacing a service component.
+
+## Deferred lines
+
+Accepted by the owner on 2026-12-16, with the ManagementService stub and the container tests inside the closing scope (phase 5).
+
+- **ManagementService stub** (recommended inside the closing scope):
+  - FDS-OPC-01.2: configuration over HTTPS.
+  - FDS-OPC-01.6: no other configuration source in production.
+  - FDS-OPC-19.7: ManagementService does not answer within 5000 ms.
+- **Container tests** (recommended inside the closing scope):
+  - FDS-OPC-07.5: the same certificate after the container is re-created.
+  - FDS-OPC-20.6: restart on failed liveness only.
+  - FDS-OPC-22.2: runs as a container image.
+- **Performance** (outside the closing scope, D-6): FDS-OPC-22.4, 22.5, 22.6, 22.8, 22.10, 22.11.
+- **Own OPC UA test server** (outside the closing scope, D-2):
+  - FDS-OPC-09.3: user certificate login, IT-OPC-22.
+  - FDS-OPC-23.10: the server revises the keep-alive.
+
+The stub and the container tests are built in phase 5, and their lines then become System-tested.
+
+## Service-level test cases
+
+Cases for FDS lines that do not show on the OPC UA interface: the broker side, device state reporting, metrics, logging, error handling, and Misconfigured. They use the same rig, rules, and standard device settings as [`opc-ua-integration-test-plan.md`](opc-ua-integration-test-plan.md). The broker link runs through Toxiproxy (`ServiceBrokerUri`), so a test can delay or cut it. IDs are permanent.
+
+### K. Startup and configuration
+
+**IT-SVC-01 Startup state and configuration from appsettings** — Ready
+- FDS: 01.1, 01.7, 17.1
+- Steps: start the service with 3 tags.
+- Pass:
+  - The first state-change log entry starts from Stopped.
+  - All 3 tags from the test's JSON file publish values.
+- Note: also tag every other System test with 01.1 and 01.7, because every test relies on them.
+
+**IT-SVC-02 One device per instance** — Ready
+- FDS: 22.1
+- Steps: start 2 service instances with different device IDs and different tags, on the same broker.
+- Pass: each instance publishes state messages for its own device ID only, and values for its own tags only.
+
+**IT-SVC-03 Maximum tag count** — Verify (1,000 nodes in the node file)
+- FDS: 22.9
+- Setup: 1,000 active tags on 1,000 nodes.
+- Pass:
+  - Connected.
+  - The first value of each of the 1,000 tags is published within 10 s of Connected.
+
+### L. Credentials
+
+**IT-SVC-04 Credential not taken from the device settings** — Ready
+- FDS: 04.2
+- Setup: authentication UserName. The user name and password are placed in `Device:Settings`, and the secret store is empty.
+- Pass: Misconfigured, with an error naming the missing credential item.
+
+**IT-SVC-05 Credential not written to disk** — Ready
+- FDS: 04.4
+- Steps: run the user name case (IT-OPC-21) to Connected, then stop.
+- Pass: no file under the content root or the PKI folder contains the password, searched as UTF-8 and as UTF-16.
+
+### M. Misconfigured and load failures
+
+All cases change the test's JSON file while the service runs. The service reads the configuration again after each reconnect period while Misconfigured (FDS-OPC-17.21).
+
+**IT-SVC-08 Invalid settings** — Ready
+- FDS: 17.8, 19.2, 19.3
+- Setup: publishing interval 0.
+- Pass:
+  - Misconfigured.
+  - No session on OPC PLC.
+  - The validation is retried after each reconnect period (log entries 500 ms ± 250 ms apart).
+  - The host stays running.
+
+**IT-SVC-09 Valid configuration loaded while Misconfigured** — Ready
+- FDS: 17.18, 17.21
+- Steps: start with publishing interval 0, then fix it in the JSON file.
+- Pass: Connecting within 1 reconnect period (+ 500 ms), then Connected.
+
+**IT-SVC-10 Valid configuration loaded while Misconfigured and stopped** — Ready
+- FDS: 17.19
+- Steps: start with publishing interval 0, send a stop command, then fix the JSON file.
+- Pass: Stopped, and no session.
+
+**IT-SVC-11 Disabled device loaded while Misconfigured** — Ready
+- FDS: 17.20
+- Steps: start with publishing interval 0, then fix it and disable the device.
+- Pass: Stopped, and no session.
+
+**IT-SVC-12 Configuration cannot be loaded at start** — Ready
+- FDS: 17.23, 19.1, 19.3
+- Setup: no `Device` section in the JSON file.
+- Pass:
+  - Faulted.
+  - Load attempts are 5000 ms (± 500 ms) apart, because no configuration was ever loaded.
+  - The host stays running.
+  - After the `Device` section is added, Connected.
+
+**IT-SVC-13 Load failure after a loaded configuration** — Ready
+- FDS: 19.1
+- Setup: reconnect period 1000 ms.
+- Steps: connect, then remove the `Device` section and send a device configuration change message.
+- Pass: load attempts are 1000 ms (± 250 ms) apart, the reconnect period of the last loaded configuration.
+
+### N. Device state reporting
+
+**IT-SVC-15 State change logged and published** — Blocked by SDS-OPC-131
+- FDS: 18.1, 18.2
+- Steps: connect, then disable the OPC PLC proxy.
+- Pass:
+  - Every state change is logged with the previous and the new state.
+  - Every state change, including Connecting at startup, has a state message within 1 s.
+
+**IT-SVC-16 Periodic state message** — Ready
+- FDS: 18.3
+- Steps: stay Connected for 10 s.
+- Pass: no gap between state messages is longer than 1 s (+ 200 ms).
+
+### O. Publishing and the broker
+
+**IT-SVC-20 Value published on change** — Ready
+- FDS: 15.1
+- Steps: change one value 5 times.
+- Pass: 5 value-changed messages, in order.
+
+**IT-SVC-21 Slow broker acknowledgements** — Ready
+- FDS: 15.4
+- Setup: a 10 s latency toxic on the broker link. One tag changes every 100 ms.
+- Pass: after the toxic is removed, no gap between consecutive source timestamps of the published values is longer than 1 publishing interval (+ 50 ms).
+
+**IT-SVC-22 Current values after a broker outage** — Ready
+- FDS: 15.8, 20.8
+- Steps: connect with 5 tags, disable the broker link for 5 s, then enable it.
+- Pass:
+  - After the broker is back, the current value of every tag is published, including tags that did not change.
+  - Exactly 1 log entry at severity Error for the outage.
+
+**IT-SVC-23 Value queue overflow** — Ready
+- FDS: 15.9, 15.10, 15.11, 15.12
+- Setup: `Publishing:QueueCapacity` 100. Disable the broker link while 5 tags change every 100 ms.
+- Steps: wait until more than 100 values are queued, then enable the broker link.
+- Pass:
+  - The published values after recovery are the newest ones, so the oldest were discarded.
+  - Exactly 1 Warning naming the device when the discarding starts.
+  - No further entries about discarded values during the episode.
+  - 1 Warning at the end with the number of discarded values.
+- Verify: whether a broker outage fills the value queue, or values are dropped before it. If before, the case needs a slow-broker toxic instead.
+
+### P. Logging and metrics
+
+**IT-SVC-25 Every error is a structured log entry** — Ready
+- FDS: 20.2
+- Steps: run IT-SVC-08 and IT-OPC-41.
+- Pass: every captured Error entry has a message template and the device name as a property.
+
+**IT-SVC-26 Metrics** — Ready
+- FDS: 21.1, 21.2, 21.3, 21.4
+- Steps: connect with 3 changing tags for 5 s, then cause 1 error with an unknown node.
+- Pass:
+  - The device state metric shows Connected.
+  - The published-values counter equals the number of value-changed messages received.
+  - The publish latency metric has values.
+  - The error count is ≥ 1.
 
 ## Decisions
 
@@ -149,3 +346,9 @@ Owner decisions of 2026-12-15:
 Added by this plan:
 
 - **Configuration source:** tests use the Development appsettings source. A ManagementService stub is built only when its lines are tested.
+
+Owner decisions of 2026-12-16:
+
+- **Unit-only and deferred lists:** accepted. The ManagementService stub and the container tests are inside the closing scope.
+- **FDS-OPC-14.13:** an empty localized text is published as an empty string.
+- **Spec batch (phase 2):** approved, although the FDS and the SDS are In Review.
