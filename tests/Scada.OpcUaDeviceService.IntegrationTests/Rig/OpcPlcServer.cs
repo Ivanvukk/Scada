@@ -11,13 +11,14 @@ public sealed class OpcPlcServer : IAsyncDisposable
     private readonly RigFixture _rig;
     private readonly bool _ownedByTest;
 
-    internal OpcPlcServer(RigFixture rig, IContainer container, byte[] certificate, string proxyName, string serviceEndpointUrl,
+    internal OpcPlcServer(RigFixture rig, IContainer container, byte[] certificate, string proxyName, int proxyPort, string serviceEndpointUrl,
         string directEndpointUrl, bool ownedByTest)
     {
         Certificate = certificate;
         _rig = rig;
         Container = container;
         ProxyName = proxyName;
+        ProxyPort = proxyPort;
         ServiceEndpointUrl = serviceEndpointUrl;
         DirectEndpointUrl = directEndpointUrl;
         _ownedByTest = ownedByTest;
@@ -31,6 +32,12 @@ public sealed class OpcPlcServer : IAsyncDisposable
 
     /// <summary>Name of the Toxiproxy proxy between the service and this OPC PLC.</summary>
     public string ProxyName { get; }
+
+    /// <summary>Port of this OPC PLC's proxy inside the rig network.</summary>
+    public int ProxyPort { get; }
+
+    /// <summary>Endpoint URL a service container on the rig network uses: this OPC PLC through Toxiproxy's container alias.</summary>
+    public string NetworkEndpointUrl => string.Create(CultureInfo.InvariantCulture, $"opc.tcp://{RigFixture.ContainerProxyAlias}:{ProxyPort}");
 
     /// <summary>Endpoint URL the service uses: this OPC PLC through Toxiproxy.</summary>
     public string ServiceEndpointUrl { get; }

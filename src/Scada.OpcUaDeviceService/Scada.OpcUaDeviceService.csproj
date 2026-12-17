@@ -37,5 +37,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Scada.Domain\Scada.Domain.csproj" />
+    <!-- SDS-OPC-339 — Probe published next to the service, so it is in the image -->
+    <ProjectReference Include="..\Scada.HealthProbe\Scada.HealthProbe.csproj" />
   </ItemGroup>
 </Project>

@@ -7,7 +7,7 @@ namespace Scada.OpcUaDeviceService.Tests.Deployment;
 public sealed class ShippedFilesTests
 {
     private const string ProjectFile = "src/Scada.OpcUaDeviceService/Scada.OpcUaDeviceService.csproj";
-    private const string Manifest = "deploy/opcua-device-service/opcua-device.yaml";
+    private const string ComposeFile = "deploy/opcua-device-service/compose.yaml";
 
     private static string Property(string name)
         => XDocument.Parse(RepoFiles.Read(ProjectFile)).Descendants(name).Single().Value;
@@ -71,14 +71,35 @@ public sealed class ShippedFilesTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-20.6")]
-    [Trait("Requirement", "SDS-OPC-146")]
-    public void Deployment_restarts_on_failed_liveness_only()
+    [Trait("Requirement", "SDS-OPC-337")]
+    [Trait("Requirement", "SDS-OPC-338")]
+    public void Compose_healthcheck_runs_the_liveness_probe_and_nothing_references_readiness()
     {
-        var manifest = RepoFiles.Read(Manifest);
+        var compose = RepoFiles.Read(ComposeFile);
 
-        Assert.Matches(@"livenessProbe:\s+httpGet:\s+path: /health/live", manifest);
-        Assert.Matches(@"readinessProbe:\s+httpGet:\s+path: /health/ready", manifest);
-        Assert.DoesNotMatch(@"livenessProbe:\s+httpGet:\s+path: /health/ready", manifest);
+        Assert.Matches(@"\n    healthcheck:\n      test: \[""CMD"", ""dotnet"", ""/app/Scada\.HealthProbe\.dll""\]\n", compose);
+        Assert.DoesNotContain("/health/ready", compose);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-20.6")]
+    [Trait("Requirement", "SDS-OPC-340")]
+    public void Compose_healthcheck_keeps_the_default_timings()
+    {
+        var compose = RepoFiles.Read(ComposeFile);
+
+        foreach (var key in new[] { "interval:", "timeout:", "retries:", "start_period:", "start_interval:" })
+        {
+            Assert.DoesNotContain(key, compose);
+        }
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-19.5")]
+    [Trait("Requirement", "SDS-OPC-341")]
+    public void Compose_service_stops_with_a_grace_period_of_30_s()
+    {
+        Assert.Matches(@"\n    stop_grace_period: 30s\n", RepoFiles.Read(ComposeFile));
     }
 
     [Fact]
@@ -86,15 +107,32 @@ public sealed class ShippedFilesTests
     [Trait("Requirement", "FDS-OPC-08.6")]
     [Trait("Requirement", "SDS-OPC-49")]
     [Trait("Requirement", "SDS-OPC-50")]
-    public void Deployment_keeps_the_pki_on_a_per_device_volume_with_a_fixed_host_name()
+    [Trait("Requirement", "SDS-OPC-342")]
+    public void Compose_keeps_the_pki_on_a_per_device_named_volume_with_a_fixed_host_name()
     {
-        var manifest = RepoFiles.Read(Manifest);
+        var compose = RepoFiles.Read(ComposeFile);
 
-        Assert.Matches(@"kind: PersistentVolumeClaim\s+metadata:\s+name: opcua-device-01-pki", manifest);
-        Assert.Matches(@"name: OpcUa__PkiRoot\s+value: /var/lib/scada/pki", manifest);
-        Assert.Matches(@"mountPath: /var/lib/scada/pki", manifest);
-        Assert.Matches(@"claimName: opcua-device-01-pki", manifest);
-        Assert.Matches(@"\n\s+hostname: opcua-device-01\n", manifest);
+        Assert.Matches(@"\n  opcua-device-01:\n    image: scada/opcua-device-service:", compose);
+        Assert.Matches(@"\n    hostname: opcua-device-01\n", compose);
+        Assert.Matches(@"\n      OpcUa__PkiRoot: /home/app/pki\n", compose);
+        Assert.Matches(@"\n      - opcua-device-01-pki:/home/app\n", compose);
+        Assert.Matches(@"\nvolumes:\n(  #.*\n)?  opcua-device-01-pki:\n", compose);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-01.2")]
+    [Trait("Requirement", "FDS-OPC-15.1")]
+    [Trait("Requirement", "SDS-OPC-02")]
+    [Trait("Requirement", "SDS-OPC-03")]
+    [Trait("Requirement", "SDS-OPC-248")]
+    public void Compose_takes_device_id_management_url_and_broker_uri_from_placeholders()
+    {
+        var compose = RepoFiles.Read(ComposeFile);
+
+        // No value in the file: each comes from the environment or an env file that is not committed.
+        Assert.Matches(@"\n      Device__Id: \$\{OPCUA_DEVICE_01_ID:\?", compose);
+        Assert.Matches(@"\n      ManagementService__BaseUrl: \$\{MANAGEMENT_SERVICE_BASE_URL:\?", compose);
+        Assert.Matches(@"\n      RabbitMq__Uri: \$\{RABBITMQ_URI:\?", compose);
     }
 
     [Fact]

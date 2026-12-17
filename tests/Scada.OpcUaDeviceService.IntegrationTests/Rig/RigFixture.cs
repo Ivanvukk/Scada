@@ -25,6 +25,12 @@ public sealed class RigFixture : IAsyncLifetime
     /// <summary>Network alias of Toxiproxy.</summary>
     public const string ToxiproxyAlias = "toxiproxy";
 
+    /// <summary>
+    /// Second network alias of Toxiproxy, which a service container on the rig network dials. It is in each default OPC PLC
+    /// certificate but not in <c>--cdn</c>, so OPC PLC does not advertise it and the service stays on the proxy port.
+    /// </summary>
+    public const string ContainerProxyAlias = "proxy";
+
     /// <summary>Port of OPC PLC inside the network.</summary>
     public const int OpcPlcPort = 50000;
 
@@ -80,6 +86,12 @@ public sealed class RigFixture : IAsyncLifetime
     /// <summary>Broker URI the test consumer uses: RabbitMQ directly.</summary>
     public Uri DirectBrokerUri { get; private set; } = null!;
 
+    /// <summary>Broker URI a service container on the rig network uses: RabbitMQ directly, by its network alias.</summary>
+    public Uri NetworkBrokerUri => new UriBuilder(DirectBrokerUri) { Host = RabbitMqAlias, Port = RabbitMqBuilder.RabbitMqPort }.Uri;
+
+    /// <summary>The rig's Docker network, for a service container.</summary>
+    internal INetwork Network => _network ?? throw new InvalidOperationException("Rig not started.");
+
     /// <inheritdoc />
     public async Task InitializeAsync()
     {
@@ -95,7 +107,7 @@ public sealed class RigFixture : IAsyncLifetime
             .Build();
         _toxiproxy = new ToxiproxyBuilder(TestImages.Toxiproxy)
             .WithNetwork(_network)
-            .WithNetworkAliases(ToxiproxyAlias)
+            .WithNetworkAliases(ToxiproxyAlias, ContainerProxyAlias)
             .Build();
         await Task.WhenAll(_rabbitMq.StartAsync(), _toxiproxy.StartAsync());
 
@@ -174,7 +186,7 @@ public sealed class RigFixture : IAsyncLifetime
     }
 
     private Task<OpcPlcServer> StartServerAsync(bool ownedByTest, params string[] extraOptions)
-        => StartServerAsync(ownedByTest, alias => ServerCertificate.Create(alias, [ToxiproxyAlias, "localhost"]), new Dictionary<string, byte[]>(),
+        => StartServerAsync(ownedByTest, alias => ServerCertificate.Create(alias, [ToxiproxyAlias, ContainerProxyAlias, "localhost"]), new Dictionary<string, byte[]>(),
             extraOptions);
 
     private async Task<OpcPlcServer> StartServerAsync(bool ownedByTest, Func<string, ServerCertificate> makeCertificate,
@@ -195,7 +207,7 @@ public sealed class RigFixture : IAsyncLifetime
 
         var proxyPort = FirstOpcPlcProxyPort + index;
         await Proxies.CreateProxyAsync(alias, proxyPort, $"{alias}:{OpcPlcPort}");
-        var server = new OpcPlcServer(this, container, certificate.Der, alias,
+        var server = new OpcPlcServer(this, container, certificate.Der, alias, proxyPort,
             string.Create(CultureInfo.InvariantCulture, $"opc.tcp://{_toxiproxy!.Hostname}:{_toxiproxy.GetMappedPublicPort(proxyPort)}"),
             string.Empty, ownedByTest);
         server.RefreshDirectEndpoint();

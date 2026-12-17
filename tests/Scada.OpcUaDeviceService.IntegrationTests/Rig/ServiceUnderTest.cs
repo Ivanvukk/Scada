@@ -14,7 +14,8 @@ using Xunit.Abstractions;
 namespace Scada.OpcUaDeviceService.IntegrationTests.Rig;
 
 /// <summary>
-/// The real service host, started in the test process from <see cref="OpcUaDeviceServiceHost"/> in environment Development.
+/// The real service host, started in the test process from <see cref="OpcUaDeviceServiceHost"/>, in environment Development
+/// unless <see cref="ServiceStartOptions.Environment"/> names another.
 /// The test only adds a log capture provider, a metrics observer, and its secret store. It replaces no service component,
 /// except that <see cref="ServiceStartOptions.ValueQueueCapacity"/> builds the value pipeline with a smaller capacity.
 /// </summary>
@@ -120,7 +121,7 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
         // configuration arrays merge by index, and the Tags of appsettings.Development.json would leak into the test.
         var builder = OpcUaDeviceServiceHost.CreateBuilder(
         [
-            "--environment=Development",
+            $"--environment={options.Environment}",
             $"--contentRoot={root.Path}",
             "--urls=http://127.0.0.1:0"
         ]);
@@ -226,6 +227,12 @@ internal sealed record LoggedConnectionEvent(DateTimeOffset At, string Outcome);
 /// </summary>
 internal sealed record ServiceStartOptions
 {
+    /// <summary>
+    /// Host environment. Development by default, where the JSON file is the configuration source. Production loads the
+    /// configuration from <c>ManagementService:BaseUrl</c>, which the test sets in <see cref="ExtraConfiguration"/>.
+    /// </summary>
+    public string Environment { get; init; } = Microsoft.Extensions.Hosting.Environments.Development;
+
     /// <summary>Whether OPC PLC's certificate is copied to <c>{PkiRoot}/trusted</c> before start. On by default.</summary>
     public bool TrustServer { get; init; } = true;
 

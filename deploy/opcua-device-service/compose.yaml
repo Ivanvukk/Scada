@@ -1,0 +1,33 @@
+# OPC UA device service for Docker Compose, one service per device.
+# Copy the "opcua-device-01" service and its volume per device, and give each copy its own host name and volume.
+# Values come from the environment or from an env file next to this file that is never committed:
+#   OPCUA_DEVICE_01_ID, MANAGEMENT_SERVICE_BASE_URL, RABBITMQ_URI
+
+services:
+
+  opcua-device-01:
+    image: scada/opcua-device-service:latest
+    # SDS-OPC-50 — Fixed host name per device container
+    hostname: opcua-device-01
+    environment:
+      # SDS-OPC-03 — Device id per container
+      Device__Id: ${OPCUA_DEVICE_01_ID:?set OPCUA_DEVICE_01_ID}
+      # SDS-OPC-02 — HTTPS base URL of ManagementService
+      ManagementService__BaseUrl: ${MANAGEMENT_SERVICE_BASE_URL:?set MANAGEMENT_SERVICE_BASE_URL}
+      # SDS-OPC-248 — Broker URI with credentials from the environment only
+      RabbitMq__Uri: ${RABBITMQ_URI:?set RABBITMQ_URI}
+      # SDS-OPC-342 — PKI root inside the mounted volume
+      OpcUa__PkiRoot: /home/app/pki
+    volumes:
+      # SDS-OPC-49, SDS-OPC-342 — Per-device named volume on the app user's home
+      # Mounted on /home/app, not /home/app/pki: Docker creates a missing mount point owned by root, so app could not write it.
+      - opcua-device-01-pki:/home/app
+    # SDS-OPC-337, SDS-OPC-340 — Liveness probe with Compose default timings
+    healthcheck:
+      test: ["CMD", "dotnet", "/app/Scada.HealthProbe.dll"]
+    # SDS-OPC-341 — Grace period for a shutdown against a silent server
+    stop_grace_period: 30s
+
+volumes:
+  # SDS-OPC-49 — Per-device named volume for the PKI root
+  opcua-device-01-pki:

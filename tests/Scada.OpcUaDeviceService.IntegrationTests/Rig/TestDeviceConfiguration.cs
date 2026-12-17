@@ -128,20 +128,7 @@ internal sealed record TestDeviceConfiguration
             tags.Add(json);
         }
 
-        var settings = new JsonObject
-        {
-            ["EndpointUrl"] = EndpointUrl,
-            ["SecurityMode"] = SecurityMode.ToString(),
-            ["PublishingInterval"] = PublishingInterval,
-            ["SessionTimeout"] = SessionTimeout,
-            ["SilenceLimit"] = SilenceLimit,
-            ["AutoAcceptUntrustedCertificates"] = AutoAcceptUntrustedCertificates
-        };
-        foreach (var (key, value) in ExtraSettings)
-        {
-            settings[key] = value;
-        }
-
+        var settings = Settings();
         var device = new JsonObject
         {
             ["Id"] = DeviceId,
@@ -175,5 +162,68 @@ internal sealed record TestDeviceConfiguration
         }
 
         File.WriteAllText(path, root.ToJsonString(JsonOptions));
+    }
+
+    /// <summary>
+    /// Returns the body of ManagementService's configuration endpoint for this device (ADR-0002 sections 1 and 5):
+    /// camelCase fields, enums as integers, and <c>device.settings</c> as a JSON string.
+    /// </summary>
+    public string ManagementServiceDocument()
+    {
+        var tags = new JsonArray();
+        foreach (var tag in Tags)
+        {
+            tags.Add(new JsonObject
+            {
+                ["id"] = tag.Id,
+                ["name"] = tag.Name,
+                ["tagType"] = (int)tag.TagType,
+                ["dataAccess"] = (int)tag.DataAccess,
+                ["dataType"] = (int)tag.DataType,
+                ["deviceId"] = DeviceId,
+                ["address"] = tag.Address,
+                ["rawMin"] = tag.RawMin,
+                ["rawMax"] = tag.RawMax,
+                ["scaledMin"] = tag.ScaledMin,
+                ["scaledMax"] = tag.ScaledMax,
+                ["scanRate"] = tag.ScanRate,
+                ["deadband"] = tag.Deadband,
+                ["isEnabled"] = tag.IsEnabled
+            });
+        }
+
+        var device = new JsonObject
+        {
+            ["id"] = DeviceId,
+            ["name"] = DeviceName,
+            ["deviceType"] = (int)DeviceType,
+            ["isEnabled"] = IsEnabled,
+            ["reconnectPeriod"] = ReconnectPeriod,
+            ["authentication"] = (int)Authentication,
+            ["credentialId"] = CredentialId,
+            ["settings"] = Settings().ToJsonString()
+        };
+
+        return new JsonObject { ["device"] = device, ["tags"] = tags }.ToJsonString();
+    }
+
+    /// <summary>The OPC UA settings of the device, with <see cref="ExtraSettings"/>.</summary>
+    private JsonObject Settings()
+    {
+        var settings = new JsonObject
+        {
+            ["EndpointUrl"] = EndpointUrl,
+            ["SecurityMode"] = SecurityMode.ToString(),
+            ["PublishingInterval"] = PublishingInterval,
+            ["SessionTimeout"] = SessionTimeout,
+            ["SilenceLimit"] = SilenceLimit,
+            ["AutoAcceptUntrustedCertificates"] = AutoAcceptUntrustedCertificates
+        };
+        foreach (var (key, value) in ExtraSettings)
+        {
+            settings[key] = value;
+        }
+
+        return settings;
     }
 }
