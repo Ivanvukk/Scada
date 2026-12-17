@@ -1,10 +1,11 @@
-import { Button, MessageBar, MessageBarBody, Title1 } from "@fluentui/react-components";
+import { Button, MessageBar, MessageBarBody } from "@fluentui/react-components";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { getDevice } from "../api/devicesApi";
 import type { DeviceDto } from "../api/types";
 import { UnreachableBanner } from "../errors/UnreachableBanner";
 import { useResultFeedback } from "../errors/useResultFeedback";
+import { PageHeader, PageStack } from "../PageHeader";
 import { texts } from "../texts";
 import { DeviceItems } from "./DeviceItems";
 
@@ -46,23 +47,31 @@ export function DeviceDetailPage() {
   }, [deviceId, saved, report]);
 
   return (
-    <>
-      <Title1 as="h1">{texts.deviceDetails}</Title1>
+    <PageStack>
+      {
+        // SDS-UI-69 — Device name as title, Edit and Back actions
+        <PageHeader
+          title={device?.name ?? texts.deviceDetails}
+          actions={
+            <>
+              {device !== undefined && (
+                // SDS-UI-21 — Open the edit form of this device
+                <Button appearance="primary" onClick={() => navigate(`/devices/${device.id}/edit`)}>
+                  {texts.edit}
+                </Button>
+              )}
+              <Button onClick={() => navigate("/devices")}>{texts.backToDevices}</Button>
+            </>
+          }
+        />
+      }
       <UnreachableBanner show={unreachable} />
       {notFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.deviceNotFound}</MessageBarBody>
         </MessageBar>
       )}
-      {device !== undefined && (
-        <>
-          <DeviceItems device={device} />
-          {
-            // SDS-UI-21 — Open the edit form of this device
-            <Button onClick={() => navigate(`/devices/${device.id}/edit`)}>{texts.edit}</Button>
-          }
-        </>
-      )}
-    </>
+      {device !== undefined && <DeviceItems device={device} />}
+    </PageStack>
   );
 }

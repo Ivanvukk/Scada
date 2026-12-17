@@ -10,7 +10,6 @@ import {
   MessageBar,
   MessageBarBody,
   Text,
-  Title1,
   createTableColumn,
   type TableColumnDefinition,
 } from "@fluentui/react-components";
@@ -23,8 +22,10 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { UnreachableBanner } from "../errors/UnreachableBanner";
 import { useResultFeedback } from "../errors/useResultFeedback";
 import { compareOrdinal } from "../ordinal";
+import { PageHeader, PageStack } from "../PageHeader";
 import { lastPage, pageOf, Pager } from "../Pager";
 import { texts } from "../texts";
+import { DeviceTypePicker } from "./DeviceTypePicker";
 
 /** List of all stored devices. */
 // SDS-UI-14 — Device list in a Fluent DataGrid
@@ -35,6 +36,7 @@ export function DeviceListPage() {
   const [page, setPage] = useState(0);
   const [toDelete, setToDelete] = useState<DeviceDto | undefined>(undefined);
   const [deviceNotFound, setDeviceNotFound] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   // SDS-UI-14 — Load GET /api/devices
   const load = useCallback(async () => {
@@ -94,6 +96,7 @@ export function DeviceListPage() {
       createTableColumn<DeviceDto>({
         columnId: "isEnabled",
         renderHeaderCell: () => texts.deviceItems.isEnabled,
+        // SDS-UI-87 — Enabled flag as Yes or No
         renderCell: (device) => (device.isEnabled ? texts.yes : texts.no),
       }),
       createTableColumn<DeviceDto>({
@@ -108,20 +111,24 @@ export function DeviceListPage() {
   const shownPage = Math.min(page, lastPage(devices?.length ?? 0));
 
   return (
-    <>
-      <Title1 as="h1">{texts.deviceList}</Title1>
+    <PageStack>
+      {
+        // SDS-UI-68, SDS-UI-76 — Devices title, New device opens the type picker
+        <PageHeader
+          title={texts.deviceList}
+          actions={
+            <Button appearance="primary" onClick={() => setPicking(true)}>
+              {texts.deviceNew}
+            </Button>
+          }
+        />
+      }
       <UnreachableBanner show={unreachable} />
       {deviceNotFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.deviceNotFound}</MessageBarBody>
         </MessageBar>
       )}
-      {
-        // SDS-UI-19 — Open the new device form
-        <Button appearance="primary" onClick={() => navigate("/devices/new")}>
-          {texts.deviceNew}
-        </Button>
-      }
       {
         // SDS-UI-17 — Empty list text
         devices?.length === 0 && <Text as="p">{texts.noDeviceStored}</Text>
@@ -155,6 +162,17 @@ export function DeviceListPage() {
         onConfirm={() => void confirmDelete()}
         onCancel={() => setToDelete(undefined)}
       />
-    </>
+      {
+        // SDS-UI-76 — A choice opens the new device form, Cancel stays
+        <DeviceTypePicker
+          open={picking}
+          onChoose={(deviceType) => {
+            setPicking(false);
+            navigate(`/devices/new?type=${deviceType}`);
+          }}
+          onCancel={() => setPicking(false)}
+        />
+      }
+    </PageStack>
   );
 }

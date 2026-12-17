@@ -9,6 +9,20 @@ export const texts = {
   tagNew: "New tag",
   tagDetails: "Tag",
   tagEdit: "Edit tag",
+  tabs: {
+    devices: "Devices",
+    tags: "Tags",
+  },
+  backToDevices: "Back to devices",
+  chooseDeviceType: "Choose a device type",
+  deviceTypeDescriptions: {
+    0: "Simulated values for tests and demos",
+    1: "OPC UA server over TCP",
+    2: "Modbus TCP device",
+  } as Readonly<Record<number, string>>,
+  noDeviceTypeChosen: "No device type chosen",
+  change: "Change",
+  choose: "Choose",
   deviceItems: {
     name: "Name",
     description: "Description",
@@ -19,6 +33,46 @@ export const texts = {
     credentialId: "Credential ID",
     settings: "Settings",
   },
+  // SDS-UI-96 — Labels of the OPC UA settings items
+  settingsItems: {
+    endpointUrl: "Endpoint URL",
+    securityMode: "Security mode",
+    securityPolicy: "Security policy",
+    interfaceProfile: "Interface profile",
+    publishingInterval: "Publishing interval (ms)",
+    sessionTimeout: "Session timeout (ms)",
+    silenceLimit: "Silence limit (ms)",
+    queueSize: "Queue size",
+    autoAcceptUntrustedCertificates: "Auto-accept untrusted certificates",
+    discardOldest: "Discard oldest",
+  },
+  // SDS-UI-97 — Help of each settings item, mirrors OpcUaSettings.Validate
+  settingsHelp: {
+    endpointUrl:
+      "Address of the OPC UA server. Values: an absolute URL with the scheme opc.tcp, https, opc.https, or opc.wss, for example opc.tcp://host:4840. Default: none, it must be set.",
+    securityMode:
+      "Message security towards the server, the most secure matching endpoint is chosen. Values: None, Sign, SignAndEncrypt. Default: SignAndEncrypt.",
+    securityPolicy:
+      "Security policy of the secure channel, Not set keeps the policy of the chosen endpoint. Values: Not set, Basic256 (required by EUROMAP 77). Default: Not set.",
+    interfaceProfile:
+      "Companion specification the device follows. Values: None (general OPC UA), Euromap77 (injection moulding machine to MES). Default: None.",
+    publishingInterval:
+      "Interval at which the server sends subscription notifications. Values: a whole number greater than 0. Unit: ms. Default: 500.",
+    sessionTimeout: "Timeout of the session with the server. Values: a whole number greater than 0. Unit: ms. Default: 60000.",
+    silenceLimit:
+      "Longest time without a notification or keep-alive from the server before the connection counts as lost. Values: a whole number greater than 1000 and greater than 2 × publishing interval. Unit: ms. Default: 2000.",
+    queueSize:
+      "Server queue size for every monitored item, empty keeps the server default. Values: a whole number from 0 to 4294967295. Default: Not set.",
+    autoAcceptUntrustedCertificates:
+      "Accepts untrusted server certificates automatically. Use only for development. Values: On, Off. Default: Off.",
+    discardOldest:
+      "Value that every monitored item queue drops when full. Values: Not set (server default), Yes (oldest value), No (newest value). Default: Not set.",
+  },
+  // SDS-UI-99 — Text of a missing settings item
+  settingsDefault: (value: string) => `Default (${value})`,
+  settingsNotSet: "Not set",
+  switchOn: "On",
+  switchOff: "Off",
   yes: "Yes",
   no: "No",
   actions: "Actions",

@@ -6,13 +6,13 @@ project: Scada.ManagementService
 parents: [configuration-ui.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
+version: 0.7.0
 last_updated: 2026-12-17
 ---
 
 # Configuration UI — Software Design
 
-The configuration UI [PROPOSED] is a React single-page application in TypeScript ([ADR-0003](../../../../docs/adr/0003-configuration-ui-react.md)), built to static files that `Scada.ManagementService` serves, and it calls only the HTTP paths of [device-configuration.sds.md](device-configuration.sds.md). Names below are relative to the UI source folder.
+The configuration UI [PROPOSED] is a React single-page application in TypeScript ([ADR-0003](../../../../docs/adr/0003-configuration-ui-react.md)), built to static files that `Scada.ManagementService` serves, and it calls only the HTTP paths of [device-configuration.sds.md](device-configuration.sds.md). Names below are relative to the UI source folder. Layout intent: [configuration-ui-layout-guide.md](../../../../docs/configuration-ui-layout-guide.md).
 
 ## Design
 
@@ -35,18 +35,71 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-13** (FDS-UI-02.4, 05.5) [PROPOSED] Module `api/enums.ts` shall map each integer value of `DeviceType` to its name, mirroring the enum of `Scada.Domain`.
 
 ### Device screens
-- **SDS-UI-14** (FDS-UI-02.1, 02.4) [PROPOSED] Component `DeviceListPage` shall load `GET /api/devices` and show each device with name, device type name, and enabled flag in a Fluent `DataGrid`.
+- **SDS-UI-14** (FDS-UI-02.1, 02.4) [PROPOSED] Component `DeviceListPage` shall load `GET /api/devices` and show each device with name, device type name, and enabled flag as "Yes" or "No" in a Fluent `DataGrid`.
 - **SDS-UI-15** (FDS-UI-02.5) [PROPOSED] `DeviceListPage` shall sort the loaded devices in the browser by name with an ordinal comparison, as the interface returns them unsorted.
 - **SDS-UI-16** (FDS-UI-02.6) [PROPOSED] `DeviceListPage` shall show 100 devices per page in the browser with Fluent `Button` controls for previous and next, as the interface offers no paging.
 - **SDS-UI-17** (FDS-UI-02.7) [PROPOSED] `DeviceListPage` shall show the text "no device is stored" if the interface returns an empty list.
-- **SDS-UI-18** (FDS-UI-02.2, 02.3) [PROPOSED] Component `DeviceDetailPage` on route `/devices/:deviceId` shall show every item of the device, or the text that the device does not exist on `notFound`.
-- **SDS-UI-19** (FDS-UI-03.1, 08.1) [PROPOSED] Component `DeviceForm` on route `/devices/new` shall offer a Fluent `Field` with `Input` for every device item, including a Fluent `Checkbox` for `isEnabled`.
+- **SDS-UI-18** (FDS-UI-02.2, 02.3) [PROPOSED] Component `DeviceDetailPage` on route `/devices/:deviceId` shall show every item of the device in the grid of SDS-UI-89, or the text that the device does not exist on `notFound`.
+- **SDS-UI-19** (FDS-UI-03.1, 08.1) [PROPOSED] Component `DeviceForm` on route `/devices/new` shall offer a Fluent `Field` for every device item, with the controls of SDS-UI-79 to 85, including a Fluent `Switch` for `isEnabled`.
 - **SDS-UI-20** (FDS-UI-03.2) [PROPOSED] `DeviceForm` shall navigate to `DeviceDetailPage` with the `DeviceDto` of the `201` response after the interface accepts a new device.
-- **SDS-UI-21** (FDS-UI-03.3) [PROPOSED] `DeviceForm` on route `/devices/:deviceId/edit` shall fill every input from `GET /api/devices/{deviceId}`.
+- **SDS-UI-21** (FDS-UI-03.3) [PROPOSED] `DeviceForm` on route `/devices/:deviceId/edit` shall fill every control from `GET /api/devices/{deviceId}`.
 - **SDS-UI-22** (FDS-UI-03.4) [PROPOSED] `DeviceForm` shall send `PUT /api/devices/{deviceId}` and show the returned `DeviceDto` in `DeviceDetailPage` after the interface accepts the change.
 - **SDS-UI-23** (FDS-UI-08.2) [PROPOSED] `DeviceForm` shall send every item of the loaded `DeviceDto` in the `PUT` body, so a change of `isEnabled` alone leaves all other items as stored.
 - **SDS-UI-24** (FDS-UI-04.1, 04.3) [PROPOSED] After the Process engineer confirms in component `ConfirmDialog`, built on the Fluent `Dialog` and naming the device, `DeviceListPage` shall send `DELETE` and reload the list.
 - **SDS-UI-25** (FDS-UI-04.2) [PROPOSED] `DeviceListPage` shall show the text that the device does not exist if the delete result is `notFound`.
+
+### Application shell
+- **SDS-UI-59** (FDS-UI-01.1) [PROPOSED] Component `AppShell` shall be a React Router layout route around all screens, rendering a header bar and an `<Outlet />` below it.
+- **SDS-UI-60** (FDS-UI-01.4) [PROPOSED] The header bar of `AppShell` shall show `texts.appTitle` on the left and a Fluent `TabList` with the tabs "Devices" and "Tags".
+- **SDS-UI-61** (FDS-UI-01.1) [PROPOSED] `AppShell` shall select the tab "Devices" for paths under `/devices` and "Tags" for paths under `/tags`.
+- **SDS-UI-62** (FDS-UI-01.6) [PROPOSED] When the Process engineer selects a tab, `AppShell` shall navigate to `/devices` or `/tags`.
+- **SDS-UI-63** (FDS-UI-01.5) [PROPOSED] The header bar shall use the neutral background tokens of the gray theme with a bottom border of `colorNeutralStroke2`.
+- **SDS-UI-64** (FDS-UI-01.5) [PROPOSED] The content area of `AppShell` shall be left-aligned with a maximum width of 1200 px and padding of `spacingVerticalXXL` and `spacingHorizontalXXL`.
+- **SDS-UI-65** (FDS-UI-01.7) [PROPOSED] The route `/` shall render `<Navigate to="/devices" replace />`.
+- **SDS-UI-92** (FDS-UI-01.5) [PROPOSED] Components shall take styles only from `makeStyles` and Fluent `tokens`, with no `.css` file, no inline `style`, and no literal color.
+
+### Page header and spacing
+- **SDS-UI-66** (FDS-UI-01.5) [PROPOSED] Component `PageHeader({ title, actions })` shall render one row with the title as `Title2` in an `h1` on the left and the actions on the right.
+- **SDS-UI-67** (FDS-UI-01.5) [PROPOSED] Every page shall stack page header, messages, content, and pager in one column with a gap of `spacingVerticalL`.
+- **SDS-UI-68** (FDS-UI-02.1) [PROPOSED] `DeviceListPage` shall give `PageHeader` the title "Devices" and the primary action "New device".
+- **SDS-UI-69** (FDS-UI-02.2) [PROPOSED] `DeviceDetailPage` shall give `PageHeader` the device name as title and the actions "Edit" (primary) and "Back to devices".
+- **SDS-UI-70** (FDS-UI-03.1) [PROPOSED] `DeviceForm` shall give `PageHeader` the title "New device" or "Edit device" and no actions.
+
+### Device type picker
+- **SDS-UI-71** (FDS-UI-03.1) [PROPOSED] Component `DeviceTypePicker` shall be a Fluent `Dialog` titled "Choose a device type" with a grid of Fluent `Card` controls, one per entry of `deviceTypeNames`.
+- **SDS-UI-72** (FDS-UI-03.1) [PROPOSED] The card grid shall use a `makeStyles` CSS grid of `repeat(auto-fill, minmax(…))`, so it shows 3 columns where the width allows.
+- **SDS-UI-73** (FDS-UI-03.1) [PROPOSED] Each card shall show the type name as `Subtitle2` and its line from `texts.deviceTypeDescriptions`.
+- **SDS-UI-74** (FDS-UI-03.1) [PROPOSED] When the Process engineer selects a card, `DeviceTypePicker` shall close and return the type number.
+- **SDS-UI-75** (FDS-UI-03.1) [PROPOSED] When the Process engineer selects "Cancel", `DeviceTypePicker` shall close without a choice.
+- **SDS-UI-76** (FDS-UI-03.1) [PROPOSED] When the Process engineer selects "New device", `DeviceListPage` shall open `DeviceTypePicker` and navigate to `/devices/new?type=<n>` on a choice, or stay on the list on Cancel.
+- **SDS-UI-77** (FDS-UI-03.1, 03.3) [PROPOSED] `DeviceForm` shall show the chosen device type name as text with a "Change" button that opens `DeviceTypePicker`, also on edit.
+- **SDS-UI-78** (FDS-UI-03.1, 10.6) [PROPOSED] If `/devices/new` has no valid `type`, then `DeviceForm` shall show "No device type chosen" with a "Choose" button and still send the form.
+
+### Device form layout
+- **SDS-UI-79** (FDS-UI-03.1) [PROPOSED] `DeviceForm` shall lay out its fields in one column of at most 640 px with a gap of `spacingVerticalM`, using `Input` for name, description, and credential ID.
+- **SDS-UI-80** (FDS-UI-08.1) [PROPOSED] `DeviceForm` shall offer `isEnabled` as a Fluent `Switch`.
+- **SDS-UI-81** (FDS-UI-03.1) [PROPOSED] `DeviceForm` shall offer the reconnect period as `Input type="number"` labelled "Reconnect period (ms)".
+- **SDS-UI-82** (FDS-UI-03.1) [PROPOSED] `DeviceForm` shall offer authentication as a Fluent `Dropdown` of the names in `deviceAuthenticationNames` and send the number.
+- **SDS-UI-83** (FDS-UI-02.4, 03.1) [PROPOSED] Module `api/enums.ts` shall map each authentication value of the device to its name in `deviceAuthenticationNames`: 0 None, 1 UserName, 2 Certificate.
+- **SDS-UI-84** (FDS-UI-03.1, 03.11) [PROPOSED] For a device type without a settings form, or unreadable stored settings, `DeviceForm` shall offer the settings as a Fluent `Textarea` of 8 rows with vertical resize and `fontFamilyMonospace`.
+- **SDS-UI-85** (FDS-UI-03.1) [PROPOSED] `DeviceForm` shall show the buttons "Save" (primary) and "Cancel" left-aligned at the bottom of the form.
+- **SDS-UI-86** (FDS-UI-03.5) [PROPOSED] When the Process engineer selects "Cancel", `DeviceForm` shall go to `DeviceDetailPage` on edit or to `DeviceListPage` on new, and send no request.
+- **SDS-UI-93** (FDS-UI-03.6) [PROPOSED] Module `api/defaultSettings.ts` shall map each `DeviceType` number to its default settings JSON, mirroring the defaults of the settings class of that type, with `{}` for a type without one.
+- **SDS-UI-94** (FDS-UI-03.6) [PROPOSED] When the Process engineer chooses a device type on `/devices/new`, `DeviceForm` shall fill the settings with the indented default JSON of that type, unless the Process engineer has edited the settings.
+- **SDS-UI-95** (FDS-UI-03.7) [PROPOSED] While the device type is OpcUa, `DeviceForm` shall show component `OpcUaSettingsForm` in place of the settings `Textarea`.
+- **SDS-UI-96** (FDS-UI-03.7) [PROPOSED] `OpcUaSettingsForm` shall offer the settings items with the controls listed in section 6 of the layout guide, in that order.
+- **SDS-UI-97** (FDS-UI-03.8) [PROPOSED] `OpcUaSettingsForm` shall label each control with a Fluent `InfoLabel` whose popup shows `texts.settingsHelp` of that item: explanation, allowed values, unit, and default.
+- **SDS-UI-98** (FDS-UI-03.7, 03.6) [PROPOSED] On `/devices/new`, `OpcUaSettingsForm` shall start from the OpcUa entry of `defaultSettings`.
+- **SDS-UI-99** (FDS-UI-03.9) [PROPOSED] On edit, `OpcUaSettingsForm` shall show an item missing from the stored JSON as an empty control with the placeholder or option "Default (<value>)", and omit it when saving unless set.
+- **SDS-UI-100** (FDS-UI-03.10) [PROPOSED] `OpcUaSettingsForm` shall write the stored JSON properties that it does not offer as controls unchanged into the saved settings.
+- **SDS-UI-101** (FDS-UI-03.11) [PROPOSED] If the stored settings do not parse as a JSON object, then `DeviceForm` shall show the `Textarea` of SDS-UI-84 with the stored text instead of `OpcUaSettingsForm`.
+- **SDS-UI-102** (FDS-UI-03.7) [PROPOSED] `DeviceForm` shall send the settings of `OpcUaSettingsForm` as JSON indented by 2 spaces in the `settings` string.
+
+### Readable values
+- **SDS-UI-87** (FDS-UI-02.1) [PROPOSED] `DeviceListPage` shall show the enabled flag as "Yes" or "No".
+- **SDS-UI-88** (FDS-UI-02.4) [PROPOSED] `DeviceDetailPage` shall show the device type and authentication by name, and the enabled flag as "Yes" or "No".
+- **SDS-UI-89** (FDS-UI-02.2) [PROPOSED] `DeviceDetailPage` shall show label and value in a two-column `makeStyles` grid with the labels in `Text weight="semibold"`.
+- **SDS-UI-90** (FDS-UI-02.2) [PROPOSED] `DeviceDetailPage` shall show the settings in a monospace block that keeps line breaks.
 
 ### Tag screens
 - **SDS-UI-26** (FDS-UI-05.1, 05.2) [PROPOSED] Component `TagListPage` shall load `GET /api/tags` and show each tag with name and enabled flag in a Fluent `DataGrid`, including tags of deleted devices.
@@ -112,8 +165,14 @@ type ApiResult<T> =
 - ~~**Q-07**~~ Resolved 2026-12-17 (owner): UI test titles start with the requirement ID, and `tools/spec-trace.py` scans them.
 - ~~**Q-08**~~ Resolved 2026-12-17 (owner): yes, FDS-UI-01.5. Was: Shall the FDS state the visual style (neutral grays, color only for states)? Default: no, it stays an SDS design choice (SDS-UI-52, 53).
 
+- ~~**Q-09**~~ Resolved 2026-12-17 (owner): FDS-UI-01.6 (tabs), 01.7 (root shows the device list), 03.5 and 06.7 (Cancel sends nothing). Was: the FDS did not state tab navigation, the root redirect, or Cancel.
+
 ## Changelog
 - 0.1.0 2026-12-17 @ivu — First draft: SDS-UI-01 to 51 in five groups, Q-01 to Q-07.
 - 0.2.0 2026-12-17 @ivu — Owner decisions: Fluent UI React v9 with gray theme (SDS-UI-51 to 54), Q-01 to Q-07 resolved, Fluent components named in SDS-UI-14, 16, 19, 24, 26, 28, 30, 33, 41, 42, 46, Q-08 added, CI Node install split from 48 into 55.
 - 0.3.0 2026-12-17 @ivu — Q-08 resolved: SDS-UI-52 to 54 implement FDS-UI-01.5. Owner kept fixed sorting by name (15, 29) and accepted own paging code beside `DataGrid` (16, 30).
 - 0.4.0 2026-12-17 @ivu — Owner decisions on risks: server error and any other unmapped status as a toast (08 amended, 56 to 58, FDS-UI-11.2, 11.3), no build check of the enum copy in `api/enums.ts` (13), no paging on the server.
+- 0.5.0 2026-12-17 @ivu — Owner-accepted layout guide: shell, page header, type picker, form controls, readable values (SDS-UI-59 to 90, 92), amended 14, 18, 19, 21, Q-09.
+- 0.5.1 2026-12-17 @ivu — Q-09 resolved: SDS-UI-62, 65, 86 cite FDS-UI-01.6, 01.7, 03.5.
+- 0.6.0 2026-12-18 @ivu — Owner decision: default settings for a new device (SDS-UI-93, 94, FDS-UI-03.6), edit shows the stored settings unchanged.
+- 0.7.0 2026-12-18 @ivu — Owner decision: OPC UA settings form with InfoLabel help (SDS-UI-95 to 102), 84 amended to the types without a form.

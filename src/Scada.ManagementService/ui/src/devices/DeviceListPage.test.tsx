@@ -4,6 +4,7 @@ import { json, stubRoutes } from "../api/fetchDouble";
 import { device } from "../api/testData";
 import type { DeviceDto } from "../api/types";
 import { texts } from "../texts";
+import { cssOf } from "../testCss";
 import { renderAt } from "../testRender";
 
 afterEach(() => {
@@ -22,7 +23,7 @@ async function shownNames(): Promise<string[]> {
 }
 
 describe("DeviceListPage", () => {
-  it("FDS-UI-02.1, FDS-UI-02.4, SDS-UI-14 shows name, device type name, and enabled flag in a DataGrid", async () => {
+  it("FDS-UI-02.1, FDS-UI-02.4, SDS-UI-14, SDS-UI-87 shows name, device type name, and enabled flag in a DataGrid", async () => {
     const calls = stubRoutes({
       "GET /api/devices": () => json(200, [device, { ...named("Press 2", 2), deviceType: 0, isEnabled: false }]),
     });
@@ -179,5 +180,40 @@ describe("DeviceListPage", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: texts.delete }));
 
     expect(await screen.findByText(texts.requestFailed)).toBeTruthy();
+  });
+  it("FDS-UI-02.1, SDS-UI-68 shows the title Devices with the primary action New device in the page header", async () => {
+    stubRoutes({ "GET /api/devices": () => json(200, [device]) });
+
+    renderAt("/devices");
+
+    const heading = await screen.findByRole("heading", { level: 1, name: texts.deviceList });
+    const button = within(heading.parentElement!).getByRole("button", { name: texts.deviceNew });
+    expect(cssOf(button)).toContain("var(--colorBrandBackground)");
+  });
+
+  it("FDS-UI-03.1, SDS-UI-76 New device opens the type picker and a choice opens the form with the type", async () => {
+    stubRoutes({ "GET /api/devices": () => json(200, [device]) });
+    const router = renderAt("/devices");
+
+    fireEvent.click(await screen.findByRole("button", { name: texts.deviceNew }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByText("Modbus"));
+
+    expect(await screen.findByRole("heading", { level: 1, name: texts.deviceNew })).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/devices/new");
+    expect(router.state.location.search).toBe("?type=2");
+    expect(screen.getByLabelText(texts.deviceItems.deviceType).textContent).toContain("Modbus");
+  });
+
+  it("FDS-UI-03.1, SDS-UI-76 Cancel in the type picker stays on the list", async () => {
+    stubRoutes({ "GET /api/devices": () => json(200, [device]) });
+    const router = renderAt("/devices");
+
+    fireEvent.click(await screen.findByRole("button", { name: texts.deviceNew }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: texts.cancel }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.state.location.pathname).toBe("/devices");
+    expect(screen.getByRole("heading", { level: 1, name: texts.deviceList })).toBeTruthy();
   });
 });

@@ -1,5 +1,4 @@
-import { Field } from "@fluentui/react-components";
-import type { ReactElement } from "react";
+import { Field, type FieldProps } from "@fluentui/react-components";
 
 /** Props of {@link FieldError}. */
 export interface FieldErrorProps {
@@ -7,7 +6,8 @@ export interface FieldErrorProps {
   name: string;
   label: string;
   errors: Record<string, string[]> | undefined;
-  children: ReactElement;
+  /** The control, or a render function that applies the field props to a custom control. */
+  children: FieldProps["children"];
 }
 
 /** A Fluent Field that shows the reported messages of its item name. */

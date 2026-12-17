@@ -1,6 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { createMemoryRouter } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { json, stubRoutes } from "./api/fetchDouble";
+import { device, deviceId } from "./api/testData";
 import { App } from "./App";
 import { routes } from "./routes";
 import { texts } from "./texts";
@@ -8,8 +10,8 @@ import { texts } from "./texts";
 const screens: [path: string, title: string][] = [
   ["/devices", texts.deviceList],
   ["/devices/new", texts.deviceNew],
-  ["/devices/0193a2b4-0000-7000-8000-000000000001", texts.deviceDetails],
-  ["/devices/0193a2b4-0000-7000-8000-000000000001/edit", texts.deviceEdit],
+  [`/devices/${deviceId}`, device.name],
+  [`/devices/${deviceId}/edit`, texts.deviceEdit],
   ["/tags", texts.tagList],
   ["/tags/new", texts.tagNew],
   ["/tags/0193a2b4-0000-7000-8000-000000000002", texts.tagDetails],
@@ -21,7 +23,17 @@ function renderAt(path: string) {
 }
 
 describe("App", () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      [`GET /api/devices/${deviceId}`]: () => json(200, device),
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   for (const [path, title] of screens) {
     it(`FDS-UI-01.1, FDS-UI-01.4, SDS-UI-04, SDS-UI-50 route ${path} shows the ${title} screen`, async () => {

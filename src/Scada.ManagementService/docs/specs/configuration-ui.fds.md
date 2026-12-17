@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
 status: Draft
 owner: "@ivu"
-version: 0.5.0
+version: 0.8.0
 last_updated: 2026-12-17
 ---
 
@@ -30,6 +30,8 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-01.3** The configuration UI shall work in the current versions of Chrome, Edge, and Firefox.
 - **FDS-UI-01.4** The configuration UI shall show all its texts in English.
 - **FDS-UI-01.5** The configuration UI shall show a neutral gray theme and use color only to show states such as errors.
+- **FDS-UI-01.6** The configuration UI shall offer the tabs Devices and Tags to switch between the device list and the tag list.
+- **FDS-UI-01.7** When the Process engineer opens the root address, the configuration UI shall show the device list.
 
 ### FDS-UI-02 Device list · from URS-DAQ-01
 - **FDS-UI-02.1** When the Process engineer opens the device list, the configuration UI shall show every stored device configuration with its name and enabled flag.
@@ -45,6 +47,13 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-03.2** When the Process engineer saves a new device configuration and the configuration interface accepts it, the configuration UI shall show the stored device configuration.
 - **FDS-UI-03.3** When the Process engineer opens the form of an existing device, the configuration UI shall fill it with the stored items of that device.
 - **FDS-UI-03.4** When the Process engineer saves a changed device configuration and the configuration interface accepts it, the configuration UI shall show the stored device configuration.
+- **FDS-UI-03.5** When the Process engineer cancels the device form, the configuration UI shall send nothing and return to the previous screen.
+- **FDS-UI-03.6** When the Process engineer chooses the device type of a new device, the configuration UI shall fill the settings with the default settings of that device type.
+- **FDS-UI-03.7** Where the device type has settings items, the configuration UI shall offer each settings item as its own input limited to its allowed values.
+- **FDS-UI-03.8** The configuration UI shall offer, next to each settings item, an explanation with its allowed values, unit, and default.
+- **FDS-UI-03.9** If a stored device lacks a settings item, then the configuration UI shall show its default and save the item only when the Process engineer sets it.
+- **FDS-UI-03.10** When the Process engineer saves the settings of a device, the configuration UI shall keep every stored settings item that it does not offer as an input.
+- **FDS-UI-03.11** If the stored settings of a device cannot be read as settings items, then the configuration UI shall offer them as text to edit.
 
 ### FDS-UI-04 Device delete · from URS-DAQ-01
 - **FDS-UI-04.1** When the Process engineer deletes a device and the configuration interface accepts it, the configuration UI shall no longer show that device in the device list.
@@ -70,6 +79,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-06.4** When the Process engineer saves a changed tag configuration and the configuration interface accepts it, the configuration UI shall show the stored tag configuration.
 - **FDS-UI-06.5** Where the Process engineer edits a tag, the configuration UI shall allow selecting another device for that tag.
 - **FDS-UI-06.6** If the configuration interface reports that the device of a new tag does not exist, then the configuration UI shall show that the device does not exist.
+- **FDS-UI-06.7** When the Process engineer cancels the tag form, the configuration UI shall send nothing and return to the previous screen.
 
 ### FDS-UI-07 Tag delete · from URS-DAQ-02
 - **FDS-UI-07.1** When the Process engineer deletes a tag and the configuration interface accepts it, the configuration UI shall no longer show that tag in the tag list.
@@ -124,4 +134,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - 0.3.0 2026-12-17 @ivu — Owner accepted suggestions: empty lists (02.7, 05.10), only reported errors shown (10.6).
 - 0.4.0 2026-12-17 @ivu — Owner decisions: gray theme (01.5, from SDS Q-08), sorting by other columns out of scope.
 - 0.5.0 2026-12-17 @ivu — Owner decisions on SDS risks: server error shown (11.2), any other unexpected response shown the same way (11.3), paging on the server out of scope.
+- 0.6.0 2026-12-17 @ivu — Owner accepted SDS Q-09: tabs (01.6), root shows device list (01.7), cancel sends nothing (03.5, 06.7).
 - 0.1.0 2026-12-17 @ivu — First draft from ADR-0003: FDS-UI-01 to 10, Q-01 to Q-08.
+- 0.7.0 2026-12-18 @ivu — Owner decision: a new device gets the default settings of its type (03.6), only on new, not on edit.
+- 0.8.0 2026-12-18 @ivu — Owner decision: settings items as inputs with help (03.7, 03.8), missing items stay missing on edit (03.9), unknown items kept (03.10), unreadable settings as text (03.11).
