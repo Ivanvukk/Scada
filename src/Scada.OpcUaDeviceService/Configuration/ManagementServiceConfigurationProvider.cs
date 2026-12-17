@@ -36,9 +36,9 @@ public sealed class ManagementServiceConfigurationProvider(HttpClient httpClient
     /// <exception cref="HttpRequestException">The request failed or returned an unsuccessful status code.</exception>
     public async Task<DeviceConfiguration> GetConfigurationAsync(CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(configuration[ManagementMessageConsumer.DeviceIdKey], out var deviceId))
+        if (!DeviceIdConfiguration.TryRead(configuration, out var deviceId))
         {
-            throw new InvalidOperationException($"Config key {ManagementMessageConsumer.DeviceIdKey} holds no device id.");
+            throw new InvalidOperationException($"Config key {DeviceIdConfiguration.Key} holds no device id.");
         }
 
         // SDS-OPC-02, SDS-OPC-296 — Non-https base URL fails every load

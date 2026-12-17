@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Writing;
 
 namespace Scada.OpcUaDeviceService.Messaging;
@@ -33,13 +34,14 @@ public sealed class WriteRequestConsumer : BackgroundService
     /// <summary>
     /// Creates the consumer, which connects to <see cref="RabbitMqOptions.Uri"/>.
     /// </summary>
+    // SDS-OPC-336, SDS-OPC-349 — Recovering connection with a 10 s heartbeat
     public WriteRequestConsumer(
         IOptions<RabbitMqOptions> options,
         IConfiguration configuration,
         WriteRequestHandler handler,
         TimeProvider timeProvider,
         ILogger<WriteRequestConsumer> logger)
-        : this(cancellationToken => CreateConnectionFactory(options.Value.Uri).CreateConnectionAsync(cancellationToken), configuration, handler, timeProvider, logger)
+        : this(cancellationToken => BrokerConnection.CreateFactory(options.Value).CreateConnectionAsync(cancellationToken), configuration, handler, timeProvider, logger)
     {
     }
 
@@ -60,17 +62,13 @@ public sealed class WriteRequestConsumer : BackgroundService
         _logger = logger;
     }
 
-    // SDS-OPC-336 — Recovering connection with a 10 s heartbeat
-    private static ConnectionFactory CreateConnectionFactory(Uri uri)
-        => new() { Uri = uri, AutomaticRecoveryEnabled = true, RequestedHeartbeat = RabbitMqOptions.RequestedHeartbeat };
-
     /// <inheritdoc />
     // SDS-OPC-333, SDS-OPC-334 — Declare and consume again after each restart signal
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!Guid.TryParse(_configuration[ManagementMessageConsumer.DeviceIdKey], out var deviceId))
+        if (!DeviceIdConfiguration.TryRead(_configuration, out var deviceId))
         {
-            _logger.LogError("Config key {Key} holds no device id, so no write requests are consumed", ManagementMessageConsumer.DeviceIdKey);
+            _logger.LogError("Config key {Key} holds no device id, so no write requests are consumed", DeviceIdConfiguration.Key);
             return;
         }
 

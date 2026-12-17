@@ -16,9 +16,6 @@ public sealed class RabbitMqTagValuePublisher(
     TimeProvider timeProvider,
     ILogger<RabbitMqTagValuePublisher> logger) : BackgroundService, ITagValuePublisher
 {
-    // SDS-OPC-195 — Start retry delay of 5000 ms
-    internal static readonly TimeSpan ConnectRetryDelay = TimeSpan.FromMilliseconds(5000);
-
     // Each RabbitMQ channel has its own lock, so value and Bad batches never wait on each other.
     private readonly SemaphoreSlim _valueChannelLock = new(1, 1);
     // SDS-OPC-181 — Second channel lock, never taken by the value reader
@@ -144,45 +141,21 @@ public sealed class RabbitMqTagValuePublisher(
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // SDS-OPC-102 — Automatic connection recovery enabled
-        var factory = new ConnectionFactory
-        {
-            // SDS-OPC-247 — Connect to RabbitMq:Uri
-            Uri = options.Value.Uri,
-            AutomaticRecoveryEnabled = true,
-            // SDS-OPC-336 — Heartbeat of 10 s
-            RequestedHeartbeat = RabbitMqOptions.RequestedHeartbeat
-        };
+        // SDS-OPC-102, SDS-OPC-349 — Recovering connection to RabbitMq:Uri
+        var factory = BrokerConnection.CreateFactory(options.Value);
 
-        // SDS-OPC-195 — Retry the first connection every 5000 ms
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
+        // SDS-OPC-195, SDS-OPC-350 — Retry the first connection every 5000 ms
+        await BrokerConnection.RetryUntilSucceededAsync(
+            async ct =>
             {
-                await ConnectAsync(factory, stoppingToken);
+                await ConnectAsync(factory, ct);
                 // SDS-OPC-196 — Broker available after the first connection
                 RaiseBrokerAvailable();
-                return;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
+            },
             // SDS-OPC-141 — Error with exception and device name
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Connecting device {DeviceName} to the message broker failed, retrying in {Delay} ms", DeviceName, ConnectRetryDelay.TotalMilliseconds);
-            }
-
-            try
-            {
-                await Task.Delay(ConnectRetryDelay, timeProvider, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
+            ex => logger.LogError(ex, "Connecting device {DeviceName} to the message broker failed, retrying in {Delay} ms", DeviceName, BrokerConnection.RetryDelay.TotalMilliseconds),
+            timeProvider,
+            stoppingToken);
     }
 
     private async Task ConnectAsync(ConnectionFactory factory, CancellationToken cancellationToken)

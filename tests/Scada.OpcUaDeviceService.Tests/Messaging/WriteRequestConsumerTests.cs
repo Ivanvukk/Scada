@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 using Scada.OpcUaDeviceService.Writing;
@@ -20,7 +21,7 @@ public sealed class WriteRequestConsumerTests : IDisposable
         var worker = new OpcUaDeviceWorker(null!, null!, null!, null!, null!, null!, _time, new ListLogger<OpcUaDeviceWorker>());
         _handler = new WriteRequestHandler(worker, _time, new ListLogger<WriteRequestHandler>());
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [ManagementMessageConsumer.DeviceIdKey] = Guid.NewGuid().ToString() })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [DeviceIdConfiguration.Key] = Guid.NewGuid().ToString() })
             .Build();
         _consumer = new WriteRequestConsumer(_broker.ConnectAsync, configuration, _handler, _time, _log);
     }
