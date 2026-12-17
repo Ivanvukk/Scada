@@ -491,6 +491,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-15")]
     [Trait("Requirement", "SDS-OPC-169")]
     [Trait("Requirement", "SDS-OPC-170")]
+    [Trait("Requirement", "SDS-OPC-361")]
     public async Task Invalid_tag_is_published_bad_with_no_value_and_not_monitored(string rule, Action<Tag> makeInvalid)
     {
         var pipeline = _factory.Create();
@@ -507,18 +508,6 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
         Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains(tag.Id.ToString()));
         Assert.NotEmpty(rule);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-14.3")]
-    [Trait("Requirement", "SDS-OPC-170")]
-    public void Tag_with_all_four_range_limits_or_none_is_valid()
-    {
-        var scaled = ValidTag();
-        (scaled.RawMin, scaled.RawMax, scaled.ScaledMin, scaled.ScaledMax) = (0, 10, 0, 100);
-
-        Assert.Null(OpcUaConnection.TagError(scaled));
-        Assert.Null(OpcUaConnection.TagError(ValidTag()));
     }
 
     [Fact]

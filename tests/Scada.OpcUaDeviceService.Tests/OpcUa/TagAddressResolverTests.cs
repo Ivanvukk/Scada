@@ -24,7 +24,7 @@ public sealed class TagAddressResolverTests
         var parsed = TagAddressResolver.ParseNamespaceUriAddress("nsu=http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/;i=5002");
 
         Assert.Equal("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/", parsed.NamespaceUri);
-        Assert.Equal(5002u, parsed.Identifier);
+        Assert.True(parsed.TryGetValue(out uint identifier) && identifier == 5002u);
     }
 
     private const string MachineNamespace = "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/";

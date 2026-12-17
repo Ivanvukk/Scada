@@ -51,23 +51,9 @@ public sealed class DeadbandFilter
             ? JsonNode.DeepEquals(previous as JsonNode, current as JsonNode)
             : Equals(previous, current);
 
-    // SDS-OPC-82 — Numeric change below deadband is suppressed
+    // SDS-OPC-82, SDS-OPC-366 — Numeric change below deadband is suppressed
     private static bool IsWithinDeadband(double deadband, object? previous, object? current)
-        => TryToDouble(previous, out var a)
-            && TryToDouble(current, out var b)
+        => NumericValue.TryToDouble(previous, out var a)
+            && NumericValue.TryToDouble(current, out var b)
             && Math.Abs(b - a) < deadband;
-
-    // SDS-OPC-85 — Only CLR numeric types count as numeric
-    private static bool TryToDouble(object? value, out double result)
-    {
-        switch (value)
-        {
-            case sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
-                result = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
-                return true;
-            default:
-                result = 0;
-                return false;
-        }
-    }
 }
