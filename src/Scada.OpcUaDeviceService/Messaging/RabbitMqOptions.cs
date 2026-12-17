@@ -16,4 +16,10 @@ public sealed class RabbitMqOptions
     /// </summary>
     // SDS-OPC-247 — Broker URI, default amqp://localhost:5672/
     public Uri Uri { get; set; } = new("amqp://localhost:5672/");
+
+    /// <summary>
+    /// Heartbeat timeout every broker connection requests. A field, not a property, so no configuration key binds it.
+    /// </summary>
+    // SDS-OPC-336 — Heartbeat of 10 s on every broker connection
+    internal static readonly TimeSpan RequestedHeartbeat = TimeSpan.FromSeconds(10);
 }

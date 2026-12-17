@@ -83,7 +83,8 @@ public sealed class ManagementMessageConsumer(
             return;
         }
 
-        var factory = new ConnectionFactory { Uri = options.Value.Uri, AutomaticRecoveryEnabled = true };
+        // SDS-OPC-336 — Heartbeat of 10 s
+        var factory = new ConnectionFactory { Uri = options.Value.Uri, AutomaticRecoveryEnabled = true, RequestedHeartbeat = RabbitMqOptions.RequestedHeartbeat };
         while (!stoppingToken.IsCancellationRequested)
         {
             try

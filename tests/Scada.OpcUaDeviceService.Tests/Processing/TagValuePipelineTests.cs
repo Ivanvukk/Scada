@@ -172,6 +172,45 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-OPC-15.13")]
+    [Trait("Requirement", "FDS-OPC-15.9")]
+    [Trait("Requirement", "SDS-OPC-331")]
+    public void Value_queue_holds_100000_values_and_discards_beyond_that()
+    {
+        var pipeline = _factory.Create();
+        var tag = PipelineFactory.NewTag();
+
+        for (var i = 0; i <= 100_000; i++)
+        {
+            Assert.True(pipeline.TryWrite(new QueuedTagValue(new TagValueChanged(tag.Id, i, Quality.Good, _factory.Now), _factory.Now)));
+            if (i == 99_999)
+            {
+                Assert.Empty(Warnings());
+            }
+        }
+
+        Assert.Equal(100_000, TagValuePipeline.ValueQueueCapacity);
+        Assert.Equal(100_000, pipeline.QueuedCount);
+        Assert.Single(Warnings());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-15.13")]
+    [Trait("Requirement", "SDS-OPC-332")]
+    public void Test_capacity_override_replaces_the_value_queue_capacity()
+    {
+        var pipeline = _factory.Create(queueCapacity: 3);
+        var tag = PipelineFactory.NewTag();
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.True(pipeline.TryWrite(new QueuedTagValue(new TagValueChanged(tag.Id, i, Quality.Good, _factory.Now), _factory.Now)));
+        }
+
+        Assert.Equal(3, pipeline.QueuedCount);
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-OPC-15.8")]
     [Trait("Requirement", "SDS-OPC-103")]
     [Trait("Requirement", "SDS-OPC-104")]
@@ -646,11 +685,9 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
         _factory.Publisher.RaiseBrokerUnavailable();
 
         await StartAsync(pipeline);
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (Warnings().Count < 2 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(10);
-        }
+        // The first awaited Warning is the episode start logged above, the second the episode end of the drain.
+        await _factory.Logger.NextAsync(LogLevel.Warning);
+        await _factory.Logger.NextAsync(LogLevel.Warning);
 
         var warnings = Warnings();
         Assert.Equal(2, warnings.Count);

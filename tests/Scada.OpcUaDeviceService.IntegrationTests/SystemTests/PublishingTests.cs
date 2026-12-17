@@ -181,7 +181,7 @@ public sealed class PublishingTests(RigFixture rig, ITestOutputHelper output)
         var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = "Svc23", Tags = tags };
         await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, tags.Select(t => t.Id));
         await using var service = await ServiceUnderTest.StartAsync(rig, device, output,
-            options: new ServiceStartOptions { ExtraConfiguration = new Dictionary<string, string?> { ["Publishing:QueueCapacity"] = "100" } });
+            options: new ServiceStartOptions { ValueQueueCapacity = 100 });
         await WaitForValuesAsync(consumer, tags);
 
         await rig.Proxies.AddToxicAsync(RigFixture.RabbitMqProxy, LatencyToxic, "latency", "downstream", new Dictionary<string, int> { ["latency"] = 10000 });
@@ -216,6 +216,8 @@ public sealed class PublishingTests(RigFixture rig, ITestOutputHelper output)
         Assert.Empty(service.Logs.Entries.Where(e => e.Message.Contains("discard", StringComparison.OrdinalIgnoreCase)).Except(Overflow(service, "is full")).Except([ended]));
         // The oldest values were discarded: some early values of the burst never arrived, the newest ones did.
         Assert.Contains(Enumerable.Range(1, last), v => !consumer.Values.Any(r => r.TagId == tags[0].Id && r.Value.GetInt32() == v));
+        // Only a queue that discards the oldest value keeps the next-to-last value, which a newest-dropping queue would discard.
+        Assert.Contains(consumer.Values, r => r.TagId == tags[0].Id && r.Value.GetInt32() == last - 1);
     }
 
     private static List<CapturedLogEntry> Overflow(ServiceUnderTest service, string text)

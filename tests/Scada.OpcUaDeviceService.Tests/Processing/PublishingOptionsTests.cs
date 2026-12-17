@@ -5,11 +5,14 @@ namespace Scada.OpcUaDeviceService.Tests.Processing;
 public sealed class PublishingOptionsTests
 {
     [Fact]
-    [Trait("Requirement", "FDS-OPC-15.4")]
-    [Trait("Requirement", "SDS-OPC-100")]
-    public void Queue_capacity_defaults_to_100000_values()
+    [Trait("Requirement", "FDS-OPC-15.13")]
+    [Trait("Requirement", "SDS-OPC-331")]
+    [Trait("Requirement", "SDS-OPC-332")]
+    public void No_options_property_reaches_the_value_queue_capacity()
     {
-        Assert.Equal(100_000, new PublishingOptions().QueueCapacity);
+        var properties = typeof(PublishingOptions).GetProperties().Select(p => p.Name);
+
+        Assert.Equal([nameof(PublishingOptions.MaxBatchSize)], properties);
     }
 
     [Fact]

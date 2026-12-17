@@ -59,6 +59,9 @@ public sealed class WriteRequestConsumerIntegrationTests(BrokerFixture broker, X
             Assert.Equal((int)WriteResult.Rejected, json.RootElement.GetProperty("result").GetInt32());
             Assert.Equal((int)WriteRejectReason.UnknownTag, json.RootElement.GetProperty("reason").GetInt32());
             Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("statusCode").ValueKind);
+
+            // The queue is exclusive to the service's connection: another connection cannot even declare it passively.
+            Assert.Equal(ResourceLocked, await PassiveDeclareReplyCodeAsync(connection, queue));
         }
         finally
         {
@@ -70,5 +73,28 @@ public sealed class WriteRequestConsumerIntegrationTests(BrokerFixture broker, X
         }
 
         Assert.Equal(0, log.Count(Microsoft.Extensions.Logging.LogLevel.Error));
+        // An exclusive queue is deleted with the connection that declared it.
+        Assert.Equal(NotFound, await PassiveDeclareReplyCodeAsync(connection, queue));
+    }
+
+    /// <summary>AMQP reply code RESOURCE_LOCKED.</summary>
+    private const ushort ResourceLocked = 405;
+
+    /// <summary>AMQP reply code NOT_FOUND.</summary>
+    private const ushort NotFound = 404;
+
+    /// <summary>Declares the queue passively on a new channel and returns the broker's reply code, 0 when the queue is usable.</summary>
+    private static async Task<ushort> PassiveDeclareReplyCodeAsync(IConnection connection, string queue)
+    {
+        await using var channel = await connection.CreateChannelAsync();
+        try
+        {
+            await channel.QueueDeclarePassiveAsync(queue);
+            return 0;
+        }
+        catch (RabbitMQ.Client.Exceptions.OperationInterruptedException e)
+        {
+            return e.ShutdownReason?.ReplyCode ?? ushort.MaxValue;
+        }
     }
 }

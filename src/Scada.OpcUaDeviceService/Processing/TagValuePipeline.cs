@@ -36,7 +36,13 @@ public sealed class TagValuePipeline : BackgroundService
     private int _brokerDown = 1;
 
     /// <summary>
-    /// Creates the pipeline and its value and priority channels.
+    /// Capacity of the value channel in queued values.
+    /// </summary>
+    // SDS-OPC-331 — Fixed value channel capacity of 100,000
+    internal const int ValueQueueCapacity = 100_000;
+
+    /// <summary>
+    /// Creates the pipeline and its value and priority channels, with a value channel of <see cref="ValueQueueCapacity"/> values.
     /// </summary>
     public TagValuePipeline(
         ITagValuePublisher publisher,
@@ -45,6 +51,22 @@ public sealed class TagValuePipeline : BackgroundService
         IOptions<PublishingOptions> options,
         OpcUaDeviceMetrics metrics,
         ILogger<TagValuePipeline> logger)
+        : this(publisher, deadbandFilter, timeProvider, options, metrics, logger, ValueQueueCapacity)
+    {
+    }
+
+    /// <summary>
+    /// Creates the pipeline with a value channel of <paramref name="valueQueueCapacity"/> values. For tests only.
+    /// </summary>
+    // SDS-OPC-332 — Test-only capacity override, out of reach of configuration
+    internal TagValuePipeline(
+        ITagValuePublisher publisher,
+        DeadbandFilter deadbandFilter,
+        TimeProvider timeProvider,
+        IOptions<PublishingOptions> options,
+        OpcUaDeviceMetrics metrics,
+        ILogger<TagValuePipeline> logger,
+        int valueQueueCapacity)
     {
         _publisher = publisher;
         _metrics = metrics;
@@ -52,11 +74,11 @@ public sealed class TagValuePipeline : BackgroundService
         _timeProvider = timeProvider;
         _logger = logger;
         _maxBatchSize = options.Value.MaxBatchSize;
-        _queueCapacity = options.Value.QueueCapacity;
+        _queueCapacity = valueQueueCapacity;
 
-        // SDS-OPC-100, SDS-OPC-199, SDS-OPC-226, SDS-OPC-227 — Bounded DropOldest value channel with drop callback
+        // SDS-OPC-331, SDS-OPC-199, SDS-OPC-226, SDS-OPC-227 — Bounded DropOldest value channel with drop callback
         _values = Channel.CreateBounded<QueuedTagValue>(
-            new BoundedChannelOptions(options.Value.QueueCapacity)
+            new BoundedChannelOptions(valueQueueCapacity)
             {
                 SingleReader = true,
                 SingleWriter = false,

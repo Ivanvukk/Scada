@@ -20,6 +20,17 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
     private const int ServerStatus = 0;
     private const int Rejected = 1;
     private const int OutcomeUnknown = 2;
+
+    // Reject reasons of ADR-0002, literal so a wrong product value fails here.
+    private const int ReasonUnknownTag = 0;
+    private const int ReasonTagDisabled = 1;
+    private const int ReasonInputTag = 2;
+    private const int ReasonReadOnly = 3;
+    private const int ReasonNotConnected = 4;
+    private const int ReasonRequestTooOld = 5;
+    private const int ReasonConversionFailed = 6;
+    private const int ReasonOutOfRange = 7;
+    private const int ReasonTimeout = 8;
     private const string LatencyToxic = "slow-writes";
 
     public static TheoryData<string, DataType, object, object> WritableScalars() => new()
@@ -110,15 +121,21 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
     [Trait("Requirement", "FDS-OPC-16.14")]
     public async Task Request_that_cannot_be_written_is_rejected_without_a_server_write(RejectCase rejectCase)
     {
-        var (node, tag, value) = rejectCase switch
+        // A value unique to this run, so a write that reached the node changes it.
+        var unique = Random.Shared.Next(100_000, 1_000_000_000);
+        // The disabled and Input tags have a convertible value, so only the tag check itself can reject them.
+        var (node, tag, value, reason) = rejectCase switch
         {
             // FDS-OPC-16.2 means the tag's own data access: a read-only tag on a writable node.
-            RejectCase.ReadOnlyTag => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32) with { DataAccess = DataAccess.ReadOnly }, (object)12345),
-            RejectCase.DisabledTag => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32) with { IsEnabled = false }, 12345),
-            RejectCase.NotConvertible => ("Scalar.Int32", Output("Scalar.Int32", DataType.String), "abc"),
-            RejectCase.InputTag => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32) with { TagType = TagType.Input }, 12345),
-            RejectCase.OutOfRange => ("Scalar.Int16", Output("Scalar.Int16", DataType.Int32), 70000),
-            _ => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32), 12345)
+            RejectCase.ReadOnlyTag => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32) with { DataAccess = DataAccess.ReadOnly }, (object)unique, ReasonReadOnly),
+            RejectCase.UnknownTag => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32), unique, ReasonUnknownTag),
+            RejectCase.DisabledTag => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32) with { IsEnabled = false }, unique, ReasonTagDisabled),
+            RejectCase.NotConvertible => ("Scalar.Int32", Output("Scalar.Int32", DataType.String), $"abc{unique}", ReasonConversionFailed),
+            RejectCase.InputTag => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32) with { TagType = TagType.Input }, unique, ReasonInputTag),
+            RejectCase.OutOfRange => ("Scalar.Int16", Output("Scalar.Int16", DataType.Int32), short.MaxValue + 1 + (unique % 30000), ReasonOutOfRange),
+            RejectCase.NotConnected => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32), unique, ReasonNotConnected),
+            RejectCase.TooOld => ("Scalar.Int32", Output("Scalar.Int32", DataType.Int32), unique, ReasonRequestTooOld),
+            _ => throw new ArgumentOutOfRangeException(nameof(rejectCase))
         };
         await using var run = await StartAsync($"It62{rejectCase}", tag);
         var nodeId = run.Client.TestNode(node);
@@ -148,7 +165,7 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
         }
 
         Assert.Equal(Rejected, reply.Result);
-        Assert.NotNull(reply.Reason);
+        Assert.Equal(reason, reply.Reason);
         Assert.Equal(before, (await run.Client.ReadAsync(nodeId)).WrappedValue.AsBoxedObject());
     }
 
@@ -212,8 +229,7 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
     [Trait("Requirement", "FDS-OPC-16.17")]
     public async Task Write_not_sent_by_the_deadline_is_rejected_and_never_sent()
     {
-        // Verify case: holds only if the service sends writes to one tag one after the other (FDS-OPC-16.9),
-        // so the second write waits inside the service behind the delayed first one.
+        // Writes to one tag are sent one after the other (FDS-OPC-16.9), so the second waits behind the delayed first one.
         await using var run = await StartAsync("It65", Output("Scalar.Int32", DataType.Int32), silenceLimit: 20000);
         var recorder = run.Client.Subscribe(run.Client.TestNode("Scalar.Int32"));
         // The monitored item is created in the background: its initial value shows it watches before the first write.
@@ -226,6 +242,7 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
             var second = await run.Consumer.SendWriteAsync(run.Device.DeviceId, run.Tags[0].Id, 2222, DateTimeOffset.UtcNow);
             var reply = await second.WaitAsync(ReplyDeadline + TimeSpan.FromMilliseconds(200));
             Assert.Equal(Rejected, reply.Result);
+            Assert.Equal(ReasonTimeout, reply.Reason);
             Assert.InRange(reply.ReceivedAt - sentAt, TimeSpan.Zero, ReplyDeadline);
             await Eventually.NeverAsync(() => false, TimeSpan.FromSeconds(6) - (DateTimeOffset.UtcNow - sentAt), () => string.Empty);
         }
@@ -234,6 +251,9 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
             await rig.Proxies.RemoveToxicAsync(rig.OpcPlc.ProxyName, LatencyToxic);
         }
 
+        // The delayed first write reaching the node shows the write path is free, so a queued 2222 would follow it now.
+        await Eventually.HoldsAsync(() => recorder.Values.Any(v => Equals(v.AsBoxedObject(), 1111)), TimeSpan.FromSeconds(10),
+            "the delayed first write reaches the node");
         await Eventually.NeverAsync(() => recorder.Values.Any(v => Equals(v.AsBoxedObject(), 2222)), TimeSpan.FromSeconds(3),
             () => "the rejected write reached the server");
     }
@@ -268,8 +288,10 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
         var reconnectedFrom = DateTimeOffset.UtcNow;
         await Eventually.HoldsAsync(() => run.Service.StateChanges().Any(c => c.At >= reconnectedFrom && c.New == DeviceState.Connected),
             Eventually.DefaultDeadline, "Connected again");
-        await Eventually.NeverAsync(() => recorder.Values.Count(v => Equals(v.AsBoxedObject(), 6666)) > 1, TimeSpan.FromSeconds(3),
-            () => "the write was repeated");
+        // Only values seen after the reconnect count: the interrupted write may or may not have reached the node before the loss.
+        var reconnectedIndex = recorder.Values.Count;
+        await Eventually.NeverAsync(() => recorder.Values.Skip(reconnectedIndex).Any(v => Equals(v.AsBoxedObject(), 6666)), TimeSpan.FromSeconds(3),
+            () => "the write was repeated after the reconnect");
     }
 
     private static TestTag Output(string node, DataType dataType) => new(node, node, dataType, TagType.Output);

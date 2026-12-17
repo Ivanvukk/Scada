@@ -20,10 +20,13 @@ internal sealed class PipelineFactory
     private OpcUaDeviceMetrics? _metrics;
 
     /// <summary>Creates the pipeline. By default the broker is reported available, which clears the broker-down flag.</summary>
-    public TagValuePipeline Create(int queueCapacity = 100_000, int maxBatchSize = 500, bool brokerAvailable = true)
+    /// <remarks>Without <paramref name="queueCapacity"/>, the pipeline is built by its public constructor, with the fixed capacity.</remarks>
+    public TagValuePipeline Create(int? queueCapacity = null, int maxBatchSize = 500, bool brokerAvailable = true)
     {
-        var pipeline = new TagValuePipeline(Publisher, Filter, Time,
-            Options.Create(new PublishingOptions { QueueCapacity = queueCapacity, MaxBatchSize = maxBatchSize }), Metrics, Logger);
+        var options = Options.Create(new PublishingOptions { MaxBatchSize = maxBatchSize });
+        var pipeline = queueCapacity is { } capacity
+            ? new TagValuePipeline(Publisher, Filter, Time, options, Metrics, Logger, capacity)
+            : new TagValuePipeline(Publisher, Filter, Time, options, Metrics, Logger);
         if (brokerAvailable)
         {
             Publisher.RaiseBrokerAvailable();

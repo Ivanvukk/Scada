@@ -80,7 +80,6 @@ public sealed class SubscriptionTests(RigFixture rig, ITestOutputHelper output)
     [Trait("TestCase", "IT-OPC-34")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
-    [Trait("Requirement", "FDS-OPC-10.4")]
     public async Task First_value_after_connect_and_after_reconnect_is_published_regardless_of_deadband()
     {
         await using var client = await rig.ConnectTestClientAsync();

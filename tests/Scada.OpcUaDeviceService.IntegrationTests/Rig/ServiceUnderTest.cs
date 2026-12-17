@@ -5,15 +5,18 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Scada.Domain.Devices;
 using Scada.OpcUaDeviceService.Messaging;
+using Scada.OpcUaDeviceService.Processing;
 using Xunit.Abstractions;
 
 namespace Scada.OpcUaDeviceService.IntegrationTests.Rig;
 
 /// <summary>
 /// The real service host, started in the test process from <see cref="OpcUaDeviceServiceHost"/> in environment Development.
-/// The test only adds a log capture provider, a metrics observer, and its secret store, it never replaces a service component.
+/// The test only adds a log capture provider, a metrics observer, and its secret store. It replaces no service component,
+/// except that <see cref="ServiceStartOptions.ValueQueueCapacity"/> builds the value pipeline with a smaller capacity.
 /// </summary>
 internal sealed class ServiceUnderTest : IAsyncDisposable
 {
@@ -138,6 +141,18 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
         var logs = new LogCapture();
         builder.Logging.AddProvider(logs);
         options.ConfigureBuilder?.Invoke(builder);
+        if (options.ValueQueueCapacity is { } capacity)
+        {
+            // SDS-OPC-332: the test-only constructor, registered after the host's own, so it replaces only the capacity.
+            builder.Services.AddSingleton(sp => new TagValuePipeline(
+                sp.GetRequiredService<ITagValuePublisher>(),
+                sp.GetRequiredService<DeadbandFilter>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<IOptions<PublishingOptions>>(),
+                sp.GetRequiredService<OpcUaDeviceMetrics>(),
+                sp.GetRequiredService<ILogger<TagValuePipeline>>(),
+                capacity));
+        }
 
         var app = OpcUaDeviceServiceHost.Build(builder);
         var metrics = new MetricsCapture(app.Services.GetRequiredService<IMeterFactory>(), OpcUaDeviceMetrics.MeterName);
@@ -214,8 +229,13 @@ internal sealed record ServiceStartOptions
     /// <summary>Whether OPC PLC's certificate is copied to <c>{PkiRoot}/trusted</c> before start. On by default.</summary>
     public bool TrustServer { get; init; } = true;
 
-    /// <summary>Further configuration keys, for example <c>Publishing:QueueCapacity</c>.</summary>
+    /// <summary>Further configuration keys, for example <c>Publishing:MaxBatchSize</c>.</summary>
     public IReadOnlyDictionary<string, string?> ExtraConfiguration { get; init; } = new Dictionary<string, string?>();
+
+    /// <summary>
+    /// Capacity of the value queue in place of the fixed 100,000, passed in code to the pipeline's test-only constructor. None by default.
+    /// </summary>
+    public int? ValueQueueCapacity { get; init; }
 
     /// <summary>Content root to reuse, for a restart with the same PKI folder. The test owns and deletes it.</summary>
     public TempDirectory? ContentRoot { get; init; }

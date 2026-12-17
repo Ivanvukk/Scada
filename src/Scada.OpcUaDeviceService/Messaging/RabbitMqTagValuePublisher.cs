@@ -149,7 +149,9 @@ public sealed class RabbitMqTagValuePublisher(
         {
             // SDS-OPC-247 — Connect to RabbitMq:Uri
             Uri = options.Value.Uri,
-            AutomaticRecoveryEnabled = true
+            AutomaticRecoveryEnabled = true,
+            // SDS-OPC-336 — Heartbeat of 10 s
+            RequestedHeartbeat = RabbitMqOptions.RequestedHeartbeat
         };
 
         // SDS-OPC-195 — Retry the first connection every 5000 ms

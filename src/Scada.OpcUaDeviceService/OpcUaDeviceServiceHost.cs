@@ -62,10 +62,10 @@ public static class OpcUaDeviceServiceHost
         builder.Services.AddSingleton<ICredentialProvider, ConfigurationCredentialProvider>();
         builder.Services.AddSingleton(TimeProvider.System);
 
-        // SDS-OPC-100, SDS-OPC-101 — Value channel and batch settings from section Publishing
+        // SDS-OPC-101 — Batch size from section Publishing
         builder.Services.AddOptions<PublishingOptions>()
             .Bind(builder.Configuration.GetSection(PublishingOptions.SectionName))
-            .Validate(o => o.QueueCapacity > 0 && o.MaxBatchSize > 0, "Publishing:QueueCapacity and Publishing:MaxBatchSize must be > 0.")
+            .Validate(o => o.MaxBatchSize > 0, "Publishing:MaxBatchSize must be > 0.")
             .ValidateOnStart();
         // SDS-OPC-247, SDS-OPC-248 — RabbitMq:Uri only from environment or user secrets
         builder.Services.AddOptions<RabbitMqOptions>()
