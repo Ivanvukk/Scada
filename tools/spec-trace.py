@@ -6,7 +6,8 @@ Usage:
     python3 tools/spec-trace.py <path/to/feature> --check  # lint only, exit 1 on errors
 
 Reads <feature>.fds.md and <feature>.sds.md. Scans src/ for one-line `// SDS-…` code comments
-and tests/ for [Trait("Requirement", "…")]. Replaces hand-kept coverage tables.
+and tests/ for [Trait("Requirement", "…")]. TypeScript UI code (*.ts, *.tsx) is scanned for the same
+`// SDS-…` comments, and Vitest files (*.test.ts, *.test.tsx) count a test whose title starts with the IDs. Replaces hand-kept coverage tables.
 The "System" column counts black-box tests ([Trait("Category", "System")]) that cite the FDS line itself.
 """
 import re
@@ -20,6 +21,8 @@ COMMENT = re.compile(r"//\s*((?:SDS-[A-Z]+-\d+)(?:,\s*SDS-[A-Z]+-\d+)*)(?:\s+—
 TRAIT = re.compile(r'\[Trait\("Requirement",\s*"([A-Z]+-[A-Z]+-[\d.]+)"\)\]')
 CATEGORY = re.compile(r'\[Trait\("Category",\s*"([^"]+)"\)\]')
 CLASS_DECL = re.compile(r"\b(class|record)\s+\w+")
+UI_TEST = re.compile(r"""\b(?:it|test)\(\s*["'`]((?:FDS|SDS)-[A-Z]+-[\d.]+(?:,\s*(?:FDS|SDS)-[A-Z]+-[\d.]+)*)""")
+SKIP_DIRS = ("/obj/", "/bin/", "/node_modules/", "/wwwroot/", "/dist/")
 METHOD_DECL = re.compile(r"^\s*(public|private|internal|protected)\b[^=;]*\(")
 VAGUE = re.compile(r"\b(etc\.|and/or|fast|quickly|appropriate|user-friendly|robust|efficient)\b", re.I)
 
@@ -45,11 +48,22 @@ def expand_refs(refs, area):
     return out
 
 
+def source_files(folder, patterns):
+    for pattern in patterns:
+        for f in (ROOT / folder).rglob(pattern):
+            if not any(d in f.as_posix() for d in SKIP_DIRS):
+                yield f
+
+
+def is_ui_test(f):
+    return ".test." in f.name
+
+
 def scan(folder, pattern, is_comment):
     hits = defaultdict(list)
     bad = []
-    for f in (ROOT / folder).rglob("*.cs"):
-        if "/obj/" in f.as_posix() or "/bin/" in f.as_posix():
+    for f in source_files(folder, ("*.cs", "*.ts", "*.tsx")):
+        if is_ui_test(f):
             continue
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             loc = f"{f.relative_to(ROOT)}:{n}"
@@ -95,6 +109,12 @@ def scan_tests(folder):
                 for i, loc in reqs:
                     hits[i].append((loc, cat or class_cat or default))
                 reqs, cat = [], None
+    # UI tests (Vitest): the test title starts with the requirement IDs, e.g. it("FDS-UI-02.5 sorts …").
+    for f in [*source_files("src", ("*.test.ts", "*.test.tsx")), *source_files(folder, ("*.test.ts", "*.test.tsx"))]:
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            for m in UI_TEST.finditer(line):
+                for i in re.split(r",\s*", m.group(1)):
+                    hits[i].append((f"{f.relative_to(ROOT)}:{n}", "Unit"))
     return hits
 
 
