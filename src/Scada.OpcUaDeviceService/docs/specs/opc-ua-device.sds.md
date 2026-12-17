@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.21.0
-last_updated: 2026-12-16
+version: 0.22.0
+last_updated: 2026-12-17
 ---
 
 # OPC UA device service — Software Design
@@ -109,7 +109,7 @@ FDS 0.21.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-273** (FDS-OPC-05.1, 05.2) A command message shall carry only `deviceId`, with its message name in the AMQP `type` property (ADR-0002).
 - **SDS-OPC-281** (FDS-OPC-05.1, 05.2) On a configuration command message, `OpcUaDeviceWorker` shall reload the configuration over HTTPS (ADR-0002).
 - **SDS-OPC-274** (FDS-OPC-05.1, 05.8) `ManagementMessageConsumer` shall declare queue `scada.device.{Device:Id}` durable (ADR-0002).
-- **SDS-OPC-282** (FDS-OPC-16.1) `WriteRequestConsumer` shall declare queue `scada.device.{Device:Id}.write` non-durable (ADR-0002).
+- **SDS-OPC-282** (FDS-OPC-16.1) `WriteRequestConsumer` shall declare queue `scada.device.{Device:Id}.write` non-durable and exclusive (ADR-0002 amendment 9).
 - **SDS-OPC-34** (FDS-OPC-05.8) While `Device.IsEnabled` is true and `State` is not `Misconfigured`, on a start command `OpcUaDeviceWorker` shall set a start override and start a connection attempt (see FDS Q-44).
 - **SDS-OPC-35** (FDS-OPC-05.4) On a stop command, `OpcUaDeviceWorker` shall call `OpcUaConnection.CloseAsync` [PROPOSED] after the Bad publication of SDS-OPC-163.
 - **SDS-OPC-36** (FDS-OPC-05.5) While the command override is a stop override, `OpcUaDeviceWorker` shall start no connection attempt, until the next start override or process start (see FDS Q-44).
@@ -283,6 +283,7 @@ FDS 0.21.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-228** (FDS-OPC-15.10) When its increment takes the episode drop counter from 0 to 1, the `itemDropped` callback shall log `OpcUaLog.ValueQueueOverflowStarted` [PROPOSED] at Warning with `{DeviceName}`.
 - **SDS-OPC-229** (FDS-OPC-15.11) The `itemDropped` callback shall log nothing when its increment takes the episode drop counter above 1.
 - **SDS-OPC-230** (FDS-OPC-15.12) When `TagValuePipeline.EndsOverflowEpisode` reports, after a successful `ChannelWriter.TryWrite`, that the value channel holds at most 50 % of `Publishing:QueueCapacity`, `TagValuePipeline.TryWrite` shall swap the episode drop counter to 0 with `Interlocked.Exchange`.
+- **SDS-OPC-330** (FDS-OPC-15.12) After each read of values from the value channel, the value reader shall run the same check and swap as SDS-OPC-230, so an episode ends without a new write.
 - **SDS-OPC-231** (FDS-OPC-15.12) When that swap returns a count above 0, `OpcUaLog.ValueQueueOverflowEnded` [PROPOSED] shall log a Warning with `{DeviceName}` and `{DroppedCount}`.
 - **SDS-OPC-232** (FDS-OPC-15.10, 15.12) Every write into the value channel, including the republishes of SDS-OPC-103 and 235, shall go through `TagValuePipeline.TryWrite`.
 - **SDS-OPC-233** (FDS-OPC-15.10, 15.12) `OpcUaDeviceWorker` shall set `TagValuePipeline.DeviceName` to `Device.Name` after each configuration load, for the `{DeviceName}` of the overflow Warnings.
@@ -568,5 +569,6 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.19.0 2026-12-16 @ivu — Follows FDS 0.20.0: struck 89, added 319 … 327 (arrays and structures as JSON, ComplexTypes, Json data type, no scaling, whole-value change filter), Q-40.
 - 0.20.0 2026-12-16 @ivu — Phase 4 run A findings: amended 309 (no-retry policy), 316, 63 (rejected-identity codes), 315, 172, 317, 322, resolved Q-39.
 - 0.21.0 2026-12-16 @ivu — Follows FDS 0.21.0: struck 316, added 328 (first value of a new subscription), 329 (structure type load failure log), amended 174 … 176 (warn at attempt start only), removed accepted `[PROPOSED]` markers (42, 181, 309, 314, 322, 324).
+- 0.22.0 2026-12-17 @ivu — Owner decisions: write queue non-durable and exclusive (282, ADR-0002 amendment 9), overflow episode end also checked after each channel read (330).
 - 0.11.0 2026-12-14 @ivu — ADR-0002 accepted: cited, `[PROPOSED]` removed from fixed names, added 271 … 275, 278 … 280, 281 … 284 (two-shall lines split), struck 76 and 77 for 276 and 277, folded implementer findings into 74, 139, 141, 143, 147, 150, 172, 245, resolved Q-14.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.

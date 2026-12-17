@@ -1,6 +1,6 @@
 # Integration test plan — OPC UA device service
 
-As of 2026-12-15. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*). Phase 1 done.
+As of 2026-12-17. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*). Phases 1–4 done (phase 4 checkpoint 2026-12-17).
 
 ## Goal
 
@@ -234,7 +234,7 @@ Cases for FDS lines that do not show on the OPC UA interface: the broker side, d
 
 All cases change the test's JSON file while the service runs. The service reads the configuration again after each reconnect period while Misconfigured (FDS-OPC-17.21).
 
-**IT-SVC-08 Invalid settings** — Ready
+**IT-SVC-08 Invalid settings** — Done (phase 4)
 - FDS: 17.8, 19.2, 19.3
 - Setup: publishing interval 0.
 - Pass:
@@ -243,22 +243,22 @@ All cases change the test's JSON file while the service runs. The service reads 
   - The validation is retried after each reconnect period (log entries 500 ms ± 250 ms apart).
   - The host stays running.
 
-**IT-SVC-09 Valid configuration loaded while Misconfigured** — Ready
+**IT-SVC-09 Valid configuration loaded while Misconfigured** — Done (phase 4)
 - FDS: 17.18, 17.21
 - Steps: start with publishing interval 0, then fix it in the JSON file.
 - Pass: Connecting within 1 reconnect period (+ 500 ms), then Connected.
 
-**IT-SVC-10 Valid configuration loaded while Misconfigured and stopped** — Ready
+**IT-SVC-10 Valid configuration loaded while Misconfigured and stopped** — Done (phase 4)
 - FDS: 17.19
 - Steps: start with publishing interval 0, send a stop command, then fix the JSON file.
 - Pass: Stopped, and no session.
 
-**IT-SVC-11 Disabled device loaded while Misconfigured** — Ready
+**IT-SVC-11 Disabled device loaded while Misconfigured** — Done (phase 4)
 - FDS: 17.20
 - Steps: start with publishing interval 0, then fix it and disable the device.
 - Pass: Stopped, and no session.
 
-**IT-SVC-12 Configuration cannot be loaded at start** — Ready
+**IT-SVC-12 Configuration cannot be loaded at start** — Done (phase 4)
 - FDS: 17.23, 19.1, 19.3
 - Setup: no `Device` section in the JSON file.
 - Pass:
@@ -267,7 +267,7 @@ All cases change the test's JSON file while the service runs. The service reads 
   - The host stays running.
   - After the `Device` section is added, Connected.
 
-**IT-SVC-13 Load failure after a loaded configuration** — Ready
+**IT-SVC-13 Load failure after a loaded configuration** — Done (phase 4)
 - FDS: 19.1
 - Setup: reconnect period 1000 ms.
 - Steps: connect, then remove the `Device` section and send a device configuration change message.
@@ -275,14 +275,14 @@ All cases change the test's JSON file while the service runs. The service reads 
 
 ### N. Device state reporting
 
-**IT-SVC-15 State change logged and published** — Ready
+**IT-SVC-15 State change logged and published** — Done (phase 4)
 - FDS: 18.1, 18.2
 - Steps: connect, then disable the OPC PLC proxy.
 - Pass:
   - Every state change is logged with the previous and the new state.
   - While the broker link is up, every state change has a state message within 1 s.
 
-**IT-SVC-17 No state changes published from a broker outage** — Ready
+**IT-SVC-17 No state changes published from a broker outage** — Done (phase 4)
 - FDS: 18.2, 18.3
 - Steps:
   1. Connect.
@@ -291,53 +291,53 @@ All cases change the test's JSON file while the service runs. The service reads 
   4. Enable the OPC PLC proxy, and wait for Connected in the log.
   5. Enable the broker link.
 - Pass:
-  - After the broker is back, no state message carries a state that existed only during the outage (Reconnecting or Faulted).
+  - After the broker is back, no state message carries a state other than Connected (Reconnecting and Faulted no longer occur on a lost connection).
   - The current state, Connected, arrives within 1 s (+ 200 ms) of the broker link coming back.
 - Owner decision of 2026-12-16: state changes during a broker outage are not published later (FDS 0.17.0, Out of scope).
 
-**IT-SVC-16 Periodic state message** — Ready
+**IT-SVC-16 Periodic state message** — Done (phase 4)
 - FDS: 18.3
 - Steps: stay Connected for 10 s.
 - Pass: no gap between state messages is longer than 1 s (+ 200 ms).
 
 ### O. Publishing and the broker
 
-**IT-SVC-20 Value published on change** — Ready
+**IT-SVC-20 Value published on change** — Done (phase 4)
 - FDS: 15.1
 - Steps: change one value 5 times.
 - Pass: 5 value-changed messages, in order.
 
-**IT-SVC-21 Slow broker acknowledgements** — Ready
-- FDS: 15.4
-- Setup: a 10 s latency toxic on the broker link. One tag changes every 100 ms.
-- Pass: after the toxic is removed, no gap between consecutive source timestamps of the published values is longer than 1 publishing interval (+ 50 ms).
+**IT-SVC-21 Slow broker acknowledgements** — Done (phase 4)
+- FDS: 15.4 (traits also 01.1, 01.7)
+- Setup: a 10 s latency toxic on the broker link. One tag changes every 100 ms. The test device sets `QueueSize` 10 and scan rate 25 ms, so the server keeps every change.
+- Pass: no missing value: consecutive source timestamps of the published values are at most 150 ms apart.
 
-**IT-SVC-22 Current values after a broker outage** — Ready
+**IT-SVC-22 Current values after a broker outage** — Done (phase 4)
 - FDS: 15.8, 20.8
 - Steps: connect with 5 tags, disable the broker link for 5 s, then enable it.
 - Pass:
   - After the broker is back, the current value of every tag is published, including tags that did not change.
   - Exactly 1 log entry at severity Error for the outage.
 
-**IT-SVC-23 Value queue overflow** — Ready
+**IT-SVC-23 Value queue overflow** — Done (phase 4)
 - FDS: 15.9, 15.10, 15.11, 15.12
-- Setup: `Publishing:QueueCapacity` 100. Disable the broker link while 5 tags change every 100 ms.
-- Steps: wait until more than 100 values are queued, then enable the broker link.
+- Setup: `Publishing:QueueCapacity` 100. A 10 s downstream latency toxic on the broker link for 6 s while 5 tags change every 100 ms. (A broker outage drops values before the queue, SDS-OPC-238, so it cannot fill the queue.)
+- Steps: wait until more than 100 values are queued, then remove the toxic.
 - Pass:
   - The published values after recovery are the newest ones, so the oldest were discarded.
   - Exactly 1 Warning naming the device when the discarding starts.
   - No further entries about discarded values during the episode.
-  - 1 Warning at the end with the number of discarded values.
-- Verify: whether a broker outage fills the value queue, or values are dropped before it. If before, the case needs a slow-broker toxic instead.
+  - 1 Warning at the end with the number of discarded values (SDS-OPC-330 ends the episode without a new write).
+- Open finding (phase 4 checkpoint): "the newest values are published" is not proven yet. The republish after the episode (SDS-OPC-234, 235) publishes the last value even if the newest were dropped. Fix: also assert that tag 0 published its next-to-last value.
 
 ### P. Logging and metrics
 
-**IT-SVC-25 Every error is a structured log entry** — Ready
+**IT-SVC-25 Every error is a structured log entry** — Done (phase 4)
 - FDS: 20.2
 - Steps: run IT-SVC-08 and IT-OPC-41.
 - Pass: every captured Error entry has a message template and the device name as a property.
 
-**IT-SVC-26 Metrics** — Ready
+**IT-SVC-26 Metrics** — Done (phase 4)
 - FDS: 21.1, 21.2, 21.3, 21.4
 - Steps: connect with 3 changing tags for 5 s, then cause 1 error with an unknown node.
 - Pass:

@@ -55,7 +55,7 @@ Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3
 
 **`scada.device.{deviceId}.write`**: write requests to one device service
 
-- Kind: queue, non-durable.
+- Kind: queue, non-durable and exclusive (amendment 9).
 - Declared by: the device service it belongs to.
 - Sent through: the default exchange.
 - Messages: `WriteValueRequest`. The reply, `WriteValueResponse`, goes to the request's `reply-to`.
@@ -138,6 +138,7 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 6. **No authentication scheme is decided here** for the HTTPS endpoint or for broker users. That needs a separate decision.
 7. **Amendment 2026-12-16, owner decision:** device state Reconnecting is dropped. Every connection attempt, the first or one after a lost connection, is reported as Connecting (FDS-OPC 0.18.0). `DeviceState` value 3 stays reserved, and no other value is renumbered.
 8. **Amendment 2026-12-16, owner decision:** arrays and structures are supported and published as JSON in `value`: an array as a JSON array, a structure as a JSON object (FDS-OPC, euromap77 FDS Q-04).
+9. **Amendment 2026-12-17, owner decision:** the write queue is also exclusive, because RabbitMQ 4 refuses a non-durable queue that is not exclusive. The broker deletes the queue, with any waiting requests, when the device service's connection closes, and only one connection can read it.
 
 ## Consequences
 

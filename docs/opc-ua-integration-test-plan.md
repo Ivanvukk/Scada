@@ -1,6 +1,6 @@
 # OPC UA integration test plan — OPC UA device service
 
-As of 2026-12-15. Status: Draft. This plan details the OPC UA side of [`integration-test-plan.md`](integration-test-plan.md): the tests that put the service in front of a real OPC UA server, Microsoft OPC PLC. It cites lines of [`opc-ua-device.fds.md`](../src/Scada.OpcUaDeviceService/docs/specs/opc-ua-device.fds.md) (version 0.15.0).
+As of 2026-12-17. Status: Draft. This plan details the OPC UA side of [`integration-test-plan.md`](integration-test-plan.md): the tests that put the service in front of a real OPC UA server, Microsoft OPC PLC. It cites lines of [`opc-ua-device.fds.md`](../src/Scada.OpcUaDeviceService/docs/specs/opc-ua-device.fds.md) (version 0.21.0). Phases 1–4 are done (phase 4 checkpoint 2026-12-17): no case is skipped any more.
 
 ## Scope
 
@@ -18,6 +18,7 @@ Out of scope here:
 
 Every case has one of these statuses:
 
+- **Done (phase n):** built, and passing in the full suite.
 - **Ready:** runs on OPC PLC as written.
 - **Verify:** depends on an OPC PLC capability that phase 1 checks. If the check fails, the case becomes Deferred, or moves to tier 1, and this plan records why.
 - **Deferred:** needs an own OPC UA test server, the ManagementService stub, or the container tests. The case keeps its ID.
@@ -48,7 +49,8 @@ Image `mcr.microsoft.com/iotedge/opc-plc:2.15.16`, checked in phase 1. Options m
 - `--du`, `--dc`: the default user name and password, for user name login.
 - `--au`, `--ac`: the admin user name and password. Only the admin user may read the diagnostics arrays.
 - `--daa`: switch anonymous login off. † `--dua` and `--dca` switch user name and certificate login off.
-- † `--ap`, `--at`, and `--af`, `--pk`, `--cp`: certificate store and test-made server certificate (needed for the certificate variants of IT-OPC-14).
+- `--af`, `--pk`: test-made server certificates (IT-OPC-14, 15).
+- † `--ap`, `--at`, `--cp`: certificate store options.
 - `--nf=/config/nodes.json`: the test address space below.
 - `--fn=5 --fr=1`: 5 fast nodes changing every 1 s, for "values flowing" checks.
 - There is no `--ctb` option. Boiler options exist only as `--b2*`.
@@ -114,42 +116,45 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 - Steps: start the service with device name `Line1`.
 - Pass: the session is named `Scada.Line1`, with a session timeout of 10000 ms (the revised timeout, if only that is visible).
 
-**IT-OPC-03 Initial connection fails, then succeeds** — Built, skipped: product defect, SDS Q-33
-- FDS: 06.5, 17.5, 20.1
+**IT-OPC-03 Initial connection fails, then succeeds** — Done (phase 4)
+- FDS: 06.5, 17.25, 20.1, 20.9, 20.10
 - Setup: Toxiproxy down.
 - Steps:
-  1. Start the service. Wait for Faulted.
+  1. Start the service. Wait for the first failed attempt.
   2. Wait 2 s, then enable the proxy.
 - Pass:
-  - Faulted after the first attempt.
-  - Connection-attempt log entries are ≥ 400 ms and ≤ 1000 ms apart.
+  - The device stays Connecting, and is never Faulted.
+  - At least 3 attempts while the proxy is down.
+  - Each next attempt starts 500 ms (± 250 ms) after the previous attempt failed, measured from the failure.
+  - Exactly one outcome entry per failed attempt.
+  - The failed-attempt Error entry carries `DeviceName`, `StatusCode`, and `ErrorMessage`.
   - Connected within 1500 ms after the proxy is enabled.
-  - One log entry per attempt.
 
 **IT-OPC-04 Connection lost, then restored** — Done (phase 3)
-- FDS: 06.4, 17.4, 12.6, 12.7, 23.6
+- FDS: 06.4, 17.24, 12.6, 12.7, 23.11
 - Steps:
   1. Connect, with 5 tags on the fast nodes.
   2. Disable the proxy for 3 s.
   3. Enable it.
 - Pass:
-  - Reconnecting or Faulted within 3 s.
+  - Connecting within 3 s.
   - Every active tag is published with Bad quality within 3 s after the loss.
   - Each Bad timestamp is ≤ the time the proxy was disabled, and ≥ that time minus 1 s.
-  - Reconnect attempts are 500 ms apart (± 250 ms).
+  - Reconnect attempts are 500 ms apart (± 250 ms), measured from the failure.
   - Connected again.
 
-**IT-OPC-05 Reconnection stops, a new attempt follows** — Built, skipped: product defect, SDS Q-35
-- FDS: 06.6, 17.6, 17.17
+**IT-OPC-05 Server down longer than the session timeout** — Done (phase 4)
+- FDS: 06.4, 17.24 (06.6, 17.6, and 17.17 are struck)
 - Setup: session timeout 2000 ms. The test has its own OPC PLC container.
 - Steps:
   1. Connect.
   2. Stop the OPC PLC container for 5 s, longer than the session timeout.
   3. Start it again.
 - Pass:
-  - Faulted after reconnection stops.
-  - `CurrentSessionCount` is 1 again, within 1 reconnect period (+ OPC PLC start-up time) after OPC PLC is ready.
-- Risk: OPC PLC makes a new certificate on every start (see `docker-compose.yml`). The fixture must keep its PKI in a container volume.
+  - The first state change after the stop is Connecting, and no Faulted follows.
+  - Connected within 10 s after OPC PLC is back.
+  - Exactly 1 session named `Scada.It05`.
+- The time to reconnect after OPC PLC restarts is only logged, not asserted.
 
 **IT-OPC-06 Session closed on shutdown** — Done (phase 3)
 - FDS: 06.7, 23.3, 17.14
@@ -161,7 +166,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - The state is Stopped.
   - `CurrentSessionCount` drops by 1. A dropped session count proves an explicit close, because a session that is not closed stays until its timeout of 10000 ms.
 
-**IT-OPC-07 Session close fails on shutdown** — Built, skipped: product defect, SDS Q-34
+**IT-OPC-07 Session close fails on shutdown** — Done (phase 4)
 - FDS: 19.4, 19.5
 - Steps:
   1. Connect.
@@ -174,7 +179,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 
 ### B. Application certificate and server trust
 
-**IT-OPC-10 Application certificate created on first start** — Ready
+**IT-OPC-10 Application certificate created on first start** — Done (phase 4)
 - FDS: 07.1, 07.2, 07.3, 07.4
 - Setup: empty PKI folder.
 - Pass: `{PkiRoot}/own` holds one certificate with:
@@ -182,8 +187,9 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - CN `Scada.OpcUaDeviceService`
   - DC equal to the host name
   - application URI `urn:<host name>:Scada.OpcUaDeviceService`
+  - self-signed (subject equals issuer)
 
-**IT-OPC-11 Same certificate after restart** — Ready
+**IT-OPC-11 Same certificate after restart** — Done (phase 4)
 - FDS: 08.6
 - Steps:
   1. Start the service.
@@ -192,35 +198,37 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 - Pass: the same thumbprint, and the trust lists are unchanged.
 - 07.5 itself is part of the container tests.
 
-**IT-OPC-12 Untrusted server, auto-accept off** — Ready
-- FDS: 08.1, 08.3, 17.5
+**IT-OPC-12 Untrusted server, auto-accept off** — Done (phase 4)
+- FDS: 08.1, 08.3, 17.25
 - Setup: OPC PLC's certificate is not in `trusted`.
 - Pass:
   - No session.
   - OPC PLC's certificate is in `{PkiRoot}/rejected`.
-  - Faulted.
+  - No Connected or Faulted for 3 reconnect periods, and the last state is Connecting.
 
-**IT-OPC-13 Untrusted server, auto-accept on** — Ready
+**IT-OPC-13 Untrusted server, auto-accept on** — Done (phase 4)
 - FDS: 08.2, 24.1
+- Steps: a connection drop forces a second attempt.
 - Pass:
   - Connected.
-  - On each connection attempt, a Warning that names the device and says auto-accept is on.
+  - Each attempt start has a Warning within the next 5 log entries that names the device and says auto-accept is on.
 
-**IT-OPC-14 Certificate refused even with auto-accept on** — Blocked by a product bug, then Verify (`--af`, `--pk`)
-- FDS: 08.5, 08.7, 08.8
-- Setup: auto-accept on. OPC PLC runs with a test-made certificate. Run once per variant, as a theory: wrong host name, expired, not yet valid, revoked (the CRL is in the service's `{PkiRoot}/issuer`).
-- Pass: no session, and Faulted, in every variant.
-- Blocked: the service runs with the host name check off (`CheckDomain = false`, raised against SDS-OPC-37 and 56). The standard set-up already connects with a host name mismatch: `127.0.0.1` versus `toxiproxy`. Once fixed, the standard set-up needs a test-made server certificate with the `127.0.0.1` address (`--af`, `--pk`), and the wrong-host-name variant uses one without it.
+**IT-OPC-14 Certificate refused even with auto-accept on** — Done for wrong host name, expired, and not yet valid (phase 4). The revoked variant is Deferred
+- FDS: 08.5, 08.7, 17.25. 08.8 (revoked) is Deferred: OPC PLC 2.15.16 will not start with a CA-signed certificate (`BadCertificateChainIncomplete`).
+- Setup: auto-accept on. OPC PLC runs with a test-made certificate (`--af`, `--pk`). Run once per variant, as a theory: wrong host name, expired, not yet valid.
+- Pass: no session, and the device stays Connecting, in every variant.
 
-**IT-OPC-15 Trusted, valid certificate accepted** — Ready
+**IT-OPC-15 Trusted, valid certificate accepted** — Done (phase 4)
 - FDS: 08.4
 - Pass: Connected. (This is the standard set-up, asserted explicitly.)
 
 ### C. Authentication
 
-**IT-OPC-20 Anonymous session** — Built. The anonymous-login-off variant is skipped (SDS Q-33). The main check does not yet prove an anonymous session (tester finding, phase 4)
+**IT-OPC-20 Anonymous session** — Done (phase 4), both variants
 - FDS: 09.1
-- Pass: Connected while OPC PLC allows anonymous login. With `--daa` †, the same settings give Faulted, which proves no user token is sent.
+- Pass:
+  - Connected while OPC PLC allows anonymous login, and `AuthenticationMechanism` is "Anonymous" in the session security diagnostics.
+  - With `--daa`, the same settings end Faulted (identity rejected, the 09.4 exception in 17.25), which proves no user token is sent.
 
 **IT-OPC-21 User name** — Done (phase 3)
 - FDS: 09.2, 04.1, 04.3
@@ -232,12 +240,14 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 **IT-OPC-22 User certificate** — Deferred (OPC PLC user certificate login not confirmed)
 - FDS: 09.3
 
-**IT-OPC-23 Identity rejected** — Built, skipped: product defect, SDS Q-33
-- FDS: 09.4, 09.5
+**IT-OPC-23 Identity rejected** — Done (phase 4)
+- FDS: 09.4, 09.5, 20.9, 20.10
 - Setup: authentication UserName, with a wrong password.
 - Pass:
   - Faulted.
-  - A log entry with status code `BadUserAccessDenied` or `BadIdentityTokenRejected`.
+  - An Error entry with `DeviceName`.
+  - `StatusCode` is `BadUserAccessDenied` or `BadIdentityTokenRejected`.
+  - An `ErrorMessage` property, which may be empty.
 
 **IT-OPC-24 Bad PKCS#12 file or password** — Done (phase 3)
 - FDS: 09.6, 09.7, 04.3
@@ -276,20 +286,20 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - The disabled and the inactive tag publish nothing.
   - Subscription diagnostics: 1 subscription with 8 monitored items.
 
-**IT-OPC-31 Publishing and sampling intervals** — T1 (Integration)
+**IT-OPC-31 Publishing and sampling intervals** — Done (T1, Integration)
 - FDS: 10.2, 10.3
 - Setup: `OpcUaConnection` against OPC PLC. Tags with scan rates 100, 250, and 1000 ms.
 - Pass: the subscription's publishing interval is 100 ms, and the monitored items' sampling intervals are 100, 250, and 1000 ms, as accepted by OPC PLC.
 
-**IT-OPC-32 Queue size and overflow policy set** — T1 (Integration)
-- FDS: 10.8, 10.9
-- Pass: every monitored item has queue size 10 and discard-oldest false.
+**IT-OPC-32 Queue size and overflow policy set** — Done (T1, Integration) for 10.8
+- FDS: 10.8. 10.9 (discard policy) is unit-only: the server returns no revised value for it.
+- Pass: every monitored item has queue size 10.
 
-**IT-OPC-33 Queue size and policy not set** — T1 (Integration)
-- FDS: 10.10, 10.11
-- Pass: the service sends no explicit queue size or policy, so the request defaults apply.
+**IT-OPC-33 Queue size and policy not set** — Done (T1, Integration) for 10.10
+- FDS: 10.10. 10.11 is unit-only.
+- Pass: the service sends no explicit queue size, so the server default queue size of 1 applies.
 
-**IT-OPC-34 First value after (re)connect ignores deadband** — Built, skipped: product defect, SDS Q-36
+**IT-OPC-34 First value after (re)connect ignores deadband** — Done (phase 4), but cannot fail for 10.4 (tester finding 2, see *Open findings*)
 - FDS: 10.4
 - Setup: deadband 100 on `Scalar.Double`. The test client sets the value 5 and leaves it.
 - Steps:
@@ -297,7 +307,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   2. Disable and enable the proxy.
 - Pass: value 5 is published after the connect, and again after the reconnect.
 
-**IT-OPC-35 Keep-alive requested and revised** — T1 for the requested value, Deferred for the revised value
+**IT-OPC-35 Keep-alive requested and revised** — Done (T1) for the requested value, Deferred for the revised value
 - FDS: 23.9 (T1). 23.10 is Deferred, because OPC PLC cannot be made to revise the keep-alive.
 - Pass (T1): the requested keep-alive is ≤ 1000 ms at publishing interval 100 ms, and equals 2000 ms at publishing interval 2000 ms.
 
@@ -308,7 +318,7 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 
 ### E. Tag errors
 
-**IT-OPC-40 Invalid NodeId** — Ready
+**IT-OPC-40 Invalid NodeId** — Done (phase 4)
 - FDS: 11.1, 11.2, 11.3
 - Setup: tag address `ns=2;x=bad`, plus 3 valid tags.
 - Pass:
@@ -316,30 +326,31 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - An Error log names the tag.
   - The 3 valid tags keep publishing.
 
-**IT-OPC-41 Unknown node** — Ready
+**IT-OPC-41 Unknown node** — Done (phase 4)
 - FDS: 11.4, 11.5
 - Setup: tag address `ns=3;s=DoesNotExist`.
 - Pass:
   - Published with Bad quality and no value.
   - An Error log contains the tag and `BadNodeIdUnknown`.
 
-**IT-OPC-42 Invalid tag settings are not monitored** — Ready
+**IT-OPC-42 Invalid tag settings are not monitored** — Done (phase 4)
 - FDS: 11.6, 11.7, 02.9, 02.10, 02.11, 14.4, 14.5
 - Setup: one tag each with scan rate 0, deadband −1, RawMin = RawMax, and only a raw range. Plus 1 valid tag.
 - Pass:
   - The 4 invalid tags are published with Bad quality, the detection time, and no value.
   - The valid tag publishes values.
+  - The subscription has 1 monitored item.
   - Connected.
 
 ### F. Values, quality, and timestamps
 
 **IT-OPC-50 Every scalar type end to end** — Done (phase 1)
-- FDS: 14.1, 14.13, 14.14, 15.2, 15.3
+- FDS: 14.1, 14.13, 14.14, 14.16, 15.2, 15.3
 - Setup: one tag per `Scalar.<Type>` node. Run as a theory over the types.
 - Steps: the test client writes a typical value, then the minimum and the maximum of the type.
 - Pass:
   - The published value equals the written value, converted to the tag type.
-  - Localized text is published as its text.
+  - Localized text is published as its text, and an empty localized text as "", not null.
   - A DateTime is published as UTC.
   - The timestamp is in UTC.
 
@@ -353,9 +364,12 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - 40000 gives Bad quality.
   - `"abc"` gives Bad quality.
 
-**IT-OPC-52 Non-finite, array, and structure values** — Done for NaN, ∞, and array (phase 3). Structure: Boiler #2 (`--b2*`) has none. Boiler #1 `BoilerStatus` is a structure and is used in phase 4
-- FDS: 14.9, 14.11, 14.12
-- Pass: each is published with Bad quality, and the NaN and ∞ cases have no value.
+**IT-OPC-52 Non-finite, array, and structure values** — Done (phases 3 and 4)
+- FDS: 14.9, 14.17, 14.18, 14.19, 14.20, 14.22
+- Pass:
+  - NaN and ∞ are published with Bad quality and no value.
+  - The array is published as a JSON array.
+  - Boiler #1 `BoilerStatus` is published as a JSON object, with nested structure fields as nested objects.
 
 **IT-OPC-53 Scaling end to end** — Done (phase 3)
 - FDS: 14.3, 14.10
@@ -381,80 +395,81 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 
 All write cases use Output tags and send write requests over the broker.
 
-**IT-OPC-60 Write succeeds** — Ready
+**IT-OPC-60 Write succeeds** — Done (phase 4)
 - FDS: 16.1, 16.3, 16.15
-- Setup: run as a theory over the `Scalar.<Type>` nodes.
+- Setup: run as a theory over 12 `Scalar.<Type>` nodes (DateTime and LocalizedText are not written).
 - Pass:
   - The test client reads back the written value, with the node's data type.
-  - The reply holds status `Good` within 5000 ms.
+  - The reply holds status `Good` within 5000 ms (+ 200 ms for the broker).
 
-**IT-OPC-61 Integer rounding on write** — Ready
+**IT-OPC-61 Integer rounding on write** — Done (phase 4)
 - FDS: 16.20
-- Steps: write 2.5, then −2.5, to `Scalar.Int32`.
+- Steps: write 2.5, then −2.5, through a Double tag on the `Scalar.Int32` node.
 - Pass: the test client reads 3, then −3.
 
-**IT-OPC-62 Rejected without a server write** — Ready
+**IT-OPC-62 Rejected without a server write** — Done (phase 4), but the reason is not asserted (tester finding 5, see *Open findings*)
 - FDS: 16.2, 16.5, 16.6, 16.7, 16.8, 16.10, 16.13, 16.14
 - Setup: run as a theory, one case per reason:
-  - read-only node
+  - read-only tag (DataAccess ReadOnly on a writable node)
   - unknown tag
   - disabled tag
   - `"abc"` to an Int32
   - an Input tag
   - 70000 to an Int16
-  - device not Connected
+  - device not Connected (the test waits for the change from Connected to Connecting)
   - request age 6000 ms
 - Pass:
   - The reply holds a rejection reason.
   - The node value, read by the test client, is unchanged.
 
-**IT-OPC-63 Arrival order** — Ready
+**IT-OPC-63 Arrival order** — Done (phase 4)
 - FDS: 16.9
 - Steps:
   1. The test client subscribes to `Scalar.Int32` with sampling interval 0 and queue size 100.
-  2. Send 20 writes with values 1 … 20, back to back.
+  2. Wait for the subscription's initial value.
+  3. Send 20 writes with values 1 … 20, back to back.
 - Pass: the test client sees 1 … 20 in order.
 
-**IT-OPC-64 Server result late** — Ready
+**IT-OPC-64 Server result late** — Done (phase 4)
 - FDS: 16.18, 16.19
 - Setup: silence limit 20000 ms, so the delay does not count as silence. After connecting, add an upstream latency toxic of 7000 ms.
 - Pass:
   - The reply says outcome unknown within 5000 ms (+ 200 ms).
   - The late result is logged at Warning, with the tag and the status code.
 
-**IT-OPC-65 Not sent before the deadline** — Verify (needs the write to wait inside the service)
+**IT-OPC-65 Not sent before the deadline** — Done (phase 4). Rejection reason and timing are loosely checked (tester finding 4, see *Open findings*)
 - FDS: 16.16, 16.17
-- Steps: make the service busy with an earlier, delayed write (latency toxic), then send a second write to the same tag. Remove the toxic after 6 s.
+- Steps: make the service busy with an earlier, delayed write (latency toxic), then send a second write to the same tag. Writes to one tag are sent one after another, which holds the second write back. Remove the toxic after 6 s.
 - Pass:
   - The second write is rejected within 5000 ms.
-  - The test client never sees its value.
-- If the service sends the second write at once, it cannot be held back from outside, and the case becomes Deferred.
+  - The test client never sees its value 2222, up to 3 s after the toxic is removed.
 
-**IT-OPC-66 Connection lost during a write** — Ready
+**IT-OPC-66 Connection lost during a write** — Done (phase 4), but the built check cannot detect a repeated write (tester finding 1, see *Open findings*)
 - FDS: 16.12
 - Steps:
   1. Add a 2000 ms upstream latency, and send a write.
   2. Disable the proxy after 500 ms.
   3. Enable it again.
 - Pass: the test client's subscription sees the value at most once, and no write after the reconnect.
+- Built: "count of 6666 at most 1 for 3 s after reconnect", which does not meet "no write after the reconnect".
 
 ### H. Server silence
 
-**IT-OPC-70 Silence detected** — Ready
-- FDS: 23.7, 17.16, 12.6, 12.7
+**IT-OPC-70 Silence detected** — Done (phase 4)
+- FDS: 23.7, 17.26, 12.6, 12.7
 - Steps:
   1. Connect, with 5 tags.
-  2. Add the silence toxic.
+  2. Add the silence toxic (a downstream timeout toxic).
 - Pass:
-  - The connection is treated as lost after 1500 ms (+ 500 ms).
-  - Faulted.
+  - The connection is treated as lost after 1500 ms (+ 500 ms), and no earlier than the silence limit after the last contact.
+  - Connecting, never Faulted.
   - Bad quality for all 5 tags, with the last server contact as timestamp.
   - A new session after the toxic is removed.
 
-**IT-OPC-71 Quiet tags are not silence** — Ready
+**IT-OPC-71 Quiet tags are not silence** — Done (phase 4)
 - FDS: 23.7, 23.9
 - Steps: connect to `Scalar.Double` only, with no value change for 10 s.
-- Pass: the device stays Connected, because keep-alive messages arrive.
+- Pass: the device stays Connected, because keep-alive messages arrive, and no extra value is published during the quiet period.
 
 ### I. Control and configuration
 
@@ -493,7 +508,7 @@ All write cases use Output tags and send write requests over the broker.
   - No state change, so the session is kept.
   - The added tag publishes, and the disabled tag stops, within 1 reconnect period.
 
-**IT-OPC-84 Reload fails while running** — Built, skipped: product defect, SDS Q-37
+**IT-OPC-84 Reload fails while running** — Done (phase 4)
 - FDS: 05.9, 18.4
 - Steps: remove the `Device` section from the JSON file, then send a device configuration change message.
 - Pass:
@@ -509,7 +524,7 @@ All write cases use Output tags and send write requests over the broker.
 
 ### J. Health and logging
 
-**IT-OPC-90 Ready follows Connected** — Ready
+**IT-OPC-90 Ready follows Connected** — Done (phase 4)
 - FDS: 20.4, 20.5
 - Steps:
   1. Connect.
@@ -519,21 +534,22 @@ All write cases use Output tags and send write requests over the broker.
   - The ready endpoint reports healthy only while Connected.
   - The live endpoint reports healthy throughout.
 
-**IT-OPC-91 Stack log level and device name** — Ready
+**IT-OPC-91 Stack log level and device name** — Done (phase 4)
 - FDS: 20.3, 20.7
 - Steps: run the steps of IT-OPC-04.
 - Pass:
   - No OPC UA stack entry below Warning.
-  - Every log entry names the device.
+  - Every exported OpenTelemetry log record carries the device id resource attribute.
 
 ## Deferred, and why
 
 - **Own test server needed:**
   - IT-OPC-22 (user certificate login, 09.3)
   - IT-OPC-35 revised keep-alive (23.10)
+  - IT-OPC-14 revoked certificate (08.8): OPC PLC 2.15.16 will not start with a CA-signed certificate
 - **ManagementService stub needed:** 01.2, 01.6, 19.7.
 - **Container tests needed:** 07.5, 19.5 exit code, 20.6, 22.2.
-- **Unit only:** 07.6, 07.7, 07.8.
+- **Unit only:** 07.6, 07.7, 07.8, 10.9, 10.11.
 
 ## Phase 1 spike results
 
@@ -552,9 +568,21 @@ Checked on 2026-12-15 with OPC PLC 2.15.16, Testcontainers 4.17.0, and client SD
 Findings for the product, raised in phase 1:
 
 - **SDS-OPC-131 (FDS-OPC-18.2):** a device state change is dropped while the broker connection is not open yet. Resolved by an owner decision of 2026-12-16: this is intended, and FDS-OPC-18.2 now applies only while connected to the broker.
-- **SDS-OPC-37, 56 (FDS-OPC-08.4, 08.5):** the server host name check is off, because `ManagedSessionBuilder` defaults to `CheckDomain = false`.
-- **FDS-OPC-14.13:** an empty localized text arrives as null. The FDS does not say whether to publish null or an empty string.
+- **SDS-OPC-37, 56 (FDS-OPC-08.4, 08.5):** the server host name check was off, because `ManagedSessionBuilder` defaults to `CheckDomain = false`. Fixed: the check is now set through `WithCheckDomain`.
+- **FDS-OPC-14.13:** an empty localized text arrived as null. Resolved by FDS-OPC-14.16: it is published as "".
+- SDS Q-33, Q-34, Q-35 (phase 2 defects behind IT-OPC-03, 05, 07, 20, 23) are resolved in SDS 0.18.0.
 - **SDS-OPC-67:** no subscription lifetime count is set. The SDK warns that the lifetime is shorter than the session timeout, and OPC PLC revises the count to 100.
+
+## Open findings (phase 4 checkpoint, 2026-12-17)
+
+The tester found that some built tests cannot fail for the requirement their traits claim. These are test fixes, waiting for the owner:
+
+1. **IT-OPC-66 (16.12):** a repeated write after the reconnect would still pass. Fix: record the value count when Connected again, and assert that no 6666 appears after that point for 3 s.
+2. **IT-OPC-34 (10.4):** every reconnect publishes Bad first (23.11), so the Good value passes by 13.4 anyway. Fix: drop the 10.4 trait and rely on the unit tests for SDS-OPC-69 and 328. `[RAISE TO FDS]`: 10.4 cannot be shown on its own at system level.
+3. **IT-SVC-23 (15.9):** does not prove "discard the oldest" (general plan).
+4. **IT-OPC-65 (16.16, 16.17):** accepts any rejection reason. Fix: assert `Timeout`, and wait until 1111 is seen before the "never 2222" check.
+5. **IT-OPC-62:** asserts only "rejected with a reason". The disabled-tag and Input-tag cases would pass as `ConversionFailed`. Fix: assert the expected reason per case, with a unique value per run.
+6. **SDS-OPC-282 integration test:** does not assert that the write queue is exclusive.
 
 ## Coverage
 
