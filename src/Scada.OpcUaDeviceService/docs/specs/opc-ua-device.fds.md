@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
 status: In Review
 owner: "@ivu"
-version: 0.23.0
+version: 0.26.0
 last_updated: 2026-12-17
 ---
 
@@ -50,6 +50,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **Value queue:** the bounded store of values that passed change filtering and wait to be accepted by the message broker.
 - **Overflow episode:** the period from the first value discarded because the value queue is full until the value queue is at most 50 % full.
 - **Raw and scaled ranges:** the configured RawMin to RawMax and ScaledMin to ScaledMax of a tag, used for linear scaling.
+- **Structure:** an OPC UA structure value, of a standard OPC UA structure type or of a type the server defines.
 - **Publish latency:** the time from receiving a server notification to the message broker accepting the resulting value-changed message.
 - **Sub-500 ms configuration:** a device whose publishing interval and every scan rate are ≤ 500 ms.
 - **Keep-alive message:** the message the server sends on the subscription when it has no notification to send.
@@ -244,6 +245,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-14.21** When a value is an array of structures, the service shall publish it as a JSON array of JSON objects.
 - **FDS-OPC-14.22** Where the data type of a tag is Json [PROPOSED], the service shall publish its array or structure value as JSON without the conversion of FDS-OPC-14.1.
 - **FDS-OPC-14.23** If raw and scaled ranges are configured for a tag with an array or structure value, then the service shall publish that tag with Bad quality.
+- **FDS-OPC-14.24** If a structure of a tag cannot be converted to JSON, then the service shall log one Warning naming the tag, once per tag per service run.
 
 ### FDS-OPC-15 Publishing · from URS-SYS-09
 
@@ -397,6 +399,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 
 - Restarting the container automatically on a failed health check — owner decision 2026-12-17: the service ships for Docker Compose, which does not restart on a failed health check.
 - Storing configuration — owned by ManagementService.
+- The value rules of group 14 for fields of standard OPC UA structures — owner decision 2026-12-17: those fields follow the OPC UA JSON encoding, for example a localized text as text and locale.
 - Live tag values, history, and alarms — owned by TagService, HistorianService, and AlarmService.
 - OPC UA server functionality — the service is a client only.
 - Events and alarms from the server — out of scope for devices without the EUROMAP 77 interface profile, specified in [euromap77.fds.md](euromap77.fds.md) for EUROMAP 77 devices.
@@ -419,7 +422,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - Informing users that the message broker is unavailable — later work, owner decision 2026-12-16.
 - Recovering the current device state after a broker outage by pulling it from the devices — later work, owner decision 2026-12-16.
 - A limit on the number of connection attempts — owner decision 2026-12-16: the service retries forever.
-- Publishing values of standard structure types whose definition the server does not provide as a structure (for example Range, DecimalDataType) as JSON objects — owner decision 2026-12-16: they publish as Bad.
+- ~~Publishing values of standard structure types without a server-provided structure definition as JSON objects~~ Removed in 0.24.0 — owner decision 2026-12-17, standard structure types are included (Term Structure).
 - Publishing an enumeration inside a structure by its name — owner decision 2026-12-16: it publishes as its integer value.
 
 ## Open questions
@@ -500,6 +503,9 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - 0.20.0 2026-12-16 @ivu — Owner accepted the defaults of Q-50 … Q-52: Json tag data type (14.22), no scaling of arrays and structures (14.23), writing them out of scope.
 - 0.21.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: failure to load a structure type definition is logged (20.11), two Out-of-scope items (standard structure types without a structure definition publish Bad, enumerations in structures publish as integers).
 - 0.23.0 2026-12-17 @ivu — Owner decision: the service ships for Docker Compose (SDS Q-18), 20.6 reworded to a health check on the liveness endpoint only, automatic restart on a failed health check out of scope.
+- 0.24.0 2026-12-17 @ivu — Owner decisions: Structure term covers standard and server-defined types (14.18, 14.21), Out-of-scope item on standard structure types struck, one Warning per tag on a structure that cannot convert to JSON (14.24).
+- 0.25.0 2026-12-17 @ivu — Owner decision on SDS Q-44: the Warning of 14.24 is logged once per tag per service run, and the strike of the Out-of-scope item on standard structure types is confirmed.
+- 0.26.0 2026-12-17 @ivu — Owner accepted the risks of the OPC UA JSON encoding for standard structures (one Out-of-scope item).
 - 0.22.0 2026-12-17 @ivu — Owner decisions of 2026-12-17: value queue fixed at 100,000 values (15.13, Q-48 resolved, one Out-of-scope item), write requests received again within 30 s after broker connection restored (16.21, owner 2026-12-17).
 - 0.19.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: arrays and structures published as JSON for every device (14.11, 14.12 struck, 14.17 … 14.21 added), deferred-conversion Out-of-scope item deleted, events, browsing, and method calls moved to euromap77.fds.md for EUROMAP 77 devices, Q-50 … Q-52.
 - 0.10.0 2026-12-14 @ivu — Traced to URS 0.2.0: added URS-DAQ-09 and URS-DAQ-10 as parents (groups 17, 18, 20), added 20.7, struck 21.5, 21.6, renamed group 21 to Metrics, resolved Q-36, Q-39, added one Out-of-scope item.

@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.25.0
+version: 0.27.0
 last_updated: 2026-12-17
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.22.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
+FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -220,11 +220,17 @@ FDS 0.22.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-88** (FDS-OPC-14.1, 14.13, 14.14) `TagValueConverter` shall map `LocalizedText` to its `Text` (empty string when it has none, SDS-OPC-305) and `DateTime` to an ISO 8601 UTC string.
 - ~~**SDS-OPC-89**~~ Removed in 0.19.0 — FDS 0.19.0 supports arrays and structures, replaced by SDS-OPC-319 … 326.
 - **SDS-OPC-319** (FDS-OPC-14.17) `TagValueConverter.TryConvert` shall map a `Variant` with `ValueRank` other than `Scalar` to a `JsonArray` [PROPOSED] (`System.Text.Json.Nodes`) holding its elements, converted as in SDS-OPC-88.
-- **SDS-OPC-320** (FDS-OPC-14.18) `TagValueConverter.TryConvert` shall map an `ExtensionObject` body to a `JsonObject` [PROPOSED] with one member per field, named as the field.
+- **SDS-OPC-320** (FDS-OPC-14.18) `TagValueConverter.TryConvert` shall map an `ExtensionObject` body that implements `IStructure` to a `JsonObject` [PROPOSED] with one member per field, named as the field.
+- **SDS-OPC-343** (FDS-OPC-14.18, 14.21) `TagValueConverter.TryConvert` shall map an `ExtensionObject` body that is an `IEncodeable` without `IStructure`, such as `Opc.Ua.Argument`, by encoding it with the SDK JSON encoder.
+- **SDS-OPC-344** (FDS-OPC-14.18) `TagValueConverter` shall parse the encoder output of SDS-OPC-343 into a `JsonObject` whose members are named as the structure fields.
 - **SDS-OPC-321** (FDS-OPC-14.19) `OpcUaConnection.ConnectAsync` shall call `ComplexTypeSystem.LoadAsync` [PROPOSED] on each new session, so server-defined structures decode to `BaseComplexType` instances without a configured type.
 - **SDS-OPC-322** (FDS-OPC-14.19) The csproj shall reference `OPCFoundation.NetStandard.Opc.Ua.Client.ComplexTypes` 2.0.3, which provides the complex type loading, although `OPCFoundation.NetStandard.Opc.Ua.Client` 2.0.3 already has `DefaultComplexTypeSystemFactory`.
 - **SDS-OPC-329** (FDS-OPC-20.11) When `ComplexTypeSystem.LoadAsync` cannot load the definition of a structure data type, `OpcUaLog.StructureTypeLoadFailed` [PROPOSED] shall log an Error with `{DeviceName}` and `{DataTypeName}` (see SDS-OPC-141).
-- **SDS-OPC-323** (FDS-OPC-14.20, 14.21) The JSON mapping of SDS-OPC-319 and 320 shall recurse over each element and field, so nested structures, arrays, and arrays of structures become nested JSON.
+- **SDS-OPC-323** (FDS-OPC-14.20, 14.21) The JSON mapping of SDS-OPC-319, 320, and 343 shall recurse over each element and field, so nested structures, arrays, and arrays of structures become nested JSON.
+- **SDS-OPC-345** (FDS-OPC-14.24) `TagValueConverter.ContainsStructure` [PROPOSED] shall report whether a `Variant` holds an `ExtensionObject` or `IEncodeable`, as a scalar or as an array element.
+- **SDS-OPC-346** (FDS-OPC-14.24) `TagValuePipeline` shall keep a `ConcurrentDictionary<Guid, bool>` [PROPOSED] of tag ids already warned, beside `_lastBadPublishedAt`, in memory only.
+- **SDS-OPC-347** (FDS-OPC-14.24) When `TryConvert` fails and `ContainsStructure` is true, `TagValuePipeline.Process` shall log through `OpcUaLog.StructureNotConvertible` [PROPOSED] only if `TryAdd` of the tag id succeeds.
+- **SDS-OPC-348** (FDS-OPC-14.24) `OpcUaLog.StructureNotConvertible` shall log a Warning with `{DeviceName}`, `{TagName}`, and `{TagId}`, stating that a structure value cannot be converted to JSON.
 - **SDS-OPC-324** (FDS-OPC-14.22) `Scada.Domain.Tags.DataType` shall gain the member `Json` after `String`, keeping the existing numeric values.
 - **SDS-OPC-325** (FDS-OPC-14.22) For `DataType.Json`, `TagValueConverter` shall return the JSON value of SDS-OPC-319 or 320 as is, without `Convert.ChangeType` (see Q-40).
 - **SDS-OPC-326** (FDS-OPC-14.23) When the converted value is a `JsonNode` and any of `RawMin`, `RawMax`, `ScaledMin`, `ScaledMax` is set, `TagValuePipeline.Process` shall treat it as a conversion failure.
@@ -559,6 +565,7 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - ~~**Q-37**~~ Resolved in 0.18.0: provider call made inside the load handling, sync or async (SDS-OPC-317).
 - ~~**Q-38**~~ Resolved in 0.18.0: divide by the raw span before multiplying (SDS-OPC-92).
 - ~~**Q-41**~~ Resolved 2026-12-17 by @ivu: 5000 ms between failed attempts to declare and consume the write queue (SDS-OPC-335).
+- ~~**Q-44**~~ Resolved 2026-12-17 (owner, FDS 0.25.0 14.24): once per tag per service run. Was: FDS-OPC-14.24 does not say when "first time" restarts. Default: once per tag per service run, so a tag removed and re-added or a reload keeps its state (SDS-OPC-346).
 - **Q-40** [RAISE TO FDS] @ivu — A tag of data type Json that receives a scalar value, or a tag of another data type that receives an array or structure: FDS-OPC-14.17, 14.18, 14.22 do not say. Default: arrays and structures always publish as JSON, a scalar on a Json tag gives Bad (FDS-OPC-14.2).
 - ~~**Q-39**~~ Resolved in 0.20.0: MaxRetries 0 means unlimited, so a no-retry policy is used (SDS-OPC-309), the inner `ServiceResult` carries the network text (315), OPC PLC supports ResendData (316).
 
@@ -569,10 +576,12 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.3.0 2026-12-10 @ivu — Value queue moved after conversion, filtering, and scaling, replacing `RawTagValue` with `QueuedTagValue`, struck 192 … 194, added 197 … 199, rewrote 91, 99, 103, 138, 150, 182.
 - 0.4.0 2026-12-10 @ivu — Re-baselined on FDS 0.6.0: struck 19 and 20, added state `Misconfigured` (202 … 214, 225), start never overrides disabled (200, 201), integer conversion and overflow (215 … 222), outcome unknown (223, 224).
 - 0.5.0 2026-12-10 @ivu — Re-baselined on FDS 0.7.0 and the implemented pipeline: non-finite values (241, 242), value queue overflow (226 … 240), integer enums on the wire (243, 244), RabbitMQ per ADR-0001 (247 … 250), image and package pins (245, 246), 251 … 254.
+- 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.
 - 0.7.0 2026-12-10 @ivu — Re-baselined on FDS 0.9.0: added 256 … 260, struck 70 and 71 (per-device queue, 258, 259), repointed 101 and 156 to 22.8, cited new FDS lines in 04, 24, 27, 28, 82, 88, 89, 159, removed resolved FDS Q references, rewrote Q-15.
 - 0.8.0 2026-12-14 @ivu — Re-baselined on FDS 0.10.0: struck 152 and 153 (spans dropped), 147 drops `ActivitySource`, group renamed Metrics, added 261 (FDS-OPC-20.7). Added and struck 262 (console scope), as decided by the owner: logs reach Loki only through the OTel collector.
 - 0.9.0 2026-12-14 @ivu — Re-baselined on FDS 0.11.0: struck 128, 167, 168, added 263 … 269 (close states, silence limit, keep-alive warning, Byte comment), repointed 15, 31, 74, 105, 127, 129, 141, 166, 169, 170, 173, 179, 208 … 210, 222, resolved Q-05, 08, 11, 16, 19, 30.
 - 0.10.0 2026-12-14 @ivu — Re-baselined on FDS 0.12.0: added 270 (02.13), 165 repointed to 23.9, 208 and 210 cite 17.21 and 17.20, Q-04 resolved.
+- 0.11.0 2026-12-14 @ivu — ADR-0002 accepted: cited, `[PROPOSED]` removed from fixed names, added 271 … 275, 278 … 280, 281 … 284 (two-shall lines split), struck 76 and 77 for 276 and 277, folded implementer findings into 74, 139, 141, 143, 147, 150, 172, 245, resolved Q-14.
 - 0.12.0 2026-12-14 @ivu — Follows FDS 0.13.0: added 285 (stop gives Stopped in every state), struck 268 for 286 (keep-alive warning against the requested interval), 287, 288 (error tags in the tag diff, rejected items removed), 140, 154, 261 name `OpcUaDeviceServiceHost`, 289 (owner: after a stop, a later load still gives Misconfigured or Faulted), 284 reworded to match the SDK behaviour.
 - 0.13.0 2026-12-14 @ivu — Follows FDS 0.14.0: struck 31 and 211 for 290 (reload before close) and 291 (Faulted only without a loaded configuration), added 292 … 294 (failed reload keeps the device), repointed 129, 289 to 17.23, 133 and Retry delay term widened.
 - 0.14.0 2026-12-14 @ivu — Follows FDS 0.15.0 and amended ADR-0002: 02 extended, added 295 … 301 (timeout, https, body shape, outdated flag, message-id, state queue, tag-config during failed reload), 244 and 279 extended, heartbeat note.
@@ -586,7 +595,7 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.21.0 2026-12-16 @ivu — Follows FDS 0.21.0: struck 316, added 328 (first value of a new subscription), 329 (structure type load failure log), amended 174 … 176 (warn at attempt start only), removed accepted `[PROPOSED]` markers (42, 181, 309, 314, 322, 324).
 - 0.22.0 2026-12-17 @ivu — Owner decisions: write queue non-durable and exclusive (282, ADR-0002 amendment 9), overflow episode end also checked after each channel read (330).
 - 0.23.0 2026-12-17 @ivu — Follows FDS 0.22.0: struck 100 for fixed value queue capacity 100,000 with test-only override (331, 332), write queue consume retried after broker recovery (333 … 335), retry period 5000 ms (Q-41 resolved), broker heartbeat 10 s to meet the 30 s of 16.21 (336). Implementer findings: 333 skips attempts on a closed connection (keeps one Error per outage, FDS-20.8), 334 uses a new channel, `[PROPOSED]` removed from built names.
-- 0.25.0 2026-12-17 @ivu — Owner decisions: probe executable (339, Q-42), Compose default healthcheck timings (340, Q-43), stop grace 30 s (341). Phase 5 finding: volume on `/home/app` with PKI root `/home/app/pki` (342), `[PROPOSED]` removed from built names (49, 337, 339).
 - 0.24.0 2026-12-17 @ivu — Follows FDS 0.23.0 (owner decision): Q-18 resolved for Docker Compose, 49 and 50 reworded to `compose.yaml`, struck 146 for 337 and 338 (liveness-only healthcheck), Q-42 and Q-43 added.
-- 0.11.0 2026-12-14 @ivu — ADR-0002 accepted: cited, `[PROPOSED]` removed from fixed names, added 271 … 275, 278 … 280, 281 … 284 (two-shall lines split), struck 76 and 77 for 276 and 277, folded implementer findings into 74, 139, 141, 143, 147, 150, 172, 245, resolved Q-14.
-- 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.
+- 0.25.0 2026-12-17 @ivu — Owner decisions: probe executable (339, Q-42), Compose default healthcheck timings (340, Q-43), stop grace 30 s (341). Phase 5 finding: volume on `/home/app` with PKI root `/home/app/pki` (342), `[PROPOSED]` removed from built names (49, 337, 339).
+- 0.26.0 2026-12-17 @ivu — Follows FDS 0.24.0: standard structures as JSON (320 narrowed to `IStructure`, added 343, 344, 323 cites 343), one Warning per tag on a structure that cannot convert (345 … 348, Q-44), intro names FDS 0.24.0, Changelog order made oldest first.
+- 0.27.0 2026-12-17 @ivu — Q-44 resolved by the owner: once per tag per service run (FDS 0.25.0). Owner declined removing warned tags on tag removal.

@@ -1,0 +1,120 @@
+---
+title: Configuration UI
+level: FDS
+area: UI
+project: Scada.ManagementService
+parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
+status: Draft
+owner: "@ivu"
+version: 0.3.0
+last_updated: 2026-12-17
+---
+
+# Configuration UI — Functional Design
+
+The configuration UI lets the Process engineer list, create, view, update, and delete devices and tags in a browser, using only the configuration interface of ManagementService ([ADR-0003](../../../../docs/adr/0003-configuration-ui-react.md)).
+
+## Terms
+
+Device configuration, Tag configuration, Enabled flag, Configuration interface, Default value, and Valid configuration have the meaning given in [device-configuration.fds.md](device-configuration.fds.md).
+
+- **Configuration UI:** the screens of ManagementService for devices and tags, served by ManagementService at its own address.
+- **Process engineer:** the role defined in the URS ([configuration.urs.md](../../../../docs/requirements/configuration.urs.md)).
+- **Reported error:** a configuration error or a request-invalid report that the configuration interface returns for a create or update request.
+
+## Requirements
+
+### FDS-UI-01 Serving the UI · from URS-DAQ-01
+- **FDS-UI-01.1** The ManagementService shall serve the configuration UI at the same address as the configuration interface.
+- **FDS-UI-01.2** The configuration UI shall offer the Process engineer no login.
+- **FDS-UI-01.3** The configuration UI shall work in the current versions of Chrome, Edge, and Firefox.
+- **FDS-UI-01.4** The configuration UI shall show all its texts in English.
+
+### FDS-UI-02 Device list · from URS-DAQ-01
+- **FDS-UI-02.1** When the Process engineer opens the device list, the configuration UI shall show every stored device configuration with its name and enabled flag.
+- **FDS-UI-02.2** When the Process engineer opens one device from the list, the configuration UI shall show all items of its device configuration.
+- **FDS-UI-02.3** If the configuration interface reports that an opened device does not exist, then the configuration UI shall show that the device does not exist.
+- **FDS-UI-02.4** When the Process engineer opens the device list, the configuration UI shall show the device type of every listed device.
+- **FDS-UI-02.5** When the Process engineer opens the device list, the configuration UI shall sort the devices by name.
+- **FDS-UI-02.6** The configuration UI shall show at most 100 devices per page of the device list.
+- **FDS-UI-02.7** If no device configuration is stored, then the configuration UI shall show that no device is stored.
+
+### FDS-UI-03 Device form · from URS-DAQ-01
+- **FDS-UI-03.1** The configuration UI shall offer a form to create a device configuration with every item of the device configuration.
+- **FDS-UI-03.2** When the Process engineer saves a new device configuration and the configuration interface accepts it, the configuration UI shall show the stored device configuration.
+- **FDS-UI-03.3** When the Process engineer opens the form of an existing device, the configuration UI shall fill it with the stored items of that device.
+- **FDS-UI-03.4** When the Process engineer saves a changed device configuration and the configuration interface accepts it, the configuration UI shall show the stored device configuration.
+
+### FDS-UI-04 Device delete · from URS-DAQ-01
+- **FDS-UI-04.1** When the Process engineer deletes a device and the configuration interface accepts it, the configuration UI shall no longer show that device in the device list.
+- **FDS-UI-04.2** If the configuration interface reports that a device to delete does not exist, then the configuration UI shall show that the device does not exist.
+- **FDS-UI-04.3** When the Process engineer chooses to delete a device, the configuration UI shall ask for confirmation naming that device before it sends the delete.
+
+### FDS-UI-05 Tag list · from URS-DAQ-02
+- **FDS-UI-05.1** When the Process engineer opens the tag list, the configuration UI shall show every stored tag configuration with its name and enabled flag.
+- **FDS-UI-05.2** When the Process engineer opens the tag list, the configuration UI shall include the tag configurations whose device was deleted.
+- **FDS-UI-05.3** When the Process engineer opens one tag from the list, the configuration UI shall show all items of its tag configuration.
+- **FDS-UI-05.4** If the configuration interface reports that an opened tag does not exist, then the configuration UI shall show that the tag does not exist.
+- **FDS-UI-05.5** When the Process engineer opens the tag list, the configuration UI shall show the device name of every listed tag.
+- **FDS-UI-05.6** If the device of a listed tag was deleted, then the configuration UI shall show "device deleted" in place of the device name.
+- **FDS-UI-05.7** Where the Process engineer selects a device in the tag list, the configuration UI shall list only the tags of that device.
+- **FDS-UI-05.8** When the Process engineer opens the tag list, the configuration UI shall sort the tags by name.
+- **FDS-UI-05.9** The configuration UI shall show at most 100 tags per page of the tag list.
+- **FDS-UI-05.10** If no tag configuration is stored, then the configuration UI shall show that no tag is stored.
+
+### FDS-UI-06 Tag form · from URS-DAQ-02
+- **FDS-UI-06.1** The configuration UI shall offer a form to create a tag configuration with every item of the tag configuration, including its device.
+- **FDS-UI-06.2** When the Process engineer saves a new tag configuration and the configuration interface accepts it, the configuration UI shall show the stored tag configuration.
+- **FDS-UI-06.3** When the Process engineer opens the form of an existing tag, the configuration UI shall fill it with the stored items of that tag.
+- **FDS-UI-06.4** When the Process engineer saves a changed tag configuration and the configuration interface accepts it, the configuration UI shall show the stored tag configuration.
+- **FDS-UI-06.5** Where the Process engineer edits a tag, the configuration UI shall allow selecting another device for that tag.
+- **FDS-UI-06.6** If the configuration interface reports that the device of a new tag does not exist, then the configuration UI shall show that the device does not exist.
+
+### FDS-UI-07 Tag delete · from URS-DAQ-02
+- **FDS-UI-07.1** When the Process engineer deletes a tag and the configuration interface accepts it, the configuration UI shall no longer show that tag in the tag list.
+- **FDS-UI-07.2** If the configuration interface reports that a tag to delete does not exist, then the configuration UI shall show that the tag does not exist.
+- **FDS-UI-07.3** When the Process engineer deletes a device, the configuration UI shall keep that device's tags in the tag list.
+- **FDS-UI-07.4** When the Process engineer chooses to delete a tag, the configuration UI shall ask for confirmation naming that tag before it sends the delete.
+
+### FDS-UI-08 Stop and start reading a device · from URS-DAQ-03
+- **FDS-UI-08.1** The device form shall let the Process engineer set the enabled flag of the device.
+- **FDS-UI-08.2** When the Process engineer saves a device with the enabled flag changed, the configuration UI shall keep all other items of the device configuration as they were.
+
+### FDS-UI-09 Stop and start reading a tag · from URS-DAQ-04
+- **FDS-UI-09.1** The tag form shall let the Process engineer set the enabled flag of the tag.
+- **FDS-UI-09.2** When the Process engineer saves a tag with the enabled flag changed, the configuration UI shall keep all other items of the tag configuration as they were.
+
+### FDS-UI-10 Reported errors · from URS-DAQ-05
+- **FDS-UI-10.1** If the configuration interface reports configuration errors for a save, then the configuration UI shall show every reported error.
+- **FDS-UI-10.2** The configuration UI shall show each reported configuration error at the form field of the item that the error names.
+- **FDS-UI-10.3** If the configuration interface reports that a request is invalid, then the configuration UI shall show that the request is invalid.
+- ~~**FDS-UI-10.4** If the configuration interface reports errors for a save, then the configuration UI shall show the stored configuration as unchanged.~~ Struck: owner 2026-12-17: the form keeps the entered values instead (FDS-UI-10.5).
+- **FDS-UI-10.5** If the configuration interface reports errors for a save, then the configuration UI shall keep the values entered in the form.
+- **FDS-UI-10.6** The configuration UI shall show only the configuration errors that the configuration interface reports.
+
+### FDS-UI-11 Interface not reachable · from URS-DAQ-05
+- **FDS-UI-11.1** If the configuration interface cannot be reached, then the configuration UI shall show a message that the configuration cannot be reached.
+
+## Out of scope
+- Login and roles — no authentication yet (ADR-0003, [device-configuration.fds.md](device-configuration.fds.md)).
+- Operator screens, live values, and alarms — separate client, decided later (ADR-0003).
+- Import and export, start and stop commands, concurrent change rejection, audit trail, alarm configuration — out of scope in [device-configuration.fds.md](device-configuration.fds.md).
+- New configuration operations — a screen that needs one first gets it in the device-configuration FDS and SDS (ADR-0003).
+
+- No filter in the lists, and no unsaved-changes warning when leaving a form (owner 2026-12-17).
+- No response-time limit for a screen (owner 2026-12-17).
+
+## Open questions
+- ~~**Q-01**~~ Resolved 2026-12-17: device type for devices, device name for tags (FDS-UI-02.4, 05.5).
+- ~~**Q-02**~~ Resolved 2026-12-17: show "device deleted" (FDS-UI-05.6).
+- ~~**Q-03**~~ Resolved 2026-12-17: yes, by a device selector (FDS-UI-05.7).
+- ~~**Q-04**~~ Resolved 2026-12-17: sorted by name, 100 rows per page, no filter (FDS-UI-02.5, 02.6, 05.8, 05.9).
+- ~~**Q-05**~~ Resolved 2026-12-17: yes, naming the device or tag (FDS-UI-04.3, 07.4).
+- ~~**Q-06**~~ Resolved 2026-12-17: no warning (Out of scope).
+- ~~**Q-07**~~ Resolved 2026-12-17: message that the configuration cannot be reached (FDS-UI-11.1).
+- ~~**Q-08**~~ Resolved 2026-12-17: current Chrome, Edge, Firefox, English, no time limit (FDS-UI-01.3, 01.4).
+
+## Changelog
+- 0.2.0 2026-12-17 @ivu — Owner answers Q-01 to Q-08, 10.4 struck, new lines 01.3-01.4, 02.4-02.6, 04.3, 05.5-05.9, 07.4, 10.5, 11.1.
+- 0.3.0 2026-12-17 @ivu — Owner accepted suggestions: empty lists (02.7, 05.10), only reported errors shown (10.6).
+- 0.1.0 2026-12-17 @ivu — First draft from ADR-0003: FDS-UI-01 to 10, Q-01 to Q-08.
