@@ -21,6 +21,12 @@ jobs:
       with:
         dotnet-version: '10.0.x'
 
+    # Node for the configuration UI build (SDS-UI-55)
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
     - name: Restore dependencies
       run: dotnet restore src/Scada.sln
 

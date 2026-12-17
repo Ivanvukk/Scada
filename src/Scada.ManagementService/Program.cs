@@ -31,7 +31,14 @@ await using (var scope = app.Services.CreateAsyncScope())
     await scope.ServiceProvider.GetRequiredService<ManagementDbContext>().Database.MigrateAsync();
 }
 
+// SDS-UI-01 — Serve the built UI from wwwroot, no authentication
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 app.MapDeviceEndpoints();
+
+// SDS-UI-02 — Client routes outside api/ load index.html
+app.MapFallbackToFile(UiFallbackPattern, "index.html");
 
 await app.RunAsync();
 
@@ -41,4 +48,8 @@ public partial class Program
 {
     /// <summary>Connection string name of the ManagementService database.</summary>
     internal const string ManagementDb = "ManagementDb";
+
+    /// <summary>Route pattern of the UI fallback: any non-file path that does not start with <c>api/</c>.</summary>
+    // SDS-UI-02 — Fallback pattern excluding api/ paths
+    internal const string UiFallbackPattern = "{*path:nonfile:regex(^(?!api/))}";
 }

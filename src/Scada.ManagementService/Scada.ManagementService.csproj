@@ -7,6 +7,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- SDS-CFG-07 — Local connection string kept in user secrets -->
     <UserSecretsId>dotnet-Scada.ManagementService-57fdbde8-9eab-41bc-853f-8dd7427e665f</UserSecretsId>
+    <!-- SDS-UI-47 — UI source folder, built to wwwroot -->
+    <UiRoot>ui/</UiRoot>
+    <!-- SDS-UI-47 — UI sources are not .NET content items -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);$(UiRoot)**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,4 +31,18 @@
   <ItemGroup>
     <ProjectReference Include="..\Scada.Domain\Scada.Domain.csproj" />
   </ItemGroup>
+
+  <!-- SDS-UI-48 — npm ci and npm run build before publish -->
+  <Target Name="PublishUi" AfterTargets="ComputeFilesToPublish">
+    <Exec WorkingDirectory="$(UiRoot)" Command="npm ci" />
+    <Exec WorkingDirectory="$(UiRoot)" Command="npm run build" />
+    <ItemGroup>
+      <UiBuildOutput Include="wwwroot/**" />
+      <ResolvedFileToPublish Include="@(UiBuildOutput->'%(FullPath)')" Exclude="@(ResolvedFileToPublish)">
+        <RelativePath>%(UiBuildOutput.Identity)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

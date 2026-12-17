@@ -18,7 +18,8 @@ public sealed class PostgresFixture : IAsyncLifetime
     public string ConnectionString => _postgres.GetConnectionString();
 
     /// <summary>Starts a ManagementService on the test database. Each call is a fresh process-like host, as after a restart.</summary>
-    public ManagementServiceFactory StartService() => new(ConnectionString);
+    /// <param name="webRoot">Folder of static files to serve instead of the project's wwwroot, or null for the default.</param>
+    public ManagementServiceFactory StartService(string? webRoot = null) => new(ConnectionString, webRoot);
 
     /// <inheritdoc />
     public Task InitializeAsync() => _postgres.StartAsync();
