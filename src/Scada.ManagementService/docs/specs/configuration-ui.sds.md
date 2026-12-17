@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [configuration-ui.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
+version: 0.4.0
 last_updated: 2026-12-17
 ---
 
@@ -26,11 +26,12 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-05** (FDS-UI-01.1, 02.1, 02.2, 03.2, 03.4, 04.1) [PROPOSED] Module `api/devicesApi.ts` shall call `GET /api/devices`, `GET /api/devices/{deviceId}`, `POST /api/devices`, `PUT /api/devices/{deviceId}`, and `DELETE /api/devices/{deviceId}` with relative URLs.
 - **SDS-UI-06** (FDS-UI-05.1, 05.3, 05.7, 06.2, 06.4, 07.1) [PROPOSED] Module `api/tagsApi.ts` shall call `GET /api/tags`, `GET /api/devices/{deviceId}/tags`, `GET /api/tags/{tagId}`, `POST /api/devices/{deviceId}/tags`, `PUT /api/tags/{tagId}`, and `DELETE /api/tags/{tagId}`.
 - **SDS-UI-07** (FDS-UI-02.2, 05.3) [PROPOSED] Module `api/types.ts` shall declare `DeviceDto` and `TagDto` with the property names of the interface, with enums as numbers and `settings` as a string.
-- **SDS-UI-08** (FDS-UI-10.1, 10.3, 11.1) [PROPOSED] Every API function shall return a result of kind `ok`, `notFound`, `configurationErrors`, `invalid`, or `unreachable`, and never throw for an HTTP status.
+- **SDS-UI-08** (FDS-UI-10.1, 10.3, 11.1, 11.2) [PROPOSED] Every API function shall return a result of kind `ok`, `notFound`, `configurationErrors`, `invalid`, `unreachable`, or `serverError`, and never throw for an HTTP status.
 - **SDS-UI-09** (FDS-UI-02.3, 04.2, 05.4, 06.6, 07.2) [PROPOSED] The client shall map status `404` to `notFound`.
 - **SDS-UI-10** (FDS-UI-10.1, 10.2) [PROPOSED] The client shall map status `422` to `configurationErrors`, read from the `errors` member of the `ValidationProblemDetails` body as item names with messages.
 - **SDS-UI-11** (FDS-UI-10.3) [PROPOSED] The client shall map status `400` to `invalid`.
 - **SDS-UI-12** (FDS-UI-11.1) [PROPOSED] The client shall map a rejected `fetch` call, which means no response, to `unreachable`.
+- **SDS-UI-56** (FDS-UI-11.2, 11.3) [PROPOSED] The client shall map a status from `500` to `599`, and any other status that no other line maps, to `serverError`.
 - **SDS-UI-13** (FDS-UI-02.4, 05.5) [PROPOSED] Module `api/enums.ts` shall map each integer value of `DeviceType` to its name, mirroring the enum of `Scada.Domain`.
 
 ### Device screens
@@ -71,6 +72,8 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-44** (FDS-UI-10.5) [PROPOSED] `DeviceForm` and `TagForm` shall keep their input state unchanged after a `configurationErrors` or `invalid` result.
 - **SDS-UI-45** (FDS-UI-10.6) [PROPOSED] `DeviceForm` and `TagForm` shall show only the messages of the result, without validation of their own.
 - **SDS-UI-46** (FDS-UI-11.1) [PROPOSED] Component `UnreachableBanner`, a Fluent `MessageBar`, shall show the text that the configuration cannot be reached on any `unreachable` result of any screen.
+- **SDS-UI-57** (FDS-UI-11.2, 11.3) [PROPOSED] Every screen shall show a Fluent `Toast` of intent `error` with the text that the request failed on a `serverError` result.
+- **SDS-UI-58** (FDS-UI-11.2) [PROPOSED] The application root shall hold one Fluent `Toaster` that shows the toasts of SDS-UI-57.
 
 ### Build and delivery
 - **SDS-UI-47** (FDS-UI-01.1) [PROPOSED] The UI source shall live in `src/Scada.ManagementService/ui` and build to `src/Scada.ManagementService/wwwroot`.
@@ -95,7 +98,8 @@ type ApiResult<T> =
   | { kind: "notFound" }
   | { kind: "configurationErrors"; errors: Record<string, string[]> }
   | { kind: "invalid" }
-  | { kind: "unreachable" };
+  | { kind: "unreachable" }
+  | { kind: "serverError" };
 ```
 
 ## Open questions
@@ -112,3 +116,4 @@ type ApiResult<T> =
 - 0.1.0 2026-12-17 @ivu — First draft: SDS-UI-01 to 51 in five groups, Q-01 to Q-07.
 - 0.2.0 2026-12-17 @ivu — Owner decisions: Fluent UI React v9 with gray theme (SDS-UI-51 to 54), Q-01 to Q-07 resolved, Fluent components named in SDS-UI-14, 16, 19, 24, 26, 28, 30, 33, 41, 42, 46, Q-08 added, CI Node install split from 48 into 55.
 - 0.3.0 2026-12-17 @ivu — Q-08 resolved: SDS-UI-52 to 54 implement FDS-UI-01.5. Owner kept fixed sorting by name (15, 29) and accepted own paging code beside `DataGrid` (16, 30).
+- 0.4.0 2026-12-17 @ivu — Owner decisions on risks: server error and any other unmapped status as a toast (08 amended, 56 to 58, FDS-UI-11.2, 11.3), no build check of the enum copy in `api/enums.ts` (13), no paging on the server.

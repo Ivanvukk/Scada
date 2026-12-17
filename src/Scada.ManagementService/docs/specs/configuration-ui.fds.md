@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
+version: 0.5.0
 last_updated: 2026-12-17
 ---
 
@@ -93,10 +93,13 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-10.5** If the configuration interface reports errors for a save, then the configuration UI shall keep the values entered in the form.
 - **FDS-UI-10.6** The configuration UI shall show only the configuration errors that the configuration interface reports.
 
-### FDS-UI-11 Interface not reachable · from URS-DAQ-05
+### FDS-UI-11 Interface not reachable or failing · from URS-DAQ-05
 - **FDS-UI-11.1** If the configuration interface cannot be reached, then the configuration UI shall show a message that the configuration cannot be reached.
+- **FDS-UI-11.2** If the configuration interface returns a server error, then the configuration UI shall show that the request failed.
+- **FDS-UI-11.3** If the configuration interface returns a response that no other line of this FDS covers, then the configuration UI shall show that the request failed.
 
 ## Out of scope
+- Paging on the server for very large tag counts — owner decision 2026-12-17, not now.
 - Sorting lists by columns other than the name — owner decision 2026-12-17, not in the first version.
 - Login and roles — no authentication yet (ADR-0003, [device-configuration.fds.md](device-configuration.fds.md)).
 - Operator screens, live values, and alarms — separate client, decided later (ADR-0003).
@@ -120,4 +123,5 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - 0.2.0 2026-12-17 @ivu — Owner answers Q-01 to Q-08, 10.4 struck, new lines 01.3-01.4, 02.4-02.6, 04.3, 05.5-05.9, 07.4, 10.5, 11.1.
 - 0.3.0 2026-12-17 @ivu — Owner accepted suggestions: empty lists (02.7, 05.10), only reported errors shown (10.6).
 - 0.4.0 2026-12-17 @ivu — Owner decisions: gray theme (01.5, from SDS Q-08), sorting by other columns out of scope.
+- 0.5.0 2026-12-17 @ivu — Owner decisions on SDS risks: server error shown (11.2), any other unexpected response shown the same way (11.3), paging on the server out of scope.
 - 0.1.0 2026-12-17 @ivu — First draft from ADR-0003: FDS-UI-01 to 10, Q-01 to Q-08.
