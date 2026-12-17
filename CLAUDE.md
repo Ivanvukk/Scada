@@ -21,11 +21,12 @@ Spec agents run on Sonnet and do one simple job per run. The `software-engineer`
 ## Working in batches (token budget)
 Every agent run starts cold and re-reads specs and code, so the number of runs drives cost.
 1. **Collect decisions first.** Gather the owner's answers to open questions, implementer `[RAISE TO SDS]` items, and review findings into one batch. Do not start a writer run for a single decision.
-2. **Then update every level once, top-down:** one `fds-writer` run, one `sds-writer` run, and one `software-engineer` run per batch. Skip a level the batch does not touch.
-3. **Small design details an implementer finds** wait for the next batch's SDS run. They never get a round of their own, unless they block the current implementation.
-4. **Briefs name the scope:** the decisions, and the IDs or groups to touch. Agents read only those groups, the Terms, and the questions they cite. They do not read whole files.
-5. **Checks are done by script, not by agents:** `python3 tools/spec-trace.py <path>/<feature>` prints FDS → SDS → code → tests coverage and lints the line rules. Use `--check` to lint only. Run it after each batch, instead of a review run, unless a review is asked for.
-6. **Then rebuild the spec map:** `python3 tools/spec-map.py` writes `artifacts/spec-map.html` (git-ignored), a cross-linked view of all URS, FDS, and SDS lines with their code and tests. Mention any broken references it reports in the reply.
+2. **Then update every level once, top-down:** one `fds-writer` run and one `sds-writer` run per batch, then the `software-engineer` runs of item 3. Skip a level the batch does not touch.
+3. **One feature per `software-engineer` run:** one SDS group, or one coherent set of test cases, never a whole phase. Each run runs its unit tests and the integration tests it touches. The full integration suite (twice, to catch tests that disturb each other) and a `tester` run come at a checkpoint: a phase gate, or after two or three features.
+4. **Small design details an implementer finds** wait for the next batch's SDS run. They never get a round of their own, unless they block the current implementation.
+5. **Briefs name the scope:** the decisions, and the IDs or groups to touch. Agents read only those groups, the Terms, and the questions they cite. They do not read whole files.
+6. **Checks are done by script, not by agents:** `python3 tools/spec-trace.py <path>/<feature>` prints FDS → SDS → code → tests coverage and lints the line rules. Use `--check` to lint only. Run it after each batch, instead of a review run, unless a review is asked for.
+7. **Then rebuild the spec map:** `python3 tools/spec-map.py` writes `artifacts/spec-map.html` (git-ignored), a cross-linked view of all URS, FDS, and SDS lines with their code and tests. Mention any broken references it reports in the reply.
 
 ---
 

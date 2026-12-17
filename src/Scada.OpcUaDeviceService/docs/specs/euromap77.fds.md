@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.6.0
+version: 0.8.0
 last_updated: 2026-12-16
 ---
 
 # EUROMAP 77 machine connection — Functional Design
 
-This FDS lists the OPC UA client capabilities the service needs to connect an injection moulding machine that offers a EUROMAP 77 interface. It extends [opc-ua-device.fds.md](opc-ua-device.fds.md) and does not repeat its lines.
+This FDS lists the OPC UA client capabilities the service needs to connect an injection moulding machine that offers a EUROMAP 77 interface. It extends [opc-ua-device.fds.md](opc-ua-device.fds.md) and does not repeat its lines. The requirements are delivered in four phases, tagged on each group heading. Phase 4 holds the optional parts: the optional facets Jobs and ProductionDatasetManagement, File transfer, and the MES watchdog. The watchdog methods SetWatchDogTime and ResetWatchDog are Optional in the OPC 40077 1.01 NodeSet, under MachineMESStatus/ProductionControl.
 
 ## Terms
 
@@ -45,7 +45,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Requirements
 
-### FDS-EMAP-01 Namespace URI addressing · from URS-DAQ-02
+### FDS-EMAP-01 Namespace URI addressing [phase 1] · from URS-DAQ-02
 
 - **FDS-EMAP-01.1** Where a tag address uses namespace URI addressing, the service shall accept the namespace URI in place of a namespace index.
 - **FDS-EMAP-01.2** When a session is established, the service shall resolve each namespace URI of the active tags to the namespace index of that session.
@@ -53,7 +53,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-01.4** If a namespace URI is not in the namespace table of the server, then the service shall log an entry at severity Error identifying the tag.
 - **FDS-EMAP-01.5** If a namespace URI is not in the namespace table of the server, then the service shall keep acquiring all other active tags.
 
-### FDS-EMAP-02 Browse path addressing · from URS-DAQ-02
+### FDS-EMAP-02 Browse path addressing [phase 1] · from URS-DAQ-02
 
 - **FDS-EMAP-02.1** Where a tag address is a browse path, the service shall resolve it to a node relative to the IMM interface named in the address.
 - **FDS-EMAP-02.2** When a session is established, the service shall resolve the browse path of each active tag again.
@@ -61,7 +61,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-02.4** If a browse path does not lead to exactly one node, then the service shall log an entry at severity Error identifying the tag.
 - **FDS-EMAP-02.5** If a browse path does not lead to exactly one node, then the service shall keep acquiring all other active tags.
 
-### FDS-EMAP-03 Discovery · from URS-DAQ-12
+### FDS-EMAP-03 Discovery [phase 1] · from URS-DAQ-12
 
 - **FDS-EMAP-03.1** When a session is established, the service shall find every IMM interface under the DeviceSet object of the server.
 - **FDS-EMAP-03.2** The service shall treat an instance of a subtype of IMM_MES_InterfaceType as an IMM interface.
@@ -74,7 +74,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - ~~**FDS-EMAP-03.9** If the server has no IMM interface, then the service shall log an entry at severity Warning naming the device.~~ Removed in 0.1.0 — not yet accepted by the owner, proposed as a suggestion.
 - **FDS-EMAP-03.10** When discovery of the IMM interfaces completes, the service shall send a Discovery result message to ManagementService.
 
-### FDS-EMAP-04 Value kinds · from URS-DAQ-02, URS-SYS-09
+### FDS-EMAP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
 - ~~**FDS-EMAP-04.1** The service shall read a Structure value of a type defined in the server, without a type definition configured in the service.~~ Removed in 0.2.0 — replaced by FDS-OPC-14.19, which applies to every device.
 - ~~**FDS-EMAP-04.2** The service shall read an array value.~~ Removed in 0.2.0 — replaced by FDS-OPC-14.17, which applies to every device.
@@ -90,7 +90,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-04.12** When a value is an Enumeration value, the service shall publish it as a JSON object with its integer and its name.
 - **FDS-EMAP-04.13** The service shall read the structure type definitions of the server, whether the server provides them as a DataTypeDefinition attribute or as a data type dictionary.
 
-### FDS-EMAP-05 Events · from URS-SYS-15, URS-DAQ-12
+### FDS-EMAP-05 Events [phase 2] · from URS-SYS-15, URS-DAQ-12
 
 - **FDS-EMAP-05.1** While the device is Connected, the service shall subscribe to events of each IMM interface found.
 - ~~**FDS-EMAP-05.2** The service shall request only events of type LogbookEventType, CycleParametersEventType, and their subtypes.~~ Removed in 0.3.0 — replaced by FDS-EMAP-05.10 … 05.13.
@@ -102,12 +102,12 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-05.8** When a session is established, the service shall renew the event subscription of each IMM interface.
 - **FDS-EMAP-05.9** If the server rejects the event subscription of an IMM interface, then the service shall log an entry at severity Error with the server status code.
 - **FDS-EMAP-05.10** The service shall request events of type LogbookEventType, CycleParametersEventType, and their subtypes.
-- **FDS-EMAP-05.11** The service shall request events of type RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType.
-- **FDS-EMAP-05.12** The service shall request events of type RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
+- **FDS-EMAP-05.11** [phase 4, optional] The service shall request events of type RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType.
+- **FDS-EMAP-05.12** [phase 4, optional] The service shall request events of type RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
 - **FDS-EMAP-05.13** The service shall request events of type GeneralModelChangeEventType.
 - **FDS-EMAP-05.14** The service shall send each request event it receives as an Event message.
 
-### FDS-EMAP-06 Alarms and conditions · from URS-SYS-15, URS-DAQ-12
+### FDS-EMAP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12
 
 - **FDS-EMAP-06.1** The service shall receive Conditions of type MessageConditionType.
 - **FDS-EMAP-06.2** The service shall receive Conditions of type HelpOffNormalAlarmType.
@@ -118,7 +118,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-06.7** When a session is established, the service shall request a condition refresh so that it knows the active Conditions.
 - **FDS-EMAP-06.8** The service shall send each Condition it receives as an Event message.
 
-### FDS-EMAP-07 Method calls · from URS-DAQ-12, URS-SYS-06, URS-SYS-18
+### FDS-EMAP-07 Method calls [phase 3] · from URS-DAQ-12, URS-SYS-06, URS-SYS-18
 
 - **FDS-EMAP-07.1** When the service receives a method call request while the device is Connected, the service shall make the Method call on the server.
 - **FDS-EMAP-07.2** The service shall accept input arguments of every value kind of FDS-EMAP-04 in a method call request.
@@ -131,9 +131,9 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-07.9** If the server has not answered a Method call by the reply deadline, then the service shall reply to the requester with the status Outcome unknown.
 - **FDS-EMAP-07.10** The service shall accept a method call request from TagService.
 - **FDS-EMAP-07.11** If the connection is lost before a Method call completes, then the service shall not repeat the Method call after reconnecting.
-- **FDS-EMAP-07.12** The service shall accept a method call request that targets any method of an IMM interface, including the job and production dataset methods.
+- **FDS-EMAP-07.12** [phase 4, optional] The service shall accept a method call request that targets any method of an IMM interface, including the job and production dataset methods.
 
-### FDS-EMAP-08 File transfer · from URS-DAQ-12
+### FDS-EMAP-08 File transfer [phase 4, optional] · from URS-DAQ-12
 
 - **FDS-EMAP-08.1** When the service receives a request to read a production dataset, the service shall transfer the file through File transfer from the server.
 - **FDS-EMAP-08.2** When the service receives a request to write a production dataset, the service shall transfer the file through File transfer to the server.
@@ -150,7 +150,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-08.13** If the File transfer option is off for the device, then the service shall reject a request to read or write a production dataset.
 - **FDS-EMAP-08.14** Where the File transfer option is not set for a device, the service shall use the value off.
 
-### FDS-EMAP-09 Security policy · from URS-SEC-03
+### FDS-EMAP-09 Security policy [phase 1] · from URS-SEC-03
 
 - **FDS-EMAP-09.1** Where the security policy Basic256 is configured, the service shall open the secure channel with Basic256.
 - **FDS-EMAP-09.2** Where the security mode is Sign and the security policy is Basic256, the service shall sign the messages of the secure channel.
@@ -158,7 +158,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-09.4** Where no security policy is configured, the service shall keep the security behaviour of FDS-OPC.
 - **FDS-EMAP-09.5** While the security policy is Basic256, when a connection attempt starts, the service shall log a warning naming the device and stating that Basic256 is set.
 
-### FDS-EMAP-10 Facet-dependent behaviour · from URS-DAQ-12
+### FDS-EMAP-10 Facet-dependent behaviour [phase 4, optional] · from URS-DAQ-12
 
 - **FDS-EMAP-10.1** If the server does not list the Jobs facet, then the service shall not make Method calls of that facet.
 - **FDS-EMAP-10.2** If the server does not list the ProductionDatasetManagement facet, then the service shall not make Method calls or File transfers of that facet.
@@ -167,17 +167,17 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-10.5** If a call or subscription is not attempted because of a missing facet, then the service shall log an entry naming the device and the facet.
 - **FDS-EMAP-10.6** If a method call request needs a facet that the server does not list, then the service shall reject it.
 
-### FDS-EMAP-11 Interface profile · from URS-DAQ-12
+### FDS-EMAP-11 Interface profile [phase 1] · from URS-DAQ-12
 
 - **FDS-EMAP-11.1** The service shall provide the Interface profile device setting with the values None and EUROMAP 77.
 - **FDS-EMAP-11.2** Where the Interface profile of a device is not set, the service shall use the value None.
 - **FDS-EMAP-11.3** Where the Interface profile of a device is EUROMAP 77, the service shall apply this FDS to that device.
 - **FDS-EMAP-11.4** Where the Interface profile of a device is None, the service shall not do discovery for that device.
 - **FDS-EMAP-11.5** Where the Interface profile of a device is None, the service shall not subscribe to events for that device.
-- **FDS-EMAP-11.6** Where the Interface profile of a device is None, the service shall not make Method calls for that device.
-- **FDS-EMAP-11.7** Where the Interface profile of a device is None, the service shall not do File transfers for that device.
+- **FDS-EMAP-11.6** [phase 3] Where the Interface profile of a device is None, the service shall not make Method calls for that device.
+- **FDS-EMAP-11.7** [phase 4, optional] Where the Interface profile of a device is None, the service shall not do File transfers for that device.
 
-### FDS-EMAP-12 MES watchdog · from URS-DAQ-12
+### FDS-EMAP-12 MES watchdog [phase 4, optional] · from URS-DAQ-12
 
 - **FDS-EMAP-12.1** While the MES watchdog of an IMM interface is active, the service shall call ResetWatchDog before the watchdog time elapses.
 - **FDS-EMAP-12.2** When SetWatchDogTime has been called on an IMM interface with a watchdog time > 0, the service shall treat the MES watchdog of that IMM interface as active.
@@ -221,6 +221,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.8.0 2026-12-16 @ivu — Owner decision: 11.6 moved to phase 3 and 11.7 to phase 4 (optional), with the method calls and file transfer they gate.
+- 0.7.0 2026-12-16 @ivu — Owner decision: four delivery phases tagged on group headings and on 05.11, 05.12, 07.12, phase 4 optional.
 - 0.6.0 2026-12-16 @ivu — Owner decision Q-17: File transfer option off by default (08.14).
 - 0.5.0 2026-12-16 @ivu — Owner decisions: Q-16 default (12.2, 12.3), failed reset logged (12.4), Conditions as Event messages (06.8), Basic256 warning (09.5), oversized file rejected (08.11), file transfer optional per device (08.12, 08.13, Q-17), role check of method calls not in this version.
 - 0.4.0 2026-12-16 @ivu — Owner accepted the defaults of Q-13 (check [S] items against the NodeSet files in the SDS run) and Q-14 (both type definition ways, 04.13).

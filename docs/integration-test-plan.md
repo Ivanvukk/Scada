@@ -136,12 +136,12 @@ One entry per FDS group. **T2** = system test, **T1** = component integration, *
 - **fds-writer:** only when testing shows an FDS line is ambiguous or untestable. Those findings are batched.
 - **sds-writer:** only when the rig needs a product change, for example a configuration hook. Test design stays in the plans and the test code.
 - **software-engineer:** builds the integration project and rig, moves the 2 existing integration classes, and writes the T1 and T2 tests, each tagged. Reports `[RAISE TO SDS]` or `[RAISE TO FDS]` for defects or gaps found.
-- **tester:** after each engineer run, checks that every T2 test proves its FDS line from outside (no fakes inside the service, correct tags, assertions on the FDS number). It runs both test projects. Testcontainers starts the containers from `dotnet test`, which the tester's Bash allowlist already permits, provided the tester's environment can reach Docker.
+- **tester:** at each checkpoint (a phase gate, or after two or three feature runs), checks that every T2 test proves its FDS line from outside (no fakes inside the service, correct tags, assertions on the FDS number). It runs both test projects. Testcontainers starts the containers from `dotnet test`, which the tester's Bash allowlist already permits, provided the tester's environment can reach Docker.
 - **spec-reviewer:** not needed for this work.
 
 ## Phases
 
-The next phase starts when the previous phase's gate passes. Each phase is one software-engineer run, then one tester run. FDS or SDS fixes found in a phase are collected and done in one writer run at the start of the next phase.
+The next phase starts when the previous phase's gate passes. Each phase is split into feature runs: one software-engineer run per feature (one SDS group, or one coherent set of test cases), each running its unit tests and the integration tests it touches. At the phase gate, or after two or three features, the full integration suite runs twice and one tester run follows (owner decision 2026-12-16, after the phase 4 runs proved too large). FDS or SDS fixes found in a phase are collected and done in one writer run at the start of the next phase.
 
 1. **Rig** — done 2026-12-15 (commit 46a8557). IT-OPC-01, 02, 30, 50, with 13 FDS lines System-tested.
 2. **Spec batch**, approved by the owner on 2026-12-16:

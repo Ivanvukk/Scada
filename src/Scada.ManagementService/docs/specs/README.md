@@ -1,0 +1,7 @@
+# Specs — Scada.ManagementService
+
+Specs owned by this project. Rules: [`docs/way-of-working-specifications.md`](../../../../docs/way-of-working-specifications.md).
+
+| Feature | FDS | SDS | Status | Owner |
+|---|---|---|---|---|
+| Device configuration | [fds](device-configuration.fds.md) | [sds](device-configuration.sds.md) | Draft | @ivu |

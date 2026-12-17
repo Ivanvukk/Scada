@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.1.1
+version: 0.3.0
 last_updated: 2026-12-16
 ---
 
@@ -26,25 +26,25 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 
 ## Design
 
-### Settings and profile gate
+### Settings and profile gate [phase 1]
 
 - **SDS-EMAP-01** (FDS-EMAP-11.1, 11.2) `OpcUaSettings.InterfaceProfile` [PROPOSED] shall be an `InterfaceProfile` enum with `None` and `Euromap77`, initialised to `None`, read from the device settings JSON.
 - **SDS-EMAP-02** (FDS-EMAP-11.3) `OpcUaConnection.ConnectAsync` shall create the `EuromapSession` of its session only when `InterfaceProfile` is `Euromap77`.
 - **SDS-EMAP-03** (FDS-EMAP-11.4, 11.5) `EuromapSession` shall be the only starter of `ImmDiscovery` and of the event monitored items, so a device with profile `None` runs neither.
-- **SDS-EMAP-04** (FDS-EMAP-11.6) `OpcUaDeviceWorker` shall declare and start `MethodCallConsumer` [PROPOSED] only while `InterfaceProfile` is `Euromap77`.
-- **SDS-EMAP-05** (FDS-EMAP-11.7) `OpcUaDeviceWorker` shall declare and start `FileTransferConsumer` [PROPOSED] only while `InterfaceProfile` is `Euromap77`.
-- **SDS-EMAP-06** (FDS-EMAP-08.14) `OpcUaSettings.FileTransferEnabled` [PROPOSED] shall be a `bool` initialised to false.
-- **SDS-EMAP-07** (FDS-EMAP-08.12) While `FileTransferEnabled` is true, `FileTransferHandler` [PROPOSED] shall start the transfer of each valid file transfer request.
-- **SDS-EMAP-08** (FDS-EMAP-08.13) While `FileTransferEnabled` is false, `FileTransferHandler` shall reply `Rejected` with reason `FileTransferOff` and make no call on the server.
+- **SDS-EMAP-04** (FDS-EMAP-11.6) [phase 3] `OpcUaDeviceWorker` shall declare and start `MethodCallConsumer` [PROPOSED] only while `InterfaceProfile` is `Euromap77`.
+- **SDS-EMAP-05** (FDS-EMAP-11.7) [phase 4, optional] `OpcUaDeviceWorker` shall declare and start `FileTransferConsumer` [PROPOSED] only while `InterfaceProfile` is `Euromap77`.
+- **SDS-EMAP-06** (FDS-EMAP-08.14) [phase 4, optional] `OpcUaSettings.FileTransferEnabled` [PROPOSED] shall be a `bool` initialised to false.
+- **SDS-EMAP-07** (FDS-EMAP-08.12) [phase 4, optional] While `FileTransferEnabled` is true, `FileTransferHandler` [PROPOSED] shall start the transfer of each valid file transfer request.
+- **SDS-EMAP-08** (FDS-EMAP-08.13) [phase 4, optional] While `FileTransferEnabled` is false, `FileTransferHandler` shall reply `Rejected` with reason `FileTransferOff` and make no call on the server.
 
-### Security policy
+### Security policy [phase 1]
 
 - **SDS-EMAP-09** (FDS-EMAP-09.1, 09.4) `OpcUaSettings.SecurityPolicy` [PROPOSED] shall be a nullable `OpcUaSecurityPolicy` [PROPOSED] enum with the value `Basic256`, where null keeps the null policy of SDS-OPC-37.
 - **SDS-EMAP-10** (FDS-EMAP-09.1) `ConnectAsync` shall pass `SecurityPolicies.Basic256` to `ManagedSessionBuilder.UseEndpoint` when `SecurityPolicy` is `Basic256` (see Q-11).
 - **SDS-EMAP-11** (FDS-EMAP-09.2) `OpcUaMapper.ToMessageSecurityMode` shall keep mapping `Sign` to `MessageSecurityMode.Sign`, so the SDK signs each message of a Basic256 channel.
 - **SDS-EMAP-12** (FDS-EMAP-09.5) `OpcUaLog.Basic256Set` [PROPOSED] shall log a Warning with `{DeviceName}` at each attempt start while `SecurityPolicy` is `Basic256`, called from `LogInsecureSettings`.
 
-### Tag addressing
+### Tag addressing [phase 1]
 
 - **SDS-EMAP-13** (FDS-EMAP-01.1) `TagAddressResolver` [PROPOSED] shall parse a `Tag.Address` that starts with `nsu=` using `ExpandedNodeId.Parse`.
 - **SDS-EMAP-14** (FDS-EMAP-01.2) `AddTagAsync` shall convert each parsed address to a `NodeId` with `ExpandedNodeId.ToNodeId` over the namespace table of the current session, in every `ConnectAsync`.
@@ -56,7 +56,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-20** (FDS-EMAP-02.3) If a `BrowsePathResult` is Bad or has a `Targets` count other than 1, then `AddTagAsync` shall send the tag to the tag-error path of SDS-OPC-74.
 - **SDS-EMAP-21** (FDS-EMAP-02.4) If a browse path does not resolve, then `OpcUaLog.BrowsePathNotResolved` [PROPOSED] shall log an Error with `{TagName}`, `{TagId}`, and `{Address}`.
 
-### Discovery
+### Discovery [phase 1]
 
 - **SDS-EMAP-22** (FDS-EMAP-03.1) `ImmDiscovery.DiscoverAsync` [PROPOSED] shall browse the hierarchical children of the DeviceSet object with `ISession.BrowseAsync` on each established session.
 - **SDS-EMAP-23** (FDS-EMAP-03.2) `ImmDiscovery` shall test the type definition of each child with `ITypeTable.IsTypeOf` against `EuromapIds.ImmMesInterfaceType`, so a subtype qualifies.
@@ -70,7 +70,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-31** (FDS-EMAP-03.10) After each completed `DiscoverAsync`, `DiscoveryResultPublisher` [PROPOSED] shall publish a `DiscoveryResultMessage` [PROPOSED] to topic exchange `scada.device-discovery` [PROPOSED] with routing key `device.{deviceId}`.
 - **SDS-EMAP-32** (FDS-EMAP-03.10) `DiscoveryResultMessage` shall carry `deviceId`, `timestamp`, and per IMM interface its name, MachineInformation, placeholder instances, facets, and cycle parameters subtype names.
 
-### Value kinds
+### Value kinds [phase 1]
 
 - **SDS-EMAP-33** (FDS-EMAP-04.13) `EuromapSession` shall load the custom types of each session with `ComplexTypeSystem.LoadAsync` [PROPOSED], which takes the DataTypeDefinition attribute where present and the data type dictionary otherwise (see Q-01).
 - **SDS-EMAP-34** (FDS-EMAP-04.4) `EnumerationConverter` [PROPOSED] shall take the name of an Enumeration value from the `EnumDefinition` of its data type.
@@ -82,12 +82,12 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-40** (FDS-EMAP-04.9) `AddTagAsync` shall read the EngineeringUnits and EURange properties of an AnalogItemType variable with `TranslateBrowsePathsToNodeIdsAsync` and `ReadAsync` (delivery in Q-04).
 - **SDS-EMAP-41** (FDS-EMAP-04.4, 04.5, 04.6, 04.7, 04.8) `TagValueConverter` shall choose the converter from the DataType and VariableType that `AddTagAsync` reads, as SDS-OPC-114.
 
-### Events
+### Events [phase 2]
 
 - **SDS-EMAP-42** (FDS-EMAP-05.1) `EuromapSession` shall add one monitored item per IMM interface on the EventNotifier attribute, with an `EventFilter`, to the `ISubscription` of SDS-OPC-66.
 - **SDS-EMAP-43** (FDS-EMAP-05.10) `EventFilterFactory` [PROPOSED] shall add `FilterOperator.OfType` elements for LogbookEventType and CycleParametersEventType, combined with `FilterOperator.Or`.
-- **SDS-EMAP-44** (FDS-EMAP-05.11) `EventFilterFactory` shall add `OfType` elements for RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType.
-- **SDS-EMAP-45** (FDS-EMAP-05.12) `EventFilterFactory` shall add `OfType` elements for RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
+- **SDS-EMAP-44** (FDS-EMAP-05.11) [phase 4, optional] `EventFilterFactory` shall add `OfType` elements for RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType.
+- **SDS-EMAP-45** (FDS-EMAP-05.12) [phase 4, optional] `EventFilterFactory` shall add `OfType` elements for RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
 - **SDS-EMAP-46** (FDS-EMAP-05.13) `EventFilterFactory` shall add an `OfType` element for GeneralModelChangeEventType.
 - **SDS-EMAP-47** (FDS-EMAP-06.1, 06.2, 06.3) `EventFilterFactory` shall add `OfType` elements for MessageConditionType, HelpOffNormalAlarmType, and MonitoredParameterAlarmType.
 - **SDS-EMAP-48** (FDS-EMAP-05.7) `EventFilterFactory` shall add a `SimpleAttributeOperand` select clause for each of EventId, EventType, Time, Severity, Message, and SourceName of BaseEventType.
@@ -105,12 +105,12 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-60** (FDS-EMAP-05.9) When `OnSubscriptionStateChangedAsync` finds an event item that is not `Created`, `OpcUaLog.EventItemRejected` [PROPOSED] shall log an Error with `{DeviceName}`, the IMM name, and `{StatusCode}`.
 - **SDS-EMAP-61** (FDS-EMAP-06.7) After the event items of a session are `Created`, `EuromapSession` shall call method ConditionRefresh of ConditionType with the `SubscriptionId` through `ISession.CallAsync`.
 
-### Method calls
+### Method calls [phase 3]
 
 - **SDS-EMAP-62** (FDS-EMAP-07.10) `MethodCallConsumer` shall consume `MethodCallRequest` [PROPOSED] from queue `scada.device.{Device:Id}.call` [PROPOSED], declared non-durable, and reply to `ReplyTo` with the request's `CorrelationId`.
 - **SDS-EMAP-63** (FDS-EMAP-07.11) `MethodCallConsumer` shall acknowledge each request on receipt and never requeue it, as SDS-OPC-121.
 - **SDS-EMAP-64** (FDS-EMAP-07.1) `MethodCallHandler` [PROPOSED] shall make the Method call with `ISession.CallAsync` and one `CallMethodRequest`, whose method and object come from the browse path resolution of SDS-EMAP-18.
-- **SDS-EMAP-65** (FDS-EMAP-07.12) `MethodCallRequest` shall name the target object by browse path under the IMM interface and the method by BrowseName, with no list of allowed methods in `MethodCallHandler`.
+- **SDS-EMAP-65** (FDS-EMAP-07.12) [phase 4, optional] `MethodCallRequest` shall name the target object by browse path under the IMM interface and the method by BrowseName, with no list of allowed methods in `MethodCallHandler`.
 - **SDS-EMAP-66** (FDS-EMAP-07.2) `ArgumentConverter` [PROPOSED] shall read the InputArguments property of the method and convert each JSON argument to a `Variant` by `Argument.DataType` and `ValueRank`.
 - **SDS-EMAP-67** (FDS-EMAP-07.2) `ArgumentConverter` shall accept as input the JSON shapes that SDS-EMAP-35 to 39 publish.
 - **SDS-EMAP-68** (FDS-EMAP-07.8) `ArgumentConverter` shall build a Structure value as an `ExtensionObject` of the `IEncodeable` type that `ComplexTypeSystem` registered for the argument data type.
@@ -120,9 +120,10 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-72** (FDS-EMAP-07.9) At the call cutoff, `MethodCallHandler` shall call `TryReply` with `OutcomeUnknown`, which does nothing when the server result replied first, as SDS-OPC-190.
 - **SDS-EMAP-73** (FDS-EMAP-07.6) `MethodCallHandler` shall reply `Rejected` with reason `NotConnected` while `OpcUaDeviceWorker.State` is not `Connected`.
 - **SDS-EMAP-74** (FDS-EMAP-07.11) `MethodCallHandler` shall make exactly one `CallAsync` per request with no retry policy, as SDS-OPC-122.
-- **SDS-EMAP-75** (FDS-EMAP-07.5, 07.6, 07.9, 10.6) The enums shall be `MethodCallResult` [PROPOSED] `ServerStatus` 0, `Rejected` 1, `OutcomeUnknown` 2, and `MethodCallRejectReason` [PROPOSED] `NotConnected` 0, `FacetMissing` 1.
+- ~~**SDS-EMAP-75**~~ Struck: split by phase, owner decision 2026-12-16, now SDS-EMAP-99 and 100.
+- **SDS-EMAP-99** (FDS-EMAP-07.5, 07.6, 07.9) The enums shall be `MethodCallResult` [PROPOSED] `ServerStatus` 0, `Rejected` 1, `OutcomeUnknown` 2, and `MethodCallRejectReason` [PROPOSED] `NotConnected` 0.
 
-### File transfer
+### File transfer [phase 4, optional]
 
 - **SDS-EMAP-76** (FDS-EMAP-08.1, 08.2) `FileTransferConsumer` shall consume `FileTransferRequest` [PROPOSED] from queue `scada.device.{Device:Id}.file` [PROPOSED], declared non-durable, and reply to `ReplyTo` with the request's `CorrelationId`.
 - **SDS-EMAP-77** (FDS-EMAP-08.1) For a read request, `FileTransferHandler` shall call method GenerateFileForRead of the TemporaryFileTransfer object of ProductionDatasetManagement through `ISession.CallAsync` (see Q-01).
@@ -137,7 +138,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-86** (FDS-EMAP-08.10) `FileTransferHandler` shall make no Read or Write call when the content length of a write or the Size property of a read file is above 104857600 bytes (see Q-09).
 - **SDS-EMAP-87** (FDS-EMAP-08.11) For an oversized file, `FileTransferHandler` shall reply `Rejected` with reason `FileTooLarge`.
 
-### Facet-dependent behaviour
+### Facet-dependent behaviour [phase 4, optional]
 
 - **SDS-EMAP-88** (FDS-EMAP-10.1, 10.6) `MethodCallHandler` shall reply `Rejected` with reason `FacetMissing` before `CallAsync` when the parent object of the method is the Jobs object and `FacetSet` lacks Jobs.
 - **SDS-EMAP-89** (FDS-EMAP-10.2, 10.6) `MethodCallHandler` and `FileTransferHandler` shall reply `Rejected` with reason `FacetMissing` before any call when the target is under ProductionDatasetManagement and `FacetSet` lacks it.
@@ -145,7 +146,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-91** (FDS-EMAP-10.4) Without the ProductionDatasetManagement facet, `EventFilterFactory` shall omit the `OfType` elements of SDS-EMAP-44.
 - **SDS-EMAP-92** (FDS-EMAP-10.5) `OpcUaLog.FacetMissing` [PROPOSED] shall log an entry with `{DeviceName}` and `{Facet}` for each call, file transfer, or event type left out because of a missing facet.
 
-### MES watchdog
+### MES watchdog [phase 4, optional]
 
 - **SDS-EMAP-93** (FDS-EMAP-12.2) `MethodCallHandler` shall activate the `MesWatchdog` [PROPOSED] of an IMM interface when a SetWatchDogTime call on it returns a Good status with a watchdog time argument above 0 (see Q-06).
 - **SDS-EMAP-94** (FDS-EMAP-12.3) While active, `MesWatchdog` shall read the watchdog time from the IMM interface before each wait and wait half of it, timed with `TimeProvider` (see Q-01).
@@ -155,7 +156,12 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 
 ### Wire contract
 
-- **SDS-EMAP-98** (FDS-EMAP-03.10, 05.14, 07.10, 08.1) `Messaging/MessageContracts.cs` shall hold the names of the new exchanges and queues and the records of the new messages, serialised with `MessageSerializer.Options` (see Q-10).
+- ~~**SDS-EMAP-98**~~ Struck: split by phase, owner decision 2026-12-16, now SDS-EMAP-101 to 104.
+- **SDS-EMAP-100** (FDS-EMAP-10.6) [phase 4, optional] `MethodCallRejectReason` shall also hold `FacetMissing` 1.
+- **SDS-EMAP-101** (FDS-EMAP-03.10) [phase 1] `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-discovery` and the record `DiscoveryResultMessage`, serialised with `MessageSerializer.Options` (see Q-10).
+- **SDS-EMAP-102** (FDS-EMAP-05.14) [phase 2] `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-events` and the record `EventMessage`, serialised with `MessageSerializer.Options` (see Q-10).
+- **SDS-EMAP-103** (FDS-EMAP-07.10) [phase 3] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.call` and the records `MethodCallRequest` and `MethodCallResponse`, serialised with `MessageSerializer.Options` (see Q-10).
+- **SDS-EMAP-104** (FDS-EMAP-08.1) [phase 4, optional] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.file` and the records `FileTransferRequest` and `FileTransferResponse`, serialised with `MessageSerializer.Options` (see Q-10).
 
 ## Notes
 
@@ -194,5 +200,7 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 
 ## Changelog
 
+- 0.3.0 2026-12-16 @ivu — Phases per owner decision: 04, 05 tagged, 75 and 98 split into 99 to 104, no other design change.
+- 0.2.0 2026-12-16 @ivu — Phase tags (four phases, phase 4 optional) added to group headings and to lines of later phases, no design change.
 - 0.1.1 2026-12-16 @ivu — NodeSet and SDK check by the main session: Q-01 and Q-11 resolved, Q-13 added (no watchdog time variable).
 - 0.1.0 2026-12-16 @ivu — Initial draft: SDS-EMAP-01 … 98 for FDS 0.6.0, Q-01 … Q-12.

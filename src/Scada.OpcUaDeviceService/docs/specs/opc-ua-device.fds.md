@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
 status: In Review
 owner: "@ivu"
-version: 0.20.0
+version: 0.21.0
 last_updated: 2026-12-16
 ---
 
@@ -341,6 +341,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-20.6** The production configuration shipped with the service shall restart the container on failed liveness only, never on failed readiness.
 - **FDS-OPC-20.7** The service shall name the device in every log entry it writes.
 - **FDS-OPC-20.8** While the message broker is unavailable, the service shall write one log entry at severity Error per broker outage, not one per dropped value.
+- **FDS-OPC-20.11** If the service cannot load the definition of a structure data type from the server, then it shall log an entry naming the device and the data type.
 
 ### FDS-OPC-21 Metrics · from URS-DAQ-08
 
@@ -414,6 +415,8 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - Informing users that the message broker is unavailable — later work, owner decision 2026-12-16.
 - Recovering the current device state after a broker outage by pulling it from the devices — later work, owner decision 2026-12-16.
 - A limit on the number of connection attempts — owner decision 2026-12-16: the service retries forever.
+- Publishing values of standard structure types whose definition the server does not provide as a structure (for example Range, DecimalDataType) as JSON objects — owner decision 2026-12-16: they publish as Bad.
+- Publishing an enumeration inside a structure by its name — owner decision 2026-12-16: it publishes as its integer value.
 
 ## Open questions
 
@@ -491,5 +494,6 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - 0.17.0 2026-12-16 @ivu — Owner decision of 2026-12-16 on SDS Q-32: 18.2 and 18.3 apply only while connected to the message broker, state changes during an outage are not published later, two Out-of-scope items (user information, state recovery).
 - 0.18.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: the service retries forever (06.6, 17.6, 17.17 struck, 06.4 and 06.5 reworded), state Reconnecting dropped (17.4, 17.5, 17.16, 23.6 struck, added 17.24 … 17.26, 23.11), connection failures logged with the server response (20.9, 20.10), one Out-of-scope item.
 - 0.20.0 2026-12-16 @ivu — Owner accepted the defaults of Q-50 … Q-52: Json tag data type (14.22), no scaling of arrays and structures (14.23), writing them out of scope.
+- 0.21.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: failure to load a structure type definition is logged (20.11), two Out-of-scope items (standard structure types without a structure definition publish Bad, enumerations in structures publish as integers).
 - 0.19.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: arrays and structures published as JSON for every device (14.11, 14.12 struck, 14.17 … 14.21 added), deferred-conversion Out-of-scope item deleted, events, browsing, and method calls moved to euromap77.fds.md for EUROMAP 77 devices, Q-50 … Q-52.
 - 0.10.0 2026-12-14 @ivu — Traced to URS 0.2.0: added URS-DAQ-09 and URS-DAQ-10 as parents (groups 17, 18, 20), added 20.7, struck 21.5, 21.6, renamed group 21 to Metrics, resolved Q-36, Q-39, added one Out-of-scope item.
