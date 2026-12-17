@@ -454,7 +454,7 @@ public sealed class OpcUaConnection(
         // SDS-OPC-73, SDS-OPC-75 — Unparsable address is logged and sent to tag-error path
         try
         {
-            nodeId = ParseAddress(tag.Address);
+            nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
         }
         catch (Exception ex)
         {
@@ -485,24 +485,6 @@ public sealed class OpcUaConnection(
             OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, StatusCodes.BadMonitoredItemIdInvalid);
             PublishTagError(tag);
         }
-    }
-
-    /// <summary>
-    /// Parses a tag address, converting an <c>nsu=</c> address with the namespace table of the current session.
-    /// </summary>
-    /// <param name="address">Configured tag address.</param>
-    /// <returns>The node id, or <see cref="NodeId.Null"/> when the namespace URI is not in the namespace table.</returns>
-    /// <exception cref="ServiceResultException">The address cannot be parsed.</exception>
-    private NodeId ParseAddress(string address)
-    {
-        if (!TagAddressResolver.IsNamespaceUriAddress(address))
-        {
-            return NodeId.Parse(address);
-        }
-
-        var parsed = TagAddressResolver.ParseNamespaceUriAddress(address);
-        // SDS-EMAP-14 — Namespace URI to the index of the current session
-        return ExpandedNodeId.ToNodeId(parsed, NamespaceUris!);
     }
 
     /// <summary>
@@ -542,7 +524,15 @@ public sealed class OpcUaConnection(
     public async Task<StatusCode> WriteAsync(Tag tag, Variant value, CancellationToken cancellationToken)
     {
         var session = Volatile.Read(ref _session) ?? throw new InvalidOperationException($"Device {DeviceName} has no open session.");
-        var write = new WriteValue { NodeId = NodeId.Parse(tag.Address), AttributeId = Attributes.Value, Value = new DataValue(value) };
+        // SDS-OPC-352, SDS-EMAP-105 — Address resolved over the session namespace table
+        var nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
+        // SDS-OPC-353 — Unresolved address throws as with no session
+        if (nodeId.IsNull)
+        {
+            throw new InvalidOperationException($"Device {DeviceName} tag {tag.Name} address {tag.Address} does not resolve in the current session.");
+        }
+
+        var write = new WriteValue { NodeId = nodeId, AttributeId = Attributes.Value, Value = new DataValue(value) };
         var response = await session.WriteAsync(null!, new[] { write }, cancellationToken);
         return response.Results[0];
     }

@@ -6,8 +6,8 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 /// <summary>
 /// Session to one OPC UA server, as used by <see cref="OpcUaDeviceWorker"/>.
 /// </summary>
-// SDS-OPC-41, SDS-OPC-43 — Connection boundary driven by the worker
-public interface IOpcUaConnection : IAsyncDisposable
+// SDS-OPC-41, SDS-OPC-43, SDS-OPC-358 — Connection boundary driven by the worker
+public interface IOpcUaConnection : IOpcUaTagWriter, IAsyncDisposable
 {
     /// <summary>
     /// Raised when the device state changes.
@@ -24,22 +24,6 @@ public interface IOpcUaConnection : IAsyncDisposable
     /// </summary>
     // SDS-OPC-166, SDS-OPC-173 — Last server contact for the Bad timestamp
     DateTime LastServerContact { get; }
-
-    /// <summary>
-    /// Built-in server data type of each Output tag whose DataType attribute was read, by tag id.
-    /// </summary>
-    // SDS-OPC-114 — Cached Output data types for the write conversion
-    IReadOnlyDictionary<Guid, Opc.Ua.BuiltInType> OutputDataTypes { get; }
-
-    /// <summary>
-    /// Writes one value to the Value attribute of a tag's node with exactly one Write service call.
-    /// </summary>
-    /// <param name="tag">Output tag to write.</param>
-    /// <param name="value">Value converted to the tag's server data type.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The status code the server returned for the write.</returns>
-    // SDS-OPC-107 — Write service call for one tag
-    Task<Opc.Ua.StatusCode> WriteAsync(Tag tag, Opc.Ua.Variant value, CancellationToken cancellationToken);
 
     /// <summary>
     /// Connects to the server and subscribes to the given tags.

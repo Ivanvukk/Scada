@@ -132,6 +132,44 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
         Assert.True(Item(subscription, tag).Created);
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-16.1")]
+    [Trait("Requirement", "FDS-EMAP-01.1")]
+    [Trait("Requirement", "FDS-EMAP-01.2")]
+    [Trait("Requirement", "SDS-OPC-352")]
+    [Trait("Requirement", "SDS-OPC-358")]
+    [Trait("Requirement", "SDS-EMAP-105")]
+    public async Task Write_to_a_namespace_uri_output_tag_reaches_the_node_at_the_namespace_index_of_the_session()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = Tag(client, "Scalar.Int32", 100);
+        tag.TagType = TagType.Output;
+        tag.Address = $"nsu={OpcUaTestClient.TestNamespaceUri};s=Scalar.Int32";
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
+        IOpcUaTagWriter writer = connection.Connection;
+
+        var status = await writer.WriteAsync(tag, new Opc.Ua.Variant(-1234567), CancellationToken.None);
+
+        Assert.True(Opc.Ua.StatusCode.IsGood(status), $"write status {status}");
+        var read = await client.ReadAsync(client.TestNode("Scalar.Int32"));
+        Assert.Equal(-1234567, read.WrappedValue.AsBoxedObject());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-16.1")]
+    [Trait("Requirement", "SDS-OPC-353")]
+    public async Task Write_to_an_address_that_does_not_resolve_in_the_session_throws_InvalidOperationException()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = Tag(client, "Scalar.Int32", 100);
+        tag.TagType = TagType.Output;
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
+        tag.Address = "nsu=urn:scada-test:not-on-server;s=Scalar.Int32";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            connection.Connection.WriteAsync(tag, new Opc.Ua.Variant(1), CancellationToken.None));
+    }
+
     private static Tag Tag(OpcUaTestClient client, string node, int scanRate) => new()
     {
         Name = node,

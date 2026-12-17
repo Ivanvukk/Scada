@@ -86,8 +86,14 @@ public sealed class OpcUaDeviceWorker(
     /// <summary>
     /// Connection of the running connection attempt, or <c>null</c> between attempts.
     /// </summary>
-    // SDS-OPC-107 — Current connection for WriteRequestHandler
+    // SDS-OPC-107 — Current connection behind TagWriter
     internal IOpcUaConnection? Connection => Volatile.Read(ref _connection);
+
+    /// <summary>
+    /// Write part of the running connection attempt, or <c>null</c> between attempts.
+    /// </summary>
+    // SDS-OPC-107, SDS-OPC-359 — Write path sees only the tag writer
+    internal IOpcUaTagWriter? TagWriter => Connection;
 
     /// <summary>
     /// Finds a tag of the loaded configuration, whatever its type or enabled state.
