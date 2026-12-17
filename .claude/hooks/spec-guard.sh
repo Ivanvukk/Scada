@@ -9,7 +9,7 @@
 #              Empty means the agent may not write anything.
 #   READ_RE  - ERE for repo-relative paths the agent may read. Empty means anything inside the repo.
 #
-# Every path outside the repository is always blocked.
+# Every path outside the repository and its git worktrees is always blocked.
 #
 #   BASH_ALLOW_RE - optional ERE every Bash command segment must match. Unset means Bash is not checked.
 #
@@ -72,20 +72,31 @@ root="${CLAUDE_PROJECT_DIR:-$(field '.cwd')}"
 [[ -n "$root" ]] || block 'could not determine the repository root.'
 root="$(realpath -m -- "$root")"
 
-# Prints the repo-relative path with forward slashes ('' = repo root).
-# Returns 1 if the path is outside the repo.
+# Every git worktree of this repository counts as the repository (for example a second
+# checkout of main beside a refactoring branch). Paths are made relative to the worktree
+# that holds them, so the per-agent patterns apply the same way in each worktree.
+mapfile -t worktrees < <(git -C "$root" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+[[ ${#worktrees[@]} -gt 0 ]] || worktrees=("$root")
+
+# Prints the path relative to its worktree, with forward slashes ('' = worktree root).
+# Returns 1 if the path is outside every worktree of the repository.
 repo_path() {
-    local path="$1" full rel
+    local path="$1" full best="" wt
     [[ -z "$path" ]] && { printf ''; return 0; }
     [[ "$path" == /* ]] || path="$root/$path"
     full="$(realpath -m -- "$path")"
-    if [[ "$full" == "$root" ]]; then
+    for wt in "${worktrees[@]}"; do
+        wt="$(realpath -m -- "$wt")"
+        if [[ "$full" == "$wt" || "$full" == "$wt"/* ]] && (( ${#wt} > ${#best} )); then
+            best="$wt"
+        fi
+    done
+    [[ -n "$best" ]] || return 1
+    if [[ "$full" == "$best" ]]; then
         printf ''
         return 0
     fi
-    [[ "$full" == "$root"/* ]] || return 1
-    rel="${full#"$root"/}"
-    printf '%s' "$rel"
+    printf '%s' "${full#"$best"/}"
 }
 
 tool="$(field '.tool_name')"
