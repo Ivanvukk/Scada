@@ -1,6 +1,6 @@
 # Integration test plan — OPC UA device service
 
-As of 2026-12-17. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*). Phases 1–4 done (phase 4 checkpoint 2026-12-17).
+As of 2026-12-17. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*). Phases 1–4 done. Phase 5 built (stub and container tests, 2026-12-17). Owner placed the last 13 lines on 2026-12-17. Gate open: 3 new system tests (IT-SVC-24, IT-OPC-56, IT-OPC-57) and a green CI run on GitHub.
 
 ## Goal
 
@@ -16,16 +16,15 @@ Integration testing of the OPC UA device service is closed when every live FDS l
 - **Unit-only:** listed in *Unit-only lines*, with a reason.
 - **Deferred:** listed in *Deferred lines*, with a reason and the test set-up that will cover it later.
 
-Status on 2026-12-15:
+Status on 2026-12-17 (phase 5 checkpoint, owner placement of the last 13 lines applied):
 
-- 208 live FDS lines.
-- 13 System-tested.
-- 121 planned in an IT-OPC case and not built yet.
-- 32 planned in an IT-SVC case (below) and not built yet.
-- 28 unit-only (accepted).
-- 14 deferred (accepted). 2 of them, 09.3 and 23.10, also have a deferred IT-OPC case.
+- 216 live FDS lines.
+- 167 System-tested: 164 by System tests, plus 07.5, 20.6, and 22.2 by container tests only.
+- 37 unit-only (accepted): the 28 of 2026-12-16, plus 10.2, 10.3, 10.4, 10.8, 10.9, 10.10, 10.11, 15.13, 20.11.
+- 9 deferred (accepted): the 8 of 2026-12-16, plus 08.8.
+- 3 with system tests planned: 16.21 (IT-SVC-24), 14.21 (IT-OPC-56), 14.23 (IT-OPC-57). If OPC PLC has no array-of-structures node, 14.21 moves to unit-only (owner 2026-12-17).
 
-`spec-trace.py` shows the System-tested count. The two lists are kept here by hand.
+`spec-trace.py` shows the System count. Lines covered only by container tests (07.5, 20.6, 22.2) are added by hand. The two lists are kept here by hand.
 
 ## Test projects
 
@@ -120,7 +119,7 @@ One entry per FDS group. **T2** = system test, **T1** = component integration, *
 
 ## CI
 
-`.github/workflows/build.yml` builds the solution but runs no tests today.
+`.github/workflows/build.yml` builds the solution, checks the spec trace, runs every unit test project, then runs the integration project (System, Integration, and Container tests). Job limit 40 min (2026-12-17).
 
 - **Every PR:**
   - unit tests
@@ -173,24 +172,25 @@ Accepted by the owner on 2026-12-16. Each line is fully covered by unit tests, a
 - **FDS-OPC-14.6, 14.15 (scaling outside the raw range, partial ranges):** arithmetic and a rule shown end to end in IT-OPC-53 and IT-OPC-42.
 - **FDS-OPC-19.6 (one failing value does not stop the others):** a value cannot be made to fail from outside without replacing a service component.
 
+Added by the owner on 2026-12-17:
+
+- **FDS-OPC-10.2, 10.3, 10.8, 10.10 (requested and revised subscription settings):** OPC PLC does not show the revised values from outside. Integration tests against OPC PLC check the values the OPC UA client library reports as accepted (IT-OPC-31, 32, 33).
+- **FDS-OPC-10.4 (Bad on reconnect):** a reconnect always publishes Bad first, so a system test cannot fail for this line.
+- **FDS-OPC-10.9, 10.11 (revised discard policy):** OPC PLC reports no revised discard policy.
+- **FDS-OPC-15.13 (value queue of 100,000):** the fixed capacity shows only through the test-only override of SDS-OPC-332.
+- **FDS-OPC-20.11 (structure type that fails to load):** OPC PLC has no structure type that fails to load.
+
 ## Deferred lines
 
 Accepted by the owner on 2026-12-16, with the ManagementService stub and the container tests inside the closing scope (phase 5).
 
-- **ManagementService stub** (recommended inside the closing scope):
-  - FDS-OPC-01.2: configuration over HTTPS.
-  - FDS-OPC-01.6: no other configuration source in production.
-  - FDS-OPC-19.7: ManagementService does not answer within 5000 ms.
-- **Container tests** (recommended inside the closing scope):
-  - FDS-OPC-07.5: the same certificate after the container is re-created.
-  - FDS-OPC-20.6: restart on failed liveness only.
-  - FDS-OPC-22.2: runs as a container image.
 - **Performance** (outside the closing scope, D-6): FDS-OPC-22.4, 22.5, 22.6, 22.8, 22.10, 22.11.
 - **Own OPC UA test server** (outside the closing scope, D-2):
   - FDS-OPC-09.3: user certificate login, IT-OPC-22.
   - FDS-OPC-23.10: the server revises the keep-alive.
+  - FDS-OPC-08.8: revoked server certificate, IT-OPC-14. OPC PLC 2.15.16 will not start with a CA-signed certificate (added by the owner on 2026-12-17).
 
-The stub and the container tests are built in phase 5, and their lines then become System-tested.
+The ManagementService stub lines (01.2, 01.6, 19.7) and the container lines (07.5, 20.6, 22.2) were deferred until phase 5. They are now System-tested (sections Q and R).
 
 ## Service-level test cases
 
@@ -330,6 +330,11 @@ All cases change the test's JSON file while the service runs. The service reads 
   - 1 Warning at the end with the number of discarded values (SDS-OPC-330 ends the episode without a new write).
 - "The newest values are published" is proven by tag 0 publishing its next-to-last value, which only a drop-oldest queue delivers. The capacity of 100 is passed by a test-only override in code (SDS-OPC-332). The service itself has a fixed 100,000 (FDS-OPC-15.13).
 
+**IT-SVC-24 Write requests after a broker outage** — Planned (phase 5)
+- FDS: 16.21
+- Steps: connect, disable the broker link for 5 s, then enable it. Then send a write request every 1 s.
+- Pass: a write request is applied on the server within 30 s of enabling the link.
+
 ### P. Logging and metrics
 
 **IT-SVC-25 Every error is a structured log entry** — Done (phase 4)
@@ -345,6 +350,65 @@ All cases change the test's JSON file while the service runs. The service reads 
   - The published-values counter equals the number of value-changed messages received.
   - The publish latency metric has values.
   - The error count is ≥ 1.
+
+### Q. Configuration from ManagementService (phase 5, stub)
+
+All cases run the host in Production, with `ManagementService:BaseUrl` set to a stub: a Kestrel HTTPS server in the test process that serves the ADR-0002 section 5 document at `GET /api/devices/{id}/configuration`. The stub's self-signed certificate is added to the user's .NET trust store while it runs, so the service validates it the same way as in production (owner decision 2026-12-17: stub, not the real ManagementService).
+
+**IT-SVC-30 Configuration over HTTPS** — Done (phase 5)
+- FDS: 01.2
+- Setup: the stub serves device "Svc30" with 2 tags. The JSON file has no `Device` section and no tags. `Device:Id` is set as `Device__Id` would set it.
+- Pass:
+  - Connected, and both tags publish a Good value.
+  - OPC PLC lists the session `Scada.Svc30`.
+  - The stub received the request for that device id.
+
+**IT-SVC-31 No other configuration source in production** — Done (phase 5)
+- FDS: 01.6
+- Setup: the JSON file has a `Device` section with the same id but the name "Svc31Local", and a tag the stub does not serve.
+- Pass:
+  - Connected, and the stub's tag publishes Good.
+  - For 2 s more, the local tag publishes nothing.
+  - No session `Scada.Svc31Local`, and no log entry with that device name.
+
+**IT-SVC-32 ManagementService does not answer within 5000 ms** — Done (phase 5)
+- FDS: 19.7, 17.23
+- Setup: the stub delays its answer by 7 s.
+- Pass, measured from the time the stub received the request:
+  - The Error entry for the failed load comes between 4500 ms and 6000 ms.
+  - Faulted within 6000 ms.
+  - The logged exception shows the HttpClient timeout.
+
+**IT-SVC-33 Configuration address not https** — Done (phase 5)
+- FDS: 01.2, 17.23 (SDS-OPC-296)
+- Setup: the stub's address with the scheme http.
+- Pass: an Error entry for the failed load, Faulted, and the stub received no request.
+
+### R. Container tests (phase 5)
+
+Category `Container`. A fixture builds the image once per run with `dotnet publish -t:PublishContainer` (about 12 s, 105 MB), starts it on the rig's Docker network, and removes it at the end. The container reaches OPC PLC through the Toxiproxy alias `proxy` and the broker as `rabbitmq:5672`. Configuration comes from environment variables and a copied `appsettings.Development.json`.
+
+**IT-SVC-40 Runs as a container image** — Done (phase 5)
+- FDS: 22.2 (SDS-OPC-155, 245)
+- Pass: Connected on the broker within 60 s, then a Good value for the tag within 5 s.
+
+**IT-SVC-41 Same certificate after the container is re-created** — Done (phase 5)
+- FDS: 07.5 (SDS-OPC-49, 50, 342)
+- Setup: a named volume on `/home/app` (owned by the image's non-root `app` user) and host name `opcua-device-it41`.
+- Steps: start, read the client certificate thumbprint from OPC PLC's session security diagnostics, remove the container, create a new one with the same volume and host name.
+- Pass: the same thumbprint.
+
+**IT-SVC-42 Exit code 0 when the session close fails** — Done (phase 5)
+- FDS: 19.4, 19.5
+- Steps: wait for Connected, set the silence toxic, then `docker stop --time 30`.
+- Pass: exit code 0, and an Error entry for the failed session close.
+- Shutdown with a silent server takes about 11 s, so the test uses a 30 s stop grace period, as the shipped Compose file does (SDS-OPC-341).
+
+**IT-SVC-43 Health probe in the image** — Done (phase 5)
+- FDS: 20.6 (SDS-OPC-339)
+- Steps: run `Scada.HealthProbe` inside the running service container with `docker exec`.
+- Pass: exit code 0 while the service is healthy.
+- The Compose file itself (health check on the probe, nothing on `/health/ready`, stop grace 30 s, volume, host name) is checked by unit tests that read `deploy/opcua-device-service/compose.yaml`.
 
 ## Decisions
 

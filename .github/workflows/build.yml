@@ -9,7 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Integration step builds the service image and runs the container tests one at a time.
+    timeout-minutes: 40
 
     steps:
     - name: Checkout code
@@ -30,14 +31,26 @@ jobs:
       run: python3 tools/spec-trace.py src/Scada.OpcUaDeviceService/docs/specs/opc-ua-device --check
 
     # Unit tests: no network, no Docker. Load tests run later, on the reference host.
-    - name: Unit tests
+    - name: Unit tests (OPC UA device service)
       run: >-
         dotnet test tests/Scada.OpcUaDeviceService.Tests
         --configuration Release --no-build
         --filter "Category!=Performance"
         --logger trx --results-directory TestResults/unit
 
-    # Integration and system tests: Testcontainers starts RabbitMQ, OPC PLC and Toxiproxy on the runner's Docker.
+    - name: Unit tests (ManagementService)
+      run: >-
+        dotnet test tests/Scada.ManagementService.Tests
+        --configuration Release --no-build
+        --logger trx --results-directory TestResults/unit
+
+    - name: Unit tests (health probe)
+      run: >-
+        dotnet test tests/Scada.HealthProbe.Tests
+        --configuration Release --no-build
+        --logger trx --results-directory TestResults/unit
+
+    # Integration, system and container tests: Testcontainers starts RabbitMQ, OPC PLC, Toxiproxy and the service image on the runner's Docker.
     - name: Integration tests
       run: >-
         dotnet test tests/Scada.OpcUaDeviceService.IntegrationTests

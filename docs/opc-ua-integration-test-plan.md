@@ -354,6 +354,16 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
   - A DateTime is published as UTC.
   - The timestamp is in UTC.
 
+**IT-OPC-56 Array of structures** — Planned (phase 5)
+- FDS: 14.21
+- Setup: a tag on an OPC PLC node whose value is an array of structures. If OPC PLC 2.15.16 has no such node, 14.21 becomes unit-only (owner 2026-12-17) and this case is dropped.
+- Pass: the value is published as a JSON array of JSON objects.
+
+**IT-OPC-57 Scaling on an array or structure** — Planned (phase 5)
+- FDS: 14.23
+- Setup: raw range 0–1000 and scaled range 0–100 on a tag for Boiler #1 `BoilerStatus`, and on a tag for an array node.
+- Pass: both tags are published with Bad quality.
+
 **IT-OPC-51 Conversion to a different tag type** — Done (phase 3)
 - FDS: 14.1, 14.2, 14.7, 14.8
 - Setup:
@@ -547,9 +557,8 @@ All write cases use Output tags and send write requests over the broker.
   - IT-OPC-22 (user certificate login, 09.3)
   - IT-OPC-35 revised keep-alive (23.10)
   - IT-OPC-14 revoked certificate (08.8): OPC PLC 2.15.16 will not start with a CA-signed certificate
-- **ManagementService stub needed:** 01.2, 01.6, 19.7.
-- **Container tests needed:** 07.5, 19.5 exit code, 20.6, 22.2.
-- **Unit only:** 07.6, 07.7, 07.8, 10.4, 10.9, 10.11.
+- **ManagementService stub and container tests:** built in phase 5 (general plan, sections Q and R). 01.2, 01.6, 19.7, 07.5, 19.5, 20.6, 22.2 are System-tested.
+- **Unit only:** 07.6, 07.7, 07.8, 10.2, 10.3, 10.4, 10.8, 10.9, 10.10, 10.11, 15.13, 20.11 (general plan, *Unit-only lines*).
 
 ## Phase 1 spike results
 
