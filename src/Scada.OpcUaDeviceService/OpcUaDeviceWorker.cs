@@ -120,8 +120,8 @@ public sealed class OpcUaDeviceWorker(
                 {
                     Step.Load => await LoadAsync(previous, stoppingToken),
                     Step.Apply => await ApplyConfigurationAsync(TakeReloaded(), stoppingToken),
-                    Step.LoadFailed => await WaitAfterLoadFailureAsync(stoppingToken),
-                    Step.Misconfigured => await WaitWhileMisconfiguredAsync(stoppingToken),
+                    Step.LoadFailed => await WaitBeforeReloadAsync(false, stoppingToken),
+                    Step.Misconfigured => await WaitBeforeReloadAsync(true, stoppingToken),
                     Step.Idle => await WaitWhileIdleAsync(stoppingToken),
                     Step.Connect => await RunConnectionAsync(stoppingToken),
                     _ => await WaitBeforeRetryAsync(stoppingToken)
@@ -369,13 +369,18 @@ public sealed class OpcUaDeviceWorker(
         }
         catch (CredentialException ex)
         {
-            logger.LogError(ex, "Device {DeviceName} has no usable credential", device.Name);
-            // SDS-OPC-206 — Credential error is Misconfigured
-            SetState(DeviceState.Misconfigured);
+            ReportMissingCredential(ex, device.Name);
             return null;
         }
 
         return settings;
+    }
+
+    // SDS-OPC-206, SDS-OPC-357 — Log the missing credential, then Misconfigured
+    private void ReportMissingCredential(CredentialException exception, string deviceName)
+    {
+        logger.LogError(exception, "Device {DeviceName} has no usable credential", deviceName);
+        SetState(DeviceState.Misconfigured);
     }
 
     // SDS-OPC-108 — Publish the tags of the applied configuration to write requests
@@ -405,8 +410,13 @@ public sealed class OpcUaDeviceWorker(
         return active;
     }
 
-    // SDS-OPC-133 — Wait the retry delay after a load failure
-    private async Task<Step> WaitAfterLoadFailureAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Waits the retry delay after a load failure or while Misconfigured, then loads again. A configuration command loads at once.
+    /// </summary>
+    /// <param name="misconfigured"><c>true</c> while Misconfigured, which logs an ignored start command.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-OPC-354, SDS-OPC-133, SDS-OPC-134, SDS-OPC-208 — One retry wait for LoadFailed and Misconfigured
+    private async Task<Step> WaitBeforeReloadAsync(bool misconfigured, CancellationToken cancellationToken)
     {
         var deadline = timeProvider.GetUtcNow() + _retryDelay;
         while (true)
@@ -417,27 +427,8 @@ public sealed class OpcUaDeviceWorker(
                 case DeviceCommand.DeviceConfig:
                 case DeviceCommand.TagConfig:
                     return Step.Load;
-                case DeviceCommand.Stop:
-                    OnStopCommand();
-                    break;
-            }
-        }
-    }
-
-    // SDS-OPC-134, SDS-OPC-207, SDS-OPC-208 — No connection, reload configuration and credential
-    private async Task<Step> WaitWhileMisconfiguredAsync(CancellationToken cancellationToken)
-    {
-        var deadline = timeProvider.GetUtcNow() + _retryDelay;
-        while (true)
-        {
-            switch (await NextCommandAsync(deadline - timeProvider.GetUtcNow(), null, cancellationToken))
-            {
-                case null:
-                case DeviceCommand.DeviceConfig:
-                case DeviceCommand.TagConfig:
-                    return Step.Load;
-                case DeviceCommand.Start:
-                    // SDS-OPC-207 — A start command creates no connection
+                case DeviceCommand.Start when misconfigured:
+                    // SDS-OPC-207, SDS-OPC-354 — A start command creates no connection
                     logger.LogInformation("Start command for device {DeviceName} ignored while Misconfigured", _device?.Name);
                     break;
                 case DeviceCommand.Stop:
@@ -550,20 +541,14 @@ public sealed class OpcUaDeviceWorker(
                 switch (command)
                 {
                     case DeviceCommand.DeviceConfig:
-                        // SDS-OPC-290, SDS-OPC-292 — Reload first, keep the attempt on failure
-                        var reload = await ReloadAsync(DeviceCommand.DeviceConfig, connect, cancellationToken);
-                        if (reload.Stop)
+                        // SDS-OPC-290, SDS-OPC-292, SDS-OPC-355 — Reload first, keep the attempt on failure
+                        if (await ReloadDeviceConfigAsync(connection, connect,
+                                () => CancelConnectAsync(connectCancellation, connect, device.Name), cancellationToken) is { } next)
                         {
-                            goto case DeviceCommand.Stop;
+                            return next;
                         }
 
-                        if (reload.Configuration is not { } configuration)
-                        {
-                            break;
-                        }
-
-                        await CancelConnectAsync(connectCancellation, connect, device.Name);
-                        return await RestartWithAsync(connection, configuration);
+                        break;
                     case DeviceCommand.Stop:
                         await CancelConnectAsync(connectCancellation, connect, device.Name);
                         return await StopAsync(connection);
@@ -582,9 +567,8 @@ public sealed class OpcUaDeviceWorker(
             }
             catch (CredentialException ex)
             {
-                logger.LogError(ex, "Device {DeviceName} has no usable credential", device.Name);
                 // SDS-OPC-206 — Credential error is Misconfigured, not the failure path
-                SetState(DeviceState.Misconfigured);
+                ReportMissingCredential(ex, device.Name);
                 return Step.Misconfigured;
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -611,23 +595,18 @@ public sealed class OpcUaDeviceWorker(
             switch (command)
             {
                 case DeviceCommand.DeviceConfig:
-                    // SDS-OPC-290, SDS-OPC-292 — Reload first, keep the connection on failure
-                    var reload = await ReloadAsync(DeviceCommand.DeviceConfig, connection.Completion, cancellationToken);
-                    if (reload.Stop)
+                    // SDS-OPC-290, SDS-OPC-292, SDS-OPC-355 — Reload first, keep the connection on failure
+                    if (await ReloadDeviceConfigAsync(connection, connection.Completion, () => Task.CompletedTask, cancellationToken) is { } next)
                     {
-                        goto case DeviceCommand.Stop;
+                        return next;
                     }
 
-                    if (reload.Configuration is not { } configuration)
-                    {
-                        break;
-                    }
-
-                    return await RestartWithAsync(connection, configuration);
+                    break;
                 case DeviceCommand.TagConfig:
+                    // SDS-OPC-356 — Stop during the tag reload stops directly
                     if (await ApplyTagConfigurationAsync(connection, cancellationToken))
                     {
-                        goto case DeviceCommand.Stop;
+                        return await StopAsync(connection);
                     }
 
                     break;
@@ -649,6 +628,34 @@ public sealed class OpcUaDeviceWorker(
         // SDS-OPC-172, SDS-OPC-312 — Connecting before the wait, Bad stamped with last contact
         SetState(DeviceState.Connecting, ContactTimestamp(connection));
         return Step.RetryConnect;
+    }
+
+    /// <summary>
+    /// Handles a device-config command in the connecting or the connected loop.
+    /// </summary>
+    /// <param name="connection">Connection of the running attempt.</param>
+    /// <param name="other">Connection attempt or <see cref="IOpcUaConnection.Completion"/>.</param>
+    /// <param name="beforeLeaving">Action run before a stop or restart leaves the loop.</param>
+    /// <param name="cancellationToken">Cancellation token of the worker.</param>
+    /// <returns>The next step, or <c>null</c> when the loop continues after a failed reload.</returns>
+    // SDS-OPC-355 — Device-config reload shared by both connection loops
+    private async Task<Step?> ReloadDeviceConfigAsync(
+        IOpcUaConnection connection, Task other, Func<Task> beforeLeaving, CancellationToken cancellationToken)
+    {
+        var (configuration, stop) = await ReloadAsync(DeviceCommand.DeviceConfig, other, cancellationToken);
+        if (stop)
+        {
+            await beforeLeaving();
+            return await StopAsync(connection);
+        }
+
+        if (configuration is null)
+        {
+            return null;
+        }
+
+        await beforeLeaving();
+        return await RestartWithAsync(connection, configuration);
     }
 
     // SDS-OPC-290 — Close after a successful reload, restart without delay
