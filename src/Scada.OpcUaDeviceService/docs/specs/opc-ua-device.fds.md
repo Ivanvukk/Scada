@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
 status: In Review
 owner: "@ivu"
-version: 0.21.0
-last_updated: 2026-12-16
+version: 0.22.0
+last_updated: 2026-12-17
 ---
 
 # OPC UA device service — Functional Design
@@ -255,10 +255,11 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - ~~**FDS-OPC-15.6** When the message broker becomes available again, the service shall publish the buffered value-changed messages. (see Q-18)~~ Removed in 0.4.0 — replaced by FDS-OPC-15.8.
 - ~~**FDS-OPC-15.7** If the buffer is full, then the service shall discard the oldest buffered value-changed message for each new one. (see Q-18)~~ Removed in 0.4.0 — no outage buffering.
 - **FDS-OPC-15.8** When the message broker becomes available again, the service shall publish the current value of every active tag, regardless of change filtering.
-- **FDS-OPC-15.9** If the value queue is full, then the service shall discard the oldest value in the value queue for each new value. (see Q-45, Q-47, Q-48)
+- **FDS-OPC-15.9** If the value queue is full, then the service shall discard the oldest value in the value queue for each new value. (see Q-45, Q-47)
 - **FDS-OPC-15.10** When an overflow episode starts, the service shall log one entry at severity Warning naming the device and stating that values are being discarded.
 - **FDS-OPC-15.11** While an overflow episode lasts, the service shall not log any further entry about discarded values.
 - **FDS-OPC-15.12** When an overflow episode ends, the service shall log an entry at severity Warning naming the device and the number of values discarded during the episode.
+- **FDS-OPC-15.13** The value queue shall hold 100,000 values.
 
 ### FDS-OPC-16 Writing · from URS-SYS-06, URS-SYS-08, URS-SYS-18
 
@@ -282,6 +283,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-16.18** If the server has not returned a result for a sent write by the reply deadline, then the service shall return outcome unknown to the requester.
 - **FDS-OPC-16.19** When a server result for a write arrives after the reply deadline, the service shall log it at severity Warning, naming the tag and the server status code.
 - **FDS-OPC-16.20** When the service converts a write value to an integer server data type, the service shall round half away from zero, for example 2.5 to 3 and −2.5 to −3. (see Q-41)
+- **FDS-OPC-16.21** When the connection to the message broker is restored, the service shall receive write requests again within 30 s.
 
 ### FDS-OPC-17 Device state · from URS-SYS-05, URS-DAQ-05, URS-DAQ-09
 
@@ -402,6 +404,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - Server redundancy and failover — each device points to one server endpoint.
 - Trust-list management (moving certificates between the rejected and the trusted list) — an operator task outside the service.
 - Method calls on the server — out of scope for devices without the EUROMAP 77 interface profile, specified in [euromap77.fds.md](euromap77.fds.md) for EUROMAP 77 devices.
+- Changing the value queue size per site — owner decision 2026-12-17: the size is fixed (FDS-OPC-15.13).
 - Writing arrays and structures — not in this version, owner decision 2026-12-16 (Q-51).
 - Historical access to server data — history is owned by HistorianService.
 - Keeping value changes that occur while the message broker is unavailable — owner decision 2026-12-10: during an outage the device is down too, so only the current values are published afterwards (FDS-OPC-15.8). Discarding from a full value queue while the broker is available but slow (FDS-OPC-15.9) is not outage buffering (see Q-47).
@@ -467,7 +470,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **Q-45** @ivu — After an overflow episode, does the service publish the current value of every active tag, regardless of change filtering, so that consumers do not keep a value whose change was discarded? Default: yes, as in FDS-OPC-15.8, and a matching line is added to group 15.
 - ~~**Q-46**~~ Resolved in 0.8.0: episode ends when the value queue is at most 50 % full.
 - **Q-47** @ivu — The value queue serves broker slowness, not outage buffering, which Q-18 ruled out. What happens to the value queue when the message broker becomes unavailable? Default: the service empties it without publishing its values and queues no values until the broker is available again, then FDS-OPC-15.8 applies. Discarding at outage start counts as no overflow episode.
-- **Q-48** @ivu — Must the value queue be large enough that no value is discarded while the broker delays acknowledgements as in FDS-OPC-15.4, at the load of FDS-OPC-22.8? Default: yes, so the value queue must hold at least 10 s of values at 1,000 value changes per second, and a matching line is added to group 15.
+- ~~**Q-48**~~ Resolved in 0.22.0: the value queue holds 100,000 values, fixed (FDS-OPC-15.13).
 - **Q-49** @ivu — What does the service do when a device has more than 1,000 active tags (FDS-OPC-22.9)? Default: it monitors all of them and logs a warning naming the device and the count.
 - ~~**Q-50**~~ Resolved in 0.20.0: new tag data type Json [PROPOSED] (FDS-OPC-14.22).
 - ~~**Q-51**~~ Resolved in 0.20.0: read only in this version (Out of scope).
@@ -495,5 +498,6 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - 0.18.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: the service retries forever (06.6, 17.6, 17.17 struck, 06.4 and 06.5 reworded), state Reconnecting dropped (17.4, 17.5, 17.16, 23.6 struck, added 17.24 … 17.26, 23.11), connection failures logged with the server response (20.9, 20.10), one Out-of-scope item.
 - 0.20.0 2026-12-16 @ivu — Owner accepted the defaults of Q-50 … Q-52: Json tag data type (14.22), no scaling of arrays and structures (14.23), writing them out of scope.
 - 0.21.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: failure to load a structure type definition is logged (20.11), two Out-of-scope items (standard structure types without a structure definition publish Bad, enumerations in structures publish as integers).
+- 0.22.0 2026-12-17 @ivu — Owner decisions of 2026-12-17: value queue fixed at 100,000 values (15.13, Q-48 resolved, one Out-of-scope item), write requests received again within 30 s after broker connection restored (16.21, owner 2026-12-17).
 - 0.19.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: arrays and structures published as JSON for every device (14.11, 14.12 struck, 14.17 … 14.21 added), deferred-conversion Out-of-scope item deleted, events, browsing, and method calls moved to euromap77.fds.md for EUROMAP 77 devices, Q-50 … Q-52.
 - 0.10.0 2026-12-14 @ivu — Traced to URS 0.2.0: added URS-DAQ-09 and URS-DAQ-10 as parents (groups 17, 18, 20), added 20.7, struck 21.5, 21.6, renamed group 21 to Metrics, resolved Q-36, Q-39, added one Out-of-scope item.

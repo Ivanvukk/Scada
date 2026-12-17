@@ -299,8 +299,8 @@ IDs are permanent. Each case lists its status, the FDS lines it proves, its setu
 - FDS: 10.10. 10.11 is unit-only.
 - Pass: the service sends no explicit queue size, so the server default queue size of 1 applies.
 
-**IT-OPC-34 First value after (re)connect ignores deadband** — Done (phase 4), but cannot fail for 10.4 (tester finding 2, see *Open findings*)
-- FDS: 10.4
+**IT-OPC-34 First value after (re)connect ignores deadband** — Done (phase 4), without the 10.4 trait
+- FDS: 10.4 is unit-only (SDS-OPC-69, 328): a reconnect publishes Bad first (23.11), so a system test cannot fail for 10.4 alone.
 - Setup: deadband 100 on `Scalar.Double`. The test client sets the value 5 and leaves it.
 - Steps:
   1. Connect.
@@ -407,7 +407,7 @@ All write cases use Output tags and send write requests over the broker.
 - Steps: write 2.5, then −2.5, through a Double tag on the `Scalar.Int32` node.
 - Pass: the test client reads 3, then −3.
 
-**IT-OPC-62 Rejected without a server write** — Done (phase 4), but the reason is not asserted (tester finding 5, see *Open findings*)
+**IT-OPC-62 Rejected without a server write** — Done (phase 4)
 - FDS: 16.2, 16.5, 16.6, 16.7, 16.8, 16.10, 16.13, 16.14
 - Setup: run as a theory, one case per reason:
   - read-only tag (DataAccess ReadOnly on a writable node)
@@ -419,7 +419,7 @@ All write cases use Output tags and send write requests over the broker.
   - device not Connected (the test waits for the change from Connected to Connecting)
   - request age 6000 ms
 - Pass:
-  - The reply holds a rejection reason.
+  - The reply holds the expected rejection reason for the case, and each run writes a unique value.
   - The node value, read by the test client, is unchanged.
 
 **IT-OPC-63 Arrival order** — Done (phase 4)
@@ -437,21 +437,21 @@ All write cases use Output tags and send write requests over the broker.
   - The reply says outcome unknown within 5000 ms (+ 200 ms).
   - The late result is logged at Warning, with the tag and the status code.
 
-**IT-OPC-65 Not sent before the deadline** — Done (phase 4). Rejection reason and timing are loosely checked (tester finding 4, see *Open findings*)
+**IT-OPC-65 Not sent before the deadline** — Done (phase 4)
 - FDS: 16.16, 16.17
 - Steps: make the service busy with an earlier, delayed write (latency toxic), then send a second write to the same tag. Writes to one tag are sent one after another, which holds the second write back. Remove the toxic after 6 s.
 - Pass:
-  - The second write is rejected within 5000 ms.
-  - The test client never sees its value 2222, up to 3 s after the toxic is removed.
+  - The second write is rejected with reason `Timeout` within 5000 ms.
+  - After the first value 1111 is seen, the test client never sees 2222 for 3 s.
 
-**IT-OPC-66 Connection lost during a write** — Done (phase 4), but the built check cannot detect a repeated write (tester finding 1, see *Open findings*)
+**IT-OPC-66 Connection lost during a write** — Done (phase 4)
 - FDS: 16.12
 - Steps:
   1. Add a 2000 ms upstream latency, and send a write.
   2. Disable the proxy after 500 ms.
   3. Enable it again.
 - Pass: the test client's subscription sees the value at most once, and no write after the reconnect.
-- Built: "count of 6666 at most 1 for 3 s after reconnect", which does not meet "no write after the reconnect".
+- Built: the value count is recorded when Connected again, and no 6666 appears after that point for 3 s.
 
 ### H. Server silence
 
@@ -549,7 +549,7 @@ All write cases use Output tags and send write requests over the broker.
   - IT-OPC-14 revoked certificate (08.8): OPC PLC 2.15.16 will not start with a CA-signed certificate
 - **ManagementService stub needed:** 01.2, 01.6, 19.7.
 - **Container tests needed:** 07.5, 19.5 exit code, 20.6, 22.2.
-- **Unit only:** 07.6, 07.7, 07.8, 10.9, 10.11.
+- **Unit only:** 07.6, 07.7, 07.8, 10.4, 10.9, 10.11.
 
 ## Phase 1 spike results
 
@@ -573,16 +573,9 @@ Findings for the product, raised in phase 1:
 - SDS Q-33, Q-34, Q-35 (phase 2 defects behind IT-OPC-03, 05, 07, 20, 23) are resolved in SDS 0.18.0.
 - **SDS-OPC-67:** no subscription lifetime count is set. The SDK warns that the lifetime is shorter than the session timeout, and OPC PLC revises the count to 100.
 
-## Open findings (phase 4 checkpoint, 2026-12-17)
+## Phase 4 checkpoint findings (2026-12-17)
 
-The tester found that some built tests cannot fail for the requirement their traits claim. These are test fixes, waiting for the owner:
-
-1. **IT-OPC-66 (16.12):** a repeated write after the reconnect would still pass. Fix: record the value count when Connected again, and assert that no 6666 appears after that point for 3 s.
-2. **IT-OPC-34 (10.4):** every reconnect publishes Bad first (23.11), so the Good value passes by 13.4 anyway. Fix: drop the 10.4 trait and rely on the unit tests for SDS-OPC-69 and 328. `[RAISE TO FDS]`: 10.4 cannot be shown on its own at system level.
-3. **IT-SVC-23 (15.9):** does not prove "discard the oldest" (general plan).
-4. **IT-OPC-65 (16.16, 16.17):** accepts any rejection reason. Fix: assert `Timeout`, and wait until 1111 is seen before the "never 2222" check.
-5. **IT-OPC-62:** asserts only "rejected with a reason". The disabled-tag and Input-tag cases would pass as `ConversionFailed`. Fix: assert the expected reason per case, with a unique value per run.
-6. **SDS-OPC-282 integration test:** does not assert that the write queue is exclusive.
+The tester found tests that could not fail for the requirement their traits claim. All are fixed: IT-OPC-34 (10.4 trait removed, 10.4 is unit-only), 62, 65, 66, IT-SVC-23 (discard-oldest check), and the exclusive-queue check of the SDS-OPC-282 integration test.
 
 ## Coverage
 

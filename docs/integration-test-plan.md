@@ -321,14 +321,14 @@ All cases change the test's JSON file while the service runs. The service reads 
 
 **IT-SVC-23 Value queue overflow** — Done (phase 4)
 - FDS: 15.9, 15.10, 15.11, 15.12
-- Setup: `Publishing:QueueCapacity` 100. A 10 s downstream latency toxic on the broker link for 6 s while 5 tags change every 100 ms. (A broker outage drops values before the queue, SDS-OPC-238, so it cannot fill the queue.)
+- Setup: value queue capacity 100 (test-only override). A 10 s downstream latency toxic on the broker link for 6 s while 5 tags change every 100 ms. (A broker outage drops values before the queue, SDS-OPC-238, so it cannot fill the queue.)
 - Steps: wait until more than 100 values are queued, then remove the toxic.
 - Pass:
   - The published values after recovery are the newest ones, so the oldest were discarded.
   - Exactly 1 Warning naming the device when the discarding starts.
   - No further entries about discarded values during the episode.
   - 1 Warning at the end with the number of discarded values (SDS-OPC-330 ends the episode without a new write).
-- Open finding (phase 4 checkpoint): "the newest values are published" is not proven yet. The republish after the episode (SDS-OPC-234, 235) publishes the last value even if the newest were dropped. Fix: also assert that tag 0 published its next-to-last value.
+- "The newest values are published" is proven by tag 0 publishing its next-to-last value, which only a drop-oldest queue delivers. The capacity of 100 is passed by a test-only override in code (SDS-OPC-332). The service itself has a fixed 100,000 (FDS-OPC-15.13).
 
 ### P. Logging and metrics
 

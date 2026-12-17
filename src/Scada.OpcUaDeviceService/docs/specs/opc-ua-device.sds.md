@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.22.0
+version: 0.23.0
 last_updated: 2026-12-17
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.21.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
+FDS 0.22.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -31,7 +31,7 @@ FDS 0.21.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **Value channel:** the bounded `Channel<QueuedTagValue>` of `TagValuePipeline`, from `OnDataChangeNotificationAsync` to the value reader. It is the FDS value queue.
 - **Value reader, Bad reader:** the two reader tasks of `TagValuePipeline`, one for the value channel and one for the priority channel.
 - **Current value:** the last converted value, quality, and timestamp of a tag, held by `TagValuePipeline` (SDS-OPC-104).
-- **Overflow episode:** as in the FDS, ending when the value channel holds at most 50 % of `Publishing:QueueCapacity` (SDS-OPC-230).
+- **Overflow episode:** as in the FDS, ending when the value channel holds at most 50 % of the value channel capacity (SDS-OPC-230, 331).
 - **Drop counters** [PROPOSED]**:** the total drop counter and the episode drop counter of `TagValuePipeline`, both incremented by the `itemDropped` callback of the value channel (SDS-OPC-227).
 - **Republish-pending flag** [PROPOSED]**:** a `TagValuePipeline` flag, set when an overflow episode ends and cleared by the republish of SDS-OPC-235.
 - **Broker-down flag** [PROPOSED]**:** a `TagValuePipeline` flag, set from construction and on `BrokerUnavailable` until the next `BrokerAvailable` (SDS-OPC-237, 240).
@@ -262,7 +262,9 @@ FDS 0.21.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-272** (FDS-OPC-15.1, 18.2) `RabbitMqTagValuePublisher` and `DeviceStatePublisher` shall publish every message transient with delivery mode 1 (ADR-0002).
 - **SDS-OPC-98** (FDS-OPC-15.3) `TagValuePipeline` shall convert every timestamp to `DateTimeKind.Utc` before publishing, treating a timestamp of `DateTimeKind.Unspecified` as UTC (see ADR-0001).
 - **SDS-OPC-99** (FDS-OPC-15.4) `OnDataChangeNotificationAsync` shall pass each queued value returned by `TagValuePipeline.Process` to `TagValuePipeline.TryWrite`, leaving broker publication to the value reader (see ADR-0001).
-- **SDS-OPC-100** (FDS-OPC-15.4, 15.9) The value channel capacity shall come from `Publishing:QueueCapacity` (`PublishingOptions.QueueCapacity`), default 100,000, which holds 10 s at 10,000 changes per second (see FDS Q-48, ADR-0001).
+- ~~**SDS-OPC-100**~~ Removed in 0.23.0 — the capacity is no longer configurable, replaced by SDS-OPC-331 and 332.
+- **SDS-OPC-331** (FDS-OPC-15.13, 15.4, 15.9) The value channel capacity shall be the constant `TagValuePipeline.ValueQueueCapacity` of 100,000, bound from no configuration key (see ADR-0001).
+- **SDS-OPC-332** (FDS-OPC-15.13) For tests only, an internal `TagValuePipeline` constructor parameter shall replace the capacity, out of reach of any configuration key or options property.
 - **SDS-OPC-101** (FDS-OPC-15.4, 22.8, 22.10) The value reader shall publish up to `Publishing:MaxBatchSize` (`PublishingOptions.MaxBatchSize`) messages, default 500, then await their publisher confirmations together (see ADR-0001).
 - **SDS-OPC-250** (FDS-OPC-15.1, 19.6) `ITagValuePublisher.PublishBatchAsync` shall return the number of messages the broker confirmed, replacing the single-message `PublishAsync`.
 - **SDS-OPC-102** (FDS-OPC-15.8) `RabbitMqTagValuePublisher` shall open its connection with `ConnectionFactory.AutomaticRecoveryEnabled` set to true (see ADR-0001).
@@ -282,8 +284,9 @@ FDS 0.21.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-227** (FDS-OPC-15.10, 15.11, 15.12) `TagValuePipeline` shall pass an `itemDropped` callback to `Channel.CreateBounded`, which increments both drop counters with `Interlocked.Increment`.
 - **SDS-OPC-228** (FDS-OPC-15.10) When its increment takes the episode drop counter from 0 to 1, the `itemDropped` callback shall log `OpcUaLog.ValueQueueOverflowStarted` [PROPOSED] at Warning with `{DeviceName}`.
 - **SDS-OPC-229** (FDS-OPC-15.11) The `itemDropped` callback shall log nothing when its increment takes the episode drop counter above 1.
-- **SDS-OPC-230** (FDS-OPC-15.12) When `TagValuePipeline.EndsOverflowEpisode` reports, after a successful `ChannelWriter.TryWrite`, that the value channel holds at most 50 % of `Publishing:QueueCapacity`, `TagValuePipeline.TryWrite` shall swap the episode drop counter to 0 with `Interlocked.Exchange`.
+- **SDS-OPC-230** (FDS-OPC-15.12) When `TagValuePipeline.EndsOverflowEpisode` reports, after a successful `ChannelWriter.TryWrite`, that the value channel holds at most 50 % of its capacity (SDS-OPC-331), `TagValuePipeline.TryWrite` shall swap the episode drop counter to 0 with `Interlocked.Exchange`.
 - **SDS-OPC-330** (FDS-OPC-15.12) After each read of values from the value channel, the value reader shall run the same check and swap as SDS-OPC-230, so an episode ends without a new write.
+- **SDS-OPC-333** (FDS-OPC-16.21) `WriteRequestConsumer.ExecuteAsync` shall repeat the declare of queue `scada.device.{Device:Id}.write` and the consume until both succeed, skipping attempts while its connection is closed.
 - **SDS-OPC-231** (FDS-OPC-15.12) When that swap returns a count above 0, `OpcUaLog.ValueQueueOverflowEnded` [PROPOSED] shall log a Warning with `{DeviceName}` and `{DroppedCount}`.
 - **SDS-OPC-232** (FDS-OPC-15.10, 15.12) Every write into the value channel, including the republishes of SDS-OPC-103 and 235, shall go through `TagValuePipeline.TryWrite`.
 - **SDS-OPC-233** (FDS-OPC-15.10, 15.12) `OpcUaDeviceWorker` shall set `TagValuePipeline.DeviceName` to `Device.Name` after each configuration load, for the `{DeviceName}` of the overflow Warnings.
@@ -316,6 +319,9 @@ FDS 0.21.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-119** (FDS-OPC-16.9) `WriteRequestHandler` shall queue requests in one `Channel<WriteJob>` [PROPOSED] per tag, drained by one dispatcher task in consumer arrival order with dispatch concurrency 1.
 - **SDS-OPC-120** (FDS-OPC-16.17) The dispatcher shall call `OpcUaConnection.WriteAsync` only after its `CompareExchange` of the `WriteJob` state from `Pending` to `Dispatched` succeeds.
 - **SDS-OPC-121** (FDS-OPC-16.12) `WriteRequestConsumer` shall acknowledge each request on receipt and never requeue it.
+- **SDS-OPC-334** (FDS-OPC-16.21) After each `IConnection.RecoverySucceededAsync` or `ConnectionShutdownAsync` of its own connection, `WriteRequestConsumer` shall close its channel and start the loop of SDS-OPC-333 again on a new channel.
+- **SDS-OPC-336** (FDS-OPC-16.21) The broker connections shall set `ConnectionFactory.RequestedHeartbeat` to 10 s, so the broker releases a silently lost connection and its exclusive queue within 30 s.
+- **SDS-OPC-335** (FDS-OPC-16.21) Between two failed attempts of the loop, `WriteRequestConsumer` shall wait 5000 ms, ending the wait and the loop when the `CancellationToken` is cancelled.
 - **SDS-OPC-122** (FDS-OPC-16.12) `OpcUaConnection.WriteAsync` shall make exactly one Write service call with no retry policy (see Q-20).
 - **SDS-OPC-187** (FDS-OPC-16.3) `AddTagAsync` shall resolve the read DataType `NodeId` to a `BuiltInType` with `TypeInfo.GetBuiltInType` over the session's type tree (see Q-20).
 - **SDS-OPC-188** (FDS-OPC-16.16, 16.17, 16.18) `WriteJob` shall hold one `int` state that moves from `Pending` to either `Dispatched` or `TimedOut` only through `Interlocked.CompareExchange`.
@@ -544,6 +550,7 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - ~~**Q-36**~~ Resolved in 0.18.0: current value of every active tag requested after a reconnect (SDS-OPC-316).
 - ~~**Q-37**~~ Resolved in 0.18.0: provider call made inside the load handling, sync or async (SDS-OPC-317).
 - ~~**Q-38**~~ Resolved in 0.18.0: divide by the raw span before multiplying (SDS-OPC-92).
+- ~~**Q-41**~~ Resolved 2026-12-17 by @ivu: 5000 ms between failed attempts to declare and consume the write queue (SDS-OPC-335).
 - **Q-40** [RAISE TO FDS] @ivu — A tag of data type Json that receives a scalar value, or a tag of another data type that receives an array or structure: FDS-OPC-14.17, 14.18, 14.22 do not say. Default: arrays and structures always publish as JSON, a scalar on a Json tag gives Bad (FDS-OPC-14.2).
 - ~~**Q-39**~~ Resolved in 0.20.0: MaxRetries 0 means unlimited, so a no-retry policy is used (SDS-OPC-309), the inner `ServiceResult` carries the network text (315), OPC PLC supports ResendData (316).
 
@@ -570,5 +577,6 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.20.0 2026-12-16 @ivu — Phase 4 run A findings: amended 309 (no-retry policy), 316, 63 (rejected-identity codes), 315, 172, 317, 322, resolved Q-39.
 - 0.21.0 2026-12-16 @ivu — Follows FDS 0.21.0: struck 316, added 328 (first value of a new subscription), 329 (structure type load failure log), amended 174 … 176 (warn at attempt start only), removed accepted `[PROPOSED]` markers (42, 181, 309, 314, 322, 324).
 - 0.22.0 2026-12-17 @ivu — Owner decisions: write queue non-durable and exclusive (282, ADR-0002 amendment 9), overflow episode end also checked after each channel read (330).
+- 0.23.0 2026-12-17 @ivu — Follows FDS 0.22.0: struck 100 for fixed value queue capacity 100,000 with test-only override (331, 332), write queue consume retried after broker recovery (333 … 335), retry period 5000 ms (Q-41 resolved), broker heartbeat 10 s to meet the 30 s of 16.21 (336). Implementer findings: 333 skips attempts on a closed connection (keeps one Error per outage, FDS-20.8), 334 uses a new channel, `[PROPOSED]` removed from built names.
 - 0.11.0 2026-12-14 @ivu — ADR-0002 accepted: cited, `[PROPOSED]` removed from fixed names, added 271 … 275, 278 … 280, 281 … 284 (two-shall lines split), struck 76 and 77 for 276 and 277, folded implementer findings into 74, 139, 141, 143, 147, 150, 172, 245, resolved Q-14.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.
