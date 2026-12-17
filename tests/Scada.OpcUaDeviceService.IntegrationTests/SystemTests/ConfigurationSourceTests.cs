@@ -61,8 +61,8 @@ public sealed class ConfigurationSourceTests(RigFixture rig, ITestOutputHelper o
         await WaitForValuesAsync(consumer, [served[0]]);
         await WaitForSessionAsync(client, stubDevice);
         // FastUInt nodes change every 1 s: a subscribed local tag would have published by now.
-        await Task.Delay(TimeSpan.FromSeconds(2));
-        Assert.DoesNotContain(consumer.Values, v => v.TagId == localTag.Id);
+        await Eventually.NeverAsync(() => consumer.Values.Any(v => v.TagId == localTag.Id), TimeSpan.FromSeconds(2),
+            () => "the tag of the local Tags section publishes a value");
         Assert.False(await HasSessionAsync(client, localDevice, CancellationToken.None), "No session named after the local Device section");
         Assert.DoesNotContain(service.Logs.Entries, e => e.Properties.TryGetValue("DeviceName", out var name) && Equals(name, localDevice.DeviceName));
         Assert.Contains(stub.Requests, r => r.Path == ManagementServiceStub.ConfigurationPath(stubDevice.DeviceId));

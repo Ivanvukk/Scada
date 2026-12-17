@@ -868,4 +868,48 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
 
         Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(800), $"Bad publication took {watch.Elapsed.TotalMilliseconds} ms");
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.24")]
+    [Trait("Requirement", "SDS-OPC-346")]
+    [Trait("Requirement", "SDS-OPC-347")]
+    [Trait("Requirement", "SDS-OPC-348")]
+    public void Unconvertible_structure_logs_one_warning_naming_the_tag_the_first_time_per_tag()
+    {
+        var pipeline = _factory.Create();
+        pipeline.DeviceName = "Boiler";
+        var tag = PipelineFactory.NewTag(DataType.Json);
+        tag.Name = "Status";
+        var other = PipelineFactory.NewTag(DataType.Json);
+        var unconvertible = new Variant(new ExtensionObject());
+
+        var first = Process(pipeline, tag, unconvertible);
+        Process(pipeline, tag, unconvertible);
+        Process(pipeline, tag, new Variant(new ArrayOf<ExtensionObject>(new[] { new ExtensionObject() })));
+
+        Assert.NotNull(first);
+        Assert.Equal(Quality.Bad, first.Message.Quality);
+        var warning = Assert.Single(_factory.Logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("Boiler", warning.Message);
+        Assert.Contains("Status", warning.Message);
+        Assert.Contains(tag.Id.ToString(), warning.Message);
+
+        Process(pipeline, other, unconvertible);
+        Assert.Equal(2, _factory.Logger.Count(LogLevel.Warning));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.24")]
+    [Trait("Requirement", "SDS-OPC-347")]
+    public void Conversion_failure_without_a_structure_logs_no_structure_warning()
+    {
+        var pipeline = _factory.Create();
+        var tag = PipelineFactory.NewTag(DataType.Double);
+
+        var queued = Process(pipeline, tag, new Variant(double.NaN));
+
+        Assert.NotNull(queued);
+        Assert.Equal(Quality.Bad, queued.Message.Quality);
+        Assert.Equal(0, _factory.Logger.Count(LogLevel.Warning));
+    }
 }

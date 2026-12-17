@@ -165,6 +165,70 @@ public sealed class PublishingTests(RigFixture rig, ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("TestCase", "IT-SVC-24")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-16.21")]
+    public async Task Write_requests_are_received_again_within_30_s_after_a_broker_outage()
+    {
+        const int FirstValue = 24001;
+        await using var client = await rig.ConnectTestClientAsync();
+        var node = client.TestNode(RigFixture.LoadNode(904));
+        await client.WriteAsync(node, new Variant(0));
+        var tag = new TestTag("WriteAfterOutage", node.ToString()!, DataType.Int32, TagType.Output);
+        var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = "Svc24", Tags = [tag] };
+        await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, [tag.Id]);
+        await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
+        await WaitForStateAsync(consumer, DeviceState.Connected);
+        var recorder = client.Subscribe(node);
+        // The monitored item is created in the background: its initial value shows it watches before the first write.
+        await Eventually.HoldsAsync(() => recorder.Values.Count > 0, Eventually.DefaultDeadline, "the recorder reports the initial value");
+
+        await rig.Proxies.SetEnabledAsync(RigFixture.RabbitMqProxy, false);
+        try
+        {
+            await Eventually.NeverAsync(() => false, TimeSpan.FromSeconds(5), () => string.Empty);
+        }
+        finally
+        {
+            await rig.Proxies.SetEnabledAsync(RigFixture.RabbitMqProxy, true);
+        }
+
+        // From the moment the link is enabled, one write request every 1 s, each with its own value and a fresh request timestamp.
+        using var stopSending = new CancellationTokenSource();
+        var sender = SendWriteEverySecondAsync(consumer, device.DeviceId, tag.Id, FirstValue, stopSending.Token);
+        try
+        {
+            var took = await Eventually.HoldsAsync(() => recorder.Values.Any(v => v.AsBoxedObject() is int value && value >= FirstValue),
+                TimeSpan.FromSeconds(30), "a write request sent after the broker link is enabled is applied on the server");
+            output.WriteLine($"First write applied {took.TotalMilliseconds:F0} ms after the broker link was enabled.");
+        }
+        finally
+        {
+            await stopSending.CancelAsync();
+            await sender;
+        }
+    }
+
+    /// <summary>Sends a write request with value <paramref name="value"/>, <paramref name="value"/>+1, … every 1 s until cancelled.</summary>
+    private static async Task SendWriteEverySecondAsync(BrokerConsumer consumer, Guid deviceId, Guid tagId, int value, CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            do
+            {
+                _ = await consumer.SendWriteAsync(deviceId, tagId, value++, DateTimeOffset.UtcNow, cancellationToken);
+            }
+            while (await timer.WaitForNextTickAsync(cancellationToken));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Sending stops when the write is seen or the deadline has passed.
+        }
+    }
+
+    [Fact]
     [Trait("TestCase", "IT-SVC-23")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]

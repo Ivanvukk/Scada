@@ -117,7 +117,7 @@ public sealed class ContainerTests(ServiceImageFixture images, ITestOutputHelper
     [Trait("TestCase", "IT-SVC-43")]
     [Trait("Requirement", "FDS-OPC-20.6")]
     [Trait("Requirement", "SDS-OPC-339")]
-    public async Task Health_probe_in_the_image_exits_0_while_the_service_is_healthy()
+    public async Task Health_probe_in_the_image_exits_0_while_the_service_is_healthy_also_when_the_device_is_not_Connected()
     {
         output.WriteLine(images.Summary());
         var device = Device("ItSvc43");
@@ -125,11 +125,30 @@ public sealed class ContainerTests(ServiceImageFixture images, ITestOutputHelper
         await using var service = await ServiceContainer.StartAsync(images, device, output);
         await WaitForStateAsync(consumer, DeviceState.Connected, StartDeadline);
 
-        // The command of the healthcheck in deploy/opcua-device-service/compose.yaml.
-        var probe = await service.Container.ExecAsync(["dotnet", "/app/Scada.HealthProbe.dll"]);
+        Assert.Equal(0, await RunHealthProbeAsync(service, "Connected"));
 
-        output.WriteLine($"Probe exit code {probe.ExitCode}, stdout: {probe.Stdout}, stderr: {probe.Stderr}");
-        Assert.Equal(0, probe.ExitCode);
+        // OPC PLC unreachable: the device leaves Connected, the liveness check the probe calls stays healthy.
+        var skip = consumer.States.Count;
+        await Rig.Proxies.SetEnabledAsync(Rig.OpcPlc.ProxyName, false);
+        try
+        {
+            await WaitForStateAsync(consumer, DeviceState.Connecting, skip: skip);
+
+            Assert.Equal(0, await RunHealthProbeAsync(service, "not Connected"));
+            Assert.NotEqual(DeviceState.Connected, consumer.States[^1].State);
+        }
+        finally
+        {
+            await Rig.Proxies.SetEnabledAsync(Rig.OpcPlc.ProxyName, true);
+        }
+    }
+
+    /// <summary>Runs the command of the healthcheck in deploy/opcua-device-service/compose.yaml in the container, and returns its exit code.</summary>
+    private async Task<long?> RunHealthProbeAsync(ServiceContainer service, string deviceState)
+    {
+        var probe = await service.Container.ExecAsync(["dotnet", "/app/Scada.HealthProbe.dll"]);
+        output.WriteLine($"Probe with the device {deviceState}: exit code {probe.ExitCode}, stdout: {probe.Stdout}, stderr: {probe.Stderr}");
+        return probe.ExitCode;
     }
 
     /// <summary>The standard device on the shared OPC PLC through the proxy, with auto-accept on: trust is not under test here.</summary>

@@ -12,6 +12,9 @@ namespace Scada.OpcUaDeviceService.Processing;
 /// </summary>
 public static class TagValueConverter
 {
+    // SDS-OPC-343 — Message context of the SDK JSON encoder
+    private static readonly ServiceMessageContext EncoderContext = ServiceMessageContext.CreateEmpty(DefaultTelemetry.Create(_ => { }));
+
     /// <summary>
     /// Converts a server value to the CLR type of <paramref name="dataType"/>.
     /// </summary>
@@ -41,7 +44,7 @@ public static class TagValueConverter
             return TryArrayToJson(value.AsBoxedObject(), out result);
         }
 
-        // SDS-OPC-320, SDS-OPC-325 — Structure as JSON object, returned as is
+        // SDS-OPC-320, SDS-OPC-343, SDS-OPC-325 — Structure as JSON object, returned as is
         if (value.TypeInfo.BuiltInType == BuiltInType.ExtensionObject)
         {
             return TryStructureToJson(value.AsBoxedObject(), out result);
@@ -105,6 +108,52 @@ public static class TagValueConverter
         return true;
     }
 
+    /// <summary>
+    /// Reports whether a server value holds a structure, as a scalar or as an array element.
+    /// </summary>
+    /// <param name="value">Value as received from the server.</param>
+    /// <returns><c>true</c> when the value or one of its elements is an <see cref="ExtensionObject"/> or <see cref="IEncodeable"/>.</returns>
+    // SDS-OPC-345 — Structure as scalar or array element
+    public static bool ContainsStructure(Variant value)
+    {
+        if (value.IsNull)
+        {
+            return false;
+        }
+
+        var boxed = value.AsBoxedObject();
+        if (value.TypeInfo.ValueRank == ValueRanks.Scalar)
+        {
+            return IsStructure(boxed);
+        }
+
+        if (boxed is IConvertableToArray convertible)
+        {
+            boxed = convertible.ToArray();
+        }
+
+        if (boxed is IEnumerable elements)
+        {
+            foreach (var element in elements)
+            {
+                if (IsStructure(element))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // SDS-OPC-345 — ExtensionObject or IEncodeable, also inside a Variant
+    private static bool IsStructure(object? value) => value switch
+    {
+        Variant variant => !variant.IsNull && IsStructure(variant.AsBoxedObject()),
+        ExtensionObject or IEncodeable => true,
+        _ => false
+    };
+
     // SDS-OPC-319, SDS-OPC-323 — JSON array of the converted elements
     private static bool TryArrayToJson(object? value, out object? result)
     {
@@ -142,7 +191,8 @@ public static class TagValueConverter
         var body = value is ExtensionObject extension ? (extension.TryGetValue(out IEncodeable? encodeable) ? encodeable : null) : value;
         if (body is not IStructure structure)
         {
-            return false;
+            // SDS-OPC-343 — Standard type without IStructure goes through the SDK encoder
+            return body is IEncodeable standard && TryEncodeableToJson(standard, out result);
         }
 
         var fields = structure.GetFields();
@@ -162,6 +212,25 @@ public static class TagValueConverter
         return true;
     }
 
+    // SDS-OPC-343, SDS-OPC-344 — Encode with the SDK JSON encoder, parse to a JsonObject
+    private static bool TryEncodeableToJson(IEncodeable encodeable, out object? result)
+    {
+        result = null;
+        try
+        {
+            // SDS-OPC-344 — Verbose encoding gives one member per field
+            using var encoder = new JsonEncoder(EncoderContext, JsonEncoderOptions.Verbose);
+            encodeable.Encode(encoder);
+            result = JsonNode.Parse(encoder.CloseAndReturnText()) as JsonObject;
+        }
+        catch (Exception ex) when (ex is ServiceResultException or System.Text.Json.JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            result = null;
+        }
+
+        return result is not null;
+    }
+
     // SDS-OPC-88, SDS-OPC-323 — Convert one element or field, recursing into nesting
     private static bool TryToJson(object? value, out JsonNode? node)
     {
@@ -173,7 +242,8 @@ public static class TagValueConverter
                 return true;
             case Variant variant:
                 return TryToJson(variant.IsNull ? null : variant.AsBoxedObject(), out node);
-            case ExtensionObject or IStructure:
+            // SDS-OPC-343 — Bare IEncodeable body takes the structure path
+            case ExtensionObject or IStructure or IEncodeable:
                 var structured = TryStructureToJson(value, out nested);
                 node = nested as JsonNode;
                 return structured;

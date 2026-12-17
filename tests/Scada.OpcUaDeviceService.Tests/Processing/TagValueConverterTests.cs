@@ -275,6 +275,94 @@ public sealed class TagValueConverterTests
         Assert.Equal("[{\"On\":true},{\"On\":false}]", ConvertToJson(new Variant(pumps)).ToJsonString());
     }
 
+    private static Argument NewArgument(string name) => new()
+    {
+        Name = name,
+        DataType = DataTypeIds.UInt32,
+        ValueRank = ValueRanks.OneDimension,
+        ArrayDimensions = new ArrayOf<uint>(new uint[] { 0 }),
+        Description = new LocalizedText("en", "Handles")
+    };
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-343")]
+    [Trait("Requirement", "SDS-OPC-344")]
+    public void Standard_argument_structure_is_a_json_object_with_one_member_per_field()
+    {
+        var json = Assert.IsType<JsonObject>(ConvertToJson(new Variant(new ExtensionObject(NewArgument("ServerHandles")))));
+
+        Assert.Equal(["Name", "DataType", "ValueRank", "ArrayDimensions", "Description"], json.Select(m => m.Key));
+        Assert.Equal("ServerHandles", json["Name"]!.GetValue<string>());
+        Assert.Equal(1, json["ValueRank"]!.GetValue<int>());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-344")]
+    public void Standard_structure_with_default_fields_keeps_one_member_per_field()
+    {
+        var json = Assert.IsType<JsonObject>(ConvertToJson(new Variant(new ExtensionObject(new Argument { Name = "X" }))));
+
+        Assert.Equal(["Name", "DataType", "ValueRank", "ArrayDimensions", "Description"], json.Select(m => m.Key));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.21")]
+    [Trait("Requirement", "SDS-OPC-343")]
+    [Trait("Requirement", "SDS-OPC-323")]
+    public void Array_of_standard_argument_structures_is_a_json_array_of_json_objects()
+    {
+        var arguments = new ArrayOf<ExtensionObject>(new[]
+        {
+            new ExtensionObject(NewArgument("ServerHandles")),
+            new ExtensionObject(NewArgument("ClientHandles"))
+        });
+
+        var json = Assert.IsType<JsonArray>(ConvertToJson(new Variant(arguments)));
+
+        Assert.Equal(["ServerHandles", "ClientHandles"], json.Select(e => Assert.IsType<JsonObject>(e)["Name"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.20")]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-323")]
+    [Trait("Requirement", "SDS-OPC-344")]
+    public void Nested_fields_of_a_standard_structure_are_nested_json()
+    {
+        var json = Assert.IsType<JsonObject>(ConvertToJson(new Variant(new ExtensionObject(NewArgument("ServerHandles")))));
+
+        Assert.Equal("[0]", Assert.IsType<JsonArray>(json["ArrayDimensions"]).ToJsonString());
+        Assert.IsType<JsonObject>(json["Description"]);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-343")]
+    [Trait("Requirement", "SDS-OPC-323")]
+    public void Standard_structure_inside_a_decoded_structure_field_is_a_json_object()
+    {
+        var outer = new FakeStructure(("Argument", new Variant(new ExtensionObject(NewArgument("In")))));
+
+        var json = Assert.IsType<JsonObject>(ConvertToJson(new Variant(outer.ToExtensionObject())));
+
+        Assert.Equal("In", Assert.IsType<JsonObject>(json["Argument"])["Name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.24")]
+    [Trait("Requirement", "SDS-OPC-345")]
+    public void Contains_structure_reports_a_structure_as_scalar_or_array_element()
+    {
+        Assert.True(TagValueConverter.ContainsStructure(new Variant(new ExtensionObject())));
+        Assert.True(TagValueConverter.ContainsStructure(new Variant(new ArrayOf<ExtensionObject>(new[] { new ExtensionObject(NewArgument("A")) }))));
+        Assert.True(TagValueConverter.ContainsStructure(new Variant(new ArrayOf<Variant>(new[] { new Variant(1), new Variant(new ExtensionObject()) }))));
+        Assert.False(TagValueConverter.ContainsStructure(new Variant(1.0)));
+        Assert.False(TagValueConverter.ContainsStructure(new Variant(new ArrayOf<double>(new[] { 1.0, double.NaN }))));
+        Assert.False(TagValueConverter.ContainsStructure(Variant.Null));
+    }
+
     [Fact]
     [Trait("Requirement", "FDS-OPC-14.22")]
     [Trait("Requirement", "SDS-OPC-324")]

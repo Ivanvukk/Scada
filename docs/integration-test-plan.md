@@ -1,6 +1,6 @@
 # Integration test plan — OPC UA device service
 
-As of 2026-12-17. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*). Phases 1–4 done. Phase 5 built (stub and container tests, 2026-12-17). Owner placed the last 13 lines on 2026-12-17. Gate open: 3 new system tests (IT-SVC-24, IT-OPC-56, IT-OPC-57) and a green CI run on GitHub.
+As of 2026-12-17. Status: Draft. Owner decisions of 2026-12-15 applied (see *Decisions*). Phases 1–4 done. Phase 5 built (stub and container tests, 2026-12-17). Owner placed the last 13 lines on 2026-12-17. IT-SVC-24, IT-OPC-56, and IT-OPC-57 pass (full suite 129/129, 2026-12-17). Gate open: a green CI run on GitHub.
 
 ## Goal
 
@@ -18,11 +18,12 @@ Integration testing of the OPC UA device service is closed when every live FDS l
 
 Status on 2026-12-17 (phase 5 checkpoint, owner placement of the last 13 lines applied):
 
-- 216 live FDS lines.
-- 167 System-tested: 164 by System tests, plus 07.5, 20.6, and 22.2 by container tests only.
-- 37 unit-only (accepted): the 28 of 2026-12-16, plus 10.2, 10.3, 10.4, 10.8, 10.9, 10.10, 10.11, 15.13, 20.11.
+- 217 live FDS lines (14.24 added in FDS 0.24.0).
+- 170 System-tested: 167 by System tests, plus 07.5, 20.6, and 22.2 by container tests only.
+- Full suite 129/129 on the laptop, 2026-12-17. Second clean run: CI on GitHub.
+- 38 unit-only (accepted): the 28 of 2026-12-16, plus 10.2, 10.3, 10.4, 10.8, 10.9, 10.10, 10.11, 14.24, 15.13, 20.11.
 - 9 deferred (accepted): the 8 of 2026-12-16, plus 08.8.
-- 3 with system tests planned: 16.21 (IT-SVC-24), 14.21 (IT-OPC-56), 14.23 (IT-OPC-57). If OPC PLC has no array-of-structures node, 14.21 moves to unit-only (owner 2026-12-17).
+- 16.21 (IT-SVC-24), 14.21 (IT-OPC-56), and 14.23 (IT-OPC-57) are among the System-tested lines. IT-OPC-56 found that standard OPC UA structures were published Bad; fixed by SDS-OPC-343 … 348.
 
 `spec-trace.py` shows the System count. Lines covered only by container tests (07.5, 20.6, 22.2) are added by hand. The two lists are kept here by hand.
 
@@ -116,6 +117,7 @@ One entry per FDS group. **T2** = system test, **T1** = component integration, *
 - Timing lines (within 1 s, within 3 s) assert the FDS number itself.
 - No real secrets. Test certificates and passwords are generated at test start.
 - On failure, the output includes the service log of that test, and the OPC PLC container log.
+- Shared proxies: IT-SVC-22, 24, 42, and 43 switch off Toxiproxy links that other tests also use. This is safe only while the System and Container collections never run at the same time, which is the case today. Keep it that way, or give these tests their own proxies (owner note, 2026-12-17).
 
 ## CI
 
@@ -179,6 +181,7 @@ Added by the owner on 2026-12-17:
 - **FDS-OPC-10.9, 10.11 (revised discard policy):** OPC PLC reports no revised discard policy.
 - **FDS-OPC-15.13 (value queue of 100,000):** the fixed capacity shows only through the test-only override of SDS-OPC-332.
 - **FDS-OPC-20.11 (structure type that fails to load):** OPC PLC has no structure type that fails to load.
+- **FDS-OPC-14.24 (Warning for a structure that cannot be converted):** no OPC PLC structure fails to convert since SDS-OPC-343.
 
 ## Deferred lines
 
@@ -330,7 +333,7 @@ All cases change the test's JSON file while the service runs. The service reads 
   - 1 Warning at the end with the number of discarded values (SDS-OPC-330 ends the episode without a new write).
 - "The newest values are published" is proven by tag 0 publishing its next-to-last value, which only a drop-oldest queue delivers. The capacity of 100 is passed by a test-only override in code (SDS-OPC-332). The service itself has a fixed 100,000 (FDS-OPC-15.13).
 
-**IT-SVC-24 Write requests after a broker outage** — Planned (phase 5)
+**IT-SVC-24 Write requests after a broker outage** — Done (phase 5)
 - FDS: 16.21
 - Steps: connect, disable the broker link for 5 s, then enable it. Then send a write request every 1 s.
 - Pass: a write request is applied on the server within 30 s of enabling the link.

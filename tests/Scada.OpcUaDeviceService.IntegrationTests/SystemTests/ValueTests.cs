@@ -236,6 +236,67 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
     }
 
     [Fact]
+    [Trait("TestCase", "IT-OPC-56")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.21")]
+    public async Task Array_of_structures_is_published_as_a_JSON_array_of_JSON_objects()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        // OPC PLC's Server object: the OutputArguments of GetMonitoredItems hold 2 Argument structures, ServerHandles and ClientHandles.
+        var tag = new TestTag("OutputArguments", VariableIds.Server_GetMonitoredItems_OutputArguments.ToString()!, DataType.Json);
+
+        await using var run = await StartAsync(client, "It56", tag);
+
+        var published = run.Consumer.Values.First(v => v.TagId == tag.Id);
+        output.WriteLine($"Published {published.Quality} {published.Value.GetRawText()}");
+        Assert.Equal(Quality.Good, published.Quality);
+        Assert.Equal(JsonValueKind.Array, published.Value.ValueKind);
+        var elements = published.Value.EnumerateArray().ToList();
+        Assert.Equal(2, elements.Count);
+        Assert.All(elements, e => Assert.Equal(JsonValueKind.Object, e.ValueKind));
+        Assert.Equal(["ServerHandles", "ClientHandles"], elements.Select(e => e.GetProperty("Name").GetString()));
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-57")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.23")]
+    public async Task Scaling_configured_on_a_structure_or_an_array_tag_publishes_Bad_quality()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var boilerStatus = await client.FindNodeAsync("BoilerStatus");
+        Assert.NotNull(boilerStatus);
+        // Array.Double starts as null: a written array makes its value an array.
+        await client.WriteAsync(client.TestNode("Array.Double"), new Variant(new ArrayOf<double>(new[] { 100.0, 500.0 })));
+        var structure = new TestTag("BoilerStatus", boilerStatus.ToString()!, DataType.Json)
+        {
+            RawMin = 0,
+            RawMax = 1000,
+            ScaledMin = 0,
+            ScaledMax = 100
+        };
+        var array = new TestTag("Array.Double", client.TestAddress("Array.Double"), DataType.Json)
+        {
+            RawMin = 0,
+            RawMax = 1000,
+            ScaledMin = 0,
+            ScaledMax = 100
+        };
+
+        await using var run = await StartAsync(client, "It57", structure, array);
+
+        foreach (var tag in new[] { structure, array })
+        {
+            var values = run.Consumer.Values.Where(v => v.TagId == tag.Id).ToList();
+            output.WriteLine($"{tag.Name}: {string.Join(", ", values.Select(v => $"{v.Quality} {v.Value.GetRawText()}"))}");
+            Assert.NotEmpty(values);
+            Assert.All(values, v => Assert.Equal(Quality.Bad, v.Quality));
+        }
+    }
+
+    [Fact]
     [Trait("TestCase", "IT-OPC-54")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]

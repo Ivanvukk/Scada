@@ -188,4 +188,16 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 17, Level = LogLevel.Warning,
         Message = "Write to tag {TagName} ({TagId}) returned {StatusCode} after the reply deadline, outcome unknown was replied")]
     public static partial void LateWriteResult(ILogger logger, string tagName, Guid tagId, Opc.Ua.StatusCode statusCode);
+
+    /// <summary>
+    /// Logs a structure value of a tag that cannot be converted to JSON.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="tagId">Id of the tag.</param>
+    // SDS-OPC-348 — Warning naming the device and the tag
+    [LoggerMessage(EventId = 18, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} tag {TagName} ({TagId}) has a structure value that cannot be converted to JSON")]
+    public static partial void StructureNotConvertible(ILogger logger, string deviceName, string tagName, Guid tagId);
 }

@@ -28,6 +28,8 @@ public sealed class TagValuePipeline : BackgroundService
     private readonly Channel<BadItem> _priority;
     private readonly ConcurrentDictionary<Guid, CurrentValue> _current = new();
     private readonly ConcurrentDictionary<Guid, DateTime> _lastBadPublishedAt = new();
+    // SDS-OPC-346 — Tag ids already warned about an unconvertible structure
+    private readonly ConcurrentDictionary<Guid, bool> _structureWarned = new();
     private volatile string _deviceName = string.Empty;
     private long _totalDropped;
     private long _episodeDropped;
@@ -134,6 +136,11 @@ public sealed class TagValuePipeline : BackgroundService
         {
             converted = null;
             quality = Quality.Bad;
+            // SDS-OPC-347 — One Warning per tag for an unconvertible structure
+            if (TagValueConverter.ContainsStructure(value.WrappedValue) && _structureWarned.TryAdd(tag.Id, true))
+            {
+                OpcUaLog.StructureNotConvertible(_logger, DeviceName, tag.Name, tag.Id);
+            }
         }
 
         // SDS-OPC-326 — JSON value with a configured range is a conversion failure
