@@ -160,11 +160,7 @@ public sealed class TagValuePipeline : BackgroundService
             return false;
         }
 
-        if (EndsOverflowEpisode())
-        {
-            EndOverflowEpisode();
-        }
-
+        TryEndOverflowEpisode();
         return true;
     }
 
@@ -287,6 +283,15 @@ public sealed class TagValuePipeline : BackgroundService
     // SDS-OPC-230 — Episode ends at a channel count of at most half
     internal bool EndsOverflowEpisode() => (long)_values.Reader.Count * 2 <= _queueCapacity;
 
+    // SDS-OPC-230, SDS-OPC-330 — End the episode once the channel holds at most half
+    private void TryEndOverflowEpisode()
+    {
+        if (EndsOverflowEpisode())
+        {
+            EndOverflowEpisode();
+        }
+    }
+
     // SDS-OPC-230, SDS-OPC-231, SDS-OPC-234 — Log the episode count, request a republish
     private void EndOverflowEpisode()
     {
@@ -331,6 +336,8 @@ public sealed class TagValuePipeline : BackgroundService
                     {
                     }
 
+                    // SDS-OPC-330 — The drain is a read that can end the episode
+                    TryEndOverflowEpisode();
                     continue;
                 }
 
@@ -349,6 +356,8 @@ public sealed class TagValuePipeline : BackgroundService
                     receivedAt.Add(queued.ReceivedAt);
                 }
 
+                // SDS-OPC-330 — A batch read can end the episode without a write
+                TryEndOverflowEpisode();
                 if (batch.Count > 0)
                 {
                     var confirmed = await _publisher.PublishBatchAsync(batch, stoppingToken);

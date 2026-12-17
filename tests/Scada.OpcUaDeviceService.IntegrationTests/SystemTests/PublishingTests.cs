@@ -59,7 +59,14 @@ public sealed class PublishingTests(RigFixture rig, ITestOutputHelper output)
         await client.WriteAsync(node, new Variant(0));
         // Sampled faster than it changes, so the server sees every change; each change carries its own source timestamp.
         var tag = new TestTag("EveryHundredMs", node.ToString()!, DataType.Int32, ScanRate: 25);
-        var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = "Svc21", Tags = [tag] };
+        // A server queue of 10 keeps both changes when timer jitter puts two writes into one 100 ms publishing interval.
+        var device = new TestDeviceConfiguration
+        {
+            EndpointUrl = rig.ServiceEndpointUrl,
+            DeviceName = "Svc21",
+            Tags = [tag],
+            ExtraSettings = new Dictionary<string, string> { ["QueueSize"] = "10" }
+        };
         await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, [tag.Id]);
         await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
         await WaitForValuesAsync(consumer, [tag]);

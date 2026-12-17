@@ -135,8 +135,8 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
         {
             if (rejectCase == RejectCase.NotConnected)
             {
-                var lostFrom = DateTimeOffset.UtcNow.AddSeconds(-1);
-                await Eventually.HoldsAsync(() => run.Service.StateChanges().Any(c => c.At >= lostFrom && c.New == DeviceState.Connecting),
+                // The loss itself (Connected -> Connecting), not the start-up Connecting, which can lie within the last second.
+                await Eventually.HoldsAsync(() => run.Service.StateChanges().Any(c => c.Previous == DeviceState.Connected && c.New == DeviceState.Connecting),
                     Eventually.DefaultDeadline, "not Connected");
             }
 
@@ -161,6 +161,9 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
     {
         await using var run = await StartAsync("It63", Output("Scalar.Int32", DataType.Int32));
         var recorder = run.Client.Subscribe(run.Client.TestNode("Scalar.Int32"));
+        // The monitored item is created in the background: its initial value shows it watches before the first write.
+        await Eventually.HoldsAsync(() => recorder.Values.Count > 0, Eventually.DefaultDeadline, "the recorder reports the initial value");
+        var initialCount = recorder.Values.Count;
 
         var replies = new List<Task<WriteReply>>();
         for (var value = 1; value <= 20; value++)
@@ -169,8 +172,8 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
         }
 
         await Task.WhenAll(replies).WaitAsync(ReplyDeadline);
-        await Eventually.HoldsAsync(() => recorder.Values.Any(v => Equals(v.AsBoxedObject(), 20)), Eventually.DefaultDeadline, "the last write is seen");
-        var seen = recorder.Values.Select(v => v.AsBoxedObject()).OfType<int>().SkipWhile(v => v != 1).ToList();
+        await Eventually.HoldsAsync(() => recorder.Values.Skip(initialCount).Any(v => Equals(v.AsBoxedObject(), 20)), Eventually.DefaultDeadline, "the last write is seen");
+        var seen = recorder.Values.Skip(initialCount).Select(v => v.AsBoxedObject()).OfType<int>().SkipWhile(v => v != 1).ToList();
         Assert.Equal(Enumerable.Range(1, 20), seen);
     }
 
@@ -213,6 +216,8 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
         // so the second write waits inside the service behind the delayed first one.
         await using var run = await StartAsync("It65", Output("Scalar.Int32", DataType.Int32), silenceLimit: 20000);
         var recorder = run.Client.Subscribe(run.Client.TestNode("Scalar.Int32"));
+        // The monitored item is created in the background: its initial value shows it watches before the first write.
+        await Eventually.HoldsAsync(() => recorder.Values.Count > 0, Eventually.DefaultDeadline, "the recorder reports the initial value");
         await rig.Proxies.AddToxicAsync(rig.OpcPlc.ProxyName, LatencyToxic, "latency", "upstream", new Dictionary<string, int> { ["latency"] = 7000 });
         try
         {
@@ -242,6 +247,8 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
     {
         await using var run = await StartAsync("It66", Output("Scalar.Int32", DataType.Int32));
         var recorder = run.Client.Subscribe(run.Client.TestNode("Scalar.Int32"));
+        // The monitored item is created in the background: its initial value shows it watches before the first write.
+        await Eventually.HoldsAsync(() => recorder.Values.Count > 0, Eventually.DefaultDeadline, "the recorder reports the initial value");
         await rig.Proxies.AddToxicAsync(rig.OpcPlc.ProxyName, LatencyToxic, "latency", "upstream", new Dictionary<string, int> { ["latency"] = 2000 });
         var lostFrom = DateTimeOffset.UtcNow;
         try

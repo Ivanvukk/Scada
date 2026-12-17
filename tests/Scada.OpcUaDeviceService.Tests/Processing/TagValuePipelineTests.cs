@@ -340,7 +340,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
         Assert.Equal(2, warnings.Count);
         Assert.Contains("PLC_7", warnings[1]);
         Assert.Contains(" 3 ", warnings[1]);
-        release.SetResult();
+        // The gate stays closed: with more tags than capacity, every republish would overflow again (SDS-OPC-330).
     }
 
     [Fact]
@@ -568,7 +568,94 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
         Assert.False(pipeline.EndsOverflowEpisode());
         Queue(pipeline, Process(pipeline, tags[5], new Variant(1.0)));
         Assert.Single(Warnings());
+        // The gate stays closed: with more tags than capacity, every republish would overflow again (SDS-OPC-330).
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-15.12")]
+    [Trait("Requirement", "SDS-OPC-330")]
+    [Trait("Requirement", "SDS-OPC-231")]
+    [Trait("Requirement", "SDS-OPC-234")]
+    public async Task Overflow_episode_ends_without_a_new_write_once_the_reader_drains_to_half()
+    {
+        var release = new TaskCompletionSource();
+        _factory.Publisher.Gate = _ => release.Task;
+        var pipeline = _factory.Create(queueCapacity: 4, maxBatchSize: 2);
+        pipeline.DeviceName = "PLC_7";
+        var tags = Enumerable.Range(0, 2).Select(_ => PipelineFactory.NewTag()).ToList();
+        for (var i = 0; i < 6; i++)
+        {
+            Queue(pipeline, Process(pipeline, tags[i % 2], new Variant((double)i)));
+        }
+
+        Assert.Single(Warnings());
+
+        // The reader takes 2 of 4 values, which leaves the channel at 50 % with no write after it.
+        await StartAsync(pipeline);
+        await _factory.Publisher.NextBatchAsync();
+        var warnings = Warnings();
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains("PLC_7", warnings[1]);
+        Assert.Contains(" 2 ", warnings[1]);
+
+        // The next read and the republish of both current values log no second end Warning.
         release.SetResult();
+        await DrainAsync(4);
+        Assert.Equal(2, Warnings().Count);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-15.12")]
+    [Trait("Requirement", "SDS-OPC-330")]
+    [Trait("Requirement", "SDS-OPC-231")]
+    [Trait("Requirement", "SDS-OPC-230")]
+    public async Task Write_after_the_reader_ended_the_episode_logs_no_second_end_warning()
+    {
+        var release = new TaskCompletionSource();
+        _factory.Publisher.Gate = _ => release.Task;
+        var pipeline = _factory.Create(queueCapacity: 4, maxBatchSize: 4);
+        var tags = Enumerable.Range(0, 2).Select(_ => PipelineFactory.NewTag()).ToList();
+        for (var i = 0; i < 5; i++)
+        {
+            Queue(pipeline, Process(pipeline, tags[i % 2], new Variant((double)i)));
+        }
+
+        await StartAsync(pipeline);
+        await _factory.Publisher.NextBatchAsync();
+        Assert.Equal(2, Warnings().Count);
+
+        Queue(pipeline, Process(pipeline, tags[0], new Variant(10.0)));
+        Assert.Equal(2, Warnings().Count);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-15.12")]
+    [Trait("Requirement", "SDS-OPC-330")]
+    [Trait("Requirement", "SDS-OPC-231")]
+    [Trait("Requirement", "SDS-OPC-239")]
+    public async Task Broker_down_drain_ends_a_running_overflow_episode()
+    {
+        var pipeline = _factory.Create(queueCapacity: 2);
+        var tag = PipelineFactory.NewTag();
+        for (var i = 0; i < 3; i++)
+        {
+            Queue(pipeline, Process(pipeline, tag, new Variant((double)i)));
+        }
+
+        Assert.Single(Warnings());
+        _factory.Publisher.RaiseBrokerUnavailable();
+
+        await StartAsync(pipeline);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (Warnings().Count < 2 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        var warnings = Warnings();
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains(" 1 ", warnings[1]);
+        Assert.Equal(0, pipeline.QueuedCount);
     }
 
     [Fact]
