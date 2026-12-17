@@ -5,4 +5,4 @@ Specs owned by this project. Rules: [`docs/way-of-working-specifications.md`](..
 | Feature | FDS | SDS | Status | Owner |
 |---|---|---|---|---|
 | Device configuration | [fds](device-configuration.fds.md) | [sds](device-configuration.sds.md) | Draft | @ivu |
-| Configuration UI | [fds](configuration-ui.fds.md) | — | Draft | @ivu |
+| Configuration UI | [fds](configuration-ui.fds.md) | [sds](configuration-ui.sds.md) | Draft | @ivu |

@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
+version: 0.4.0
 last_updated: 2026-12-17
 ---
 
@@ -29,6 +29,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-01.2** The configuration UI shall offer the Process engineer no login.
 - **FDS-UI-01.3** The configuration UI shall work in the current versions of Chrome, Edge, and Firefox.
 - **FDS-UI-01.4** The configuration UI shall show all its texts in English.
+- **FDS-UI-01.5** The configuration UI shall show a neutral gray theme and use color only to show states such as errors.
 
 ### FDS-UI-02 Device list · from URS-DAQ-01
 - **FDS-UI-02.1** When the Process engineer opens the device list, the configuration UI shall show every stored device configuration with its name and enabled flag.
@@ -96,6 +97,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-11.1** If the configuration interface cannot be reached, then the configuration UI shall show a message that the configuration cannot be reached.
 
 ## Out of scope
+- Sorting lists by columns other than the name — owner decision 2026-12-17, not in the first version.
 - Login and roles — no authentication yet (ADR-0003, [device-configuration.fds.md](device-configuration.fds.md)).
 - Operator screens, live values, and alarms — separate client, decided later (ADR-0003).
 - Import and export, start and stop commands, concurrent change rejection, audit trail, alarm configuration — out of scope in [device-configuration.fds.md](device-configuration.fds.md).
@@ -117,4 +119,5 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 ## Changelog
 - 0.2.0 2026-12-17 @ivu — Owner answers Q-01 to Q-08, 10.4 struck, new lines 01.3-01.4, 02.4-02.6, 04.3, 05.5-05.9, 07.4, 10.5, 11.1.
 - 0.3.0 2026-12-17 @ivu — Owner accepted suggestions: empty lists (02.7, 05.10), only reported errors shown (10.6).
+- 0.4.0 2026-12-17 @ivu — Owner decisions: gray theme (01.5, from SDS Q-08), sorting by other columns out of scope.
 - 0.1.0 2026-12-17 @ivu — First draft from ADR-0003: FDS-UI-01 to 10, Q-01 to Q-08.
