@@ -124,4 +124,40 @@ public sealed class OpcUaSettingsTests
 
         Assert.Equal(5000, device.ReconnectPeriod);
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-11.2")]
+    [Trait("Requirement", "FDS-EMAP-09.4")]
+    [Trait("Requirement", "SDS-EMAP-01")]
+    [Trait("Requirement", "SDS-EMAP-09")]
+    public void Settings_without_interface_profile_and_security_policy_use_none_and_no_policy()
+    {
+        var settings = FromJson("""{ "endpointUrl": "opc.tcp://plc01:4840" }""");
+
+        Assert.Equal(InterfaceProfile.None, settings.InterfaceProfile);
+        Assert.Null(settings.SecurityPolicy);
+        Assert.Equal(InterfaceProfile.None, new OpcUaSettings().InterfaceProfile);
+    }
+
+    [Theory]
+    [InlineData("None", InterfaceProfile.None)]
+    [InlineData("Euromap77", InterfaceProfile.Euromap77)]
+    [Trait("Requirement", "FDS-EMAP-11.1")]
+    [Trait("Requirement", "SDS-EMAP-01")]
+    public void Interface_profile_is_read_from_the_device_settings_json(string json, InterfaceProfile expected)
+    {
+        var settings = FromJson($$"""{ "interfaceProfile": "{{json}}" }""");
+
+        Assert.Equal(expected, settings.InterfaceProfile);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-09.1")]
+    [Trait("Requirement", "SDS-EMAP-09")]
+    public void Basic256_security_policy_is_read_from_the_device_settings_json()
+    {
+        var settings = FromJson("""{ "securityMode": "Sign", "securityPolicy": "Basic256" }""");
+
+        Assert.Equal(OpcUaSecurityPolicy.Basic256, settings.SecurityPolicy);
+    }
 }

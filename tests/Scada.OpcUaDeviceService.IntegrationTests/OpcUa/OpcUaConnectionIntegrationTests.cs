@@ -97,6 +97,41 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
         }
     }
 
+    [Theory]
+    [InlineData(InterfaceProfile.None, false)]
+    [InlineData(InterfaceProfile.Euromap77, true)]
+    [Trait("Requirement", "FDS-EMAP-11.3")]
+    [Trait("Requirement", "FDS-EMAP-11.4")]
+    [Trait("Requirement", "FDS-EMAP-11.5")]
+    [Trait("Requirement", "SDS-EMAP-02")]
+    [Trait("Requirement", "SDS-EMAP-03")]
+    public async Task Connected_session_has_a_euromap_part_only_for_the_euromap77_profile(InterfaceProfile profile, bool expected)
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100, InterfaceProfile = profile },
+            [Tag(client, "Scalar.Int32", 100)]);
+
+        Assert.Equal(expected, connection.Connection.EuromapSession is not null);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-01.1")]
+    [Trait("Requirement", "FDS-EMAP-01.2")]
+    [Trait("Requirement", "SDS-EMAP-13")]
+    [Trait("Requirement", "SDS-EMAP-14")]
+    public async Task Namespace_uri_address_is_monitored_at_the_namespace_index_of_the_session()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = Tag(client, "Scalar.Int32", 100);
+        tag.Address = $"nsu={OpcUaTestClient.TestNamespaceUri};s=Scalar.Int32";
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
+
+        var subscription = await CreatedSubscriptionAsync(connection, 1);
+
+        // OPC PLC creates the item only for a node it has, so the URI resolved to the index of its test namespace.
+        Assert.True(Item(subscription, tag).Created);
+    }
+
     private static Tag Tag(OpcUaTestClient client, string node, int scanRate) => new()
     {
         Name = node,

@@ -64,6 +64,18 @@ public sealed class OpcUaSettings
     public bool? DiscardOldest { get; set; }
 
     /// <summary>
+    /// Interface profile of the device, <see cref="InterfaceProfile.None"/> when not set.
+    /// </summary>
+    // SDS-EMAP-01 — Interface profile, None when not set
+    public InterfaceProfile InterfaceProfile { get; set; } = InterfaceProfile.None;
+
+    /// <summary>
+    /// Security policy of the secure channel, or <c>null</c> to keep the policy chosen with the endpoint.
+    /// </summary>
+    // SDS-EMAP-09 — Optional security policy, null keeps SDS-OPC-37
+    public OpcUaSecurityPolicy? SecurityPolicy { get; set; }
+
+    /// <summary>
     /// Checks the settings and returns all problems found.
     /// </summary>
     /// <returns>Validation errors; empty when the settings are valid.</returns>

@@ -30,6 +30,7 @@ public static class OpcUaMapper
     public static MessageSecurityMode ToMessageSecurityMode(OpcUaSecurityMode mode) => mode switch
     {
         OpcUaSecurityMode.None => MessageSecurityMode.None,
+        // SDS-EMAP-11 — Sign maps to Sign, also on a Basic256 channel
         OpcUaSecurityMode.Sign => MessageSecurityMode.Sign,
         OpcUaSecurityMode.SignAndEncrypt => MessageSecurityMode.SignAndEncrypt,
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null)

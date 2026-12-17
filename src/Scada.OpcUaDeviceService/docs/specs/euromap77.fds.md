@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.8.0
-last_updated: 2026-12-16
+version: 0.9.0
+last_updated: 2026-12-17
 ---
 
 # EUROMAP 77 machine connection — Functional Design
@@ -26,6 +26,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **Companion namespaces:** `http://opcfoundation.org/UA/DI/`, `http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/`, and `http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/`.
 - **Namespace URI addressing** [PROPOSED]**:** a tag address that names a namespace by its URI instead of by its session-specific index.
 - **Browse path** [PROPOSED]**:** a tag address made of browse names, starting at an IMM interface.
+- **Container:** an object of an IMM interface that holds the moulds, the injection units, the power units, or the temperature zones.
 - **Placeholder instance:** an object such as Mould_<n>, InjectionUnit_<n>, a temperature zone, or a power unit, which is present only where the machine has that part.
 - **Facet:** a part of the EUROMAP 77 profile. Basic is mandatory. Jobs and ProductionDatasetManagement are optional. The server lists its facets in ServerProfileArray of its ServerCapabilities.
 - **Structure value:** a value of a custom structured data type defined by the server.
@@ -60,6 +61,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-02.3** If a browse path does not lead to exactly one node, then the service shall publish that tag with Bad quality, the detection time as timestamp, and no value.
 - **FDS-EMAP-02.4** If a browse path does not lead to exactly one node, then the service shall log an entry at severity Error identifying the tag.
 - **FDS-EMAP-02.5** If a browse path does not lead to exactly one node, then the service shall keep acquiring all other active tags.
+- **FDS-EMAP-02.6** The service shall accept a browse path in the Tag address in the syntax `imm=<IMM name>/<namespace URI>#<BrowseName>/…`, with one `/` between elements.
+- **FDS-EMAP-02.7** Where an element of a browse path is a plain name, the service shall use the namespace of the previous element for that name.
 
 ### FDS-EMAP-03 Discovery [phase 1] · from URS-DAQ-12
 
@@ -73,6 +76,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-03.8** When the NodeVersion of a container of an IMM interface changes, the service shall repeat the discovery of that IMM interface.
 - ~~**FDS-EMAP-03.9** If the server has no IMM interface, then the service shall log an entry at severity Warning naming the device.~~ Removed in 0.1.0 — not yet accepted by the owner, proposed as a suggestion.
 - **FDS-EMAP-03.10** When discovery of the IMM interfaces completes, the service shall send a Discovery result message to ManagementService.
+- **FDS-EMAP-03.11** While the message broker is unavailable, the service shall drop each Discovery result message, as it does for tag values.
 
 ### FDS-EMAP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
@@ -80,11 +84,11 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - ~~**FDS-EMAP-04.2** The service shall read an array value.~~ Removed in 0.2.0 — replaced by FDS-OPC-14.17, which applies to every device.
 - ~~**FDS-EMAP-04.3** The service shall read an array of Structure values.~~ Removed in 0.2.0 — replaced by FDS-OPC-14.21, which applies to every device.
 - **FDS-EMAP-04.4** The service shall read an Enumeration value as its integer and its name.
-- **FDS-EMAP-04.5** The service shall read a bit-mask value of an OptionSet type as its integer and the names of the bits that are set.
-- **FDS-EMAP-04.6** The service shall read the names of a multi-state discrete value from its EnumValues property.
+- **FDS-EMAP-04.5** The service shall deliver a bit-mask value of an OptionSet type as the JSON object `{ "value", "names" }`, with the integer and the names of the set bits.
+- **FDS-EMAP-04.6** The service shall deliver a multi-state discrete value as the JSON object `{ "value", "name" }`, with the name taken from its EnumValues property.
 - **FDS-EMAP-04.7** The service shall read a Duration value in milliseconds.
 - **FDS-EMAP-04.8** The service shall read an image value as a byte string.
-- **FDS-EMAP-04.9** For an analog item value, the service shall read its EngineeringUnits and EURange properties.
+- **FDS-EMAP-04.9** For an analog item value, the service shall read its EngineeringUnits and EURange properties and deliver them in the Discovery result message only.
 - ~~**FDS-EMAP-04.10** If the server changes a type definition of a structure or enumeration, then the service shall use the changed definition from the next session.~~ Removed in 0.1.0 — not yet accepted by the owner, proposed as a suggestion.
 - ~~**FDS-EMAP-04.11** Where the interface profile is EUROMAP 77, the service shall publish an array value or a Structure value with quality Good, instead of Bad as in FDS-OPC-14.11 and FDS-OPC-14.12. (see Q-04, Q-05)~~ Removed in 0.1.0, replaced by FDS-OPC-14.17 and FDS-OPC-14.18, which apply to every device.
 - **FDS-EMAP-04.12** When a value is an Enumeration value, the service shall publish it as a JSON object with its integer and its name.
@@ -106,6 +110,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-05.12** [phase 4, optional] The service shall request events of type RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
 - **FDS-EMAP-05.13** The service shall request events of type GeneralModelChangeEventType.
 - **FDS-EMAP-05.14** The service shall send each request event it receives as an Event message.
+- **FDS-EMAP-05.15** While the message broker is unavailable, the service shall drop each Event message, as it does for tag values.
 
 ### FDS-EMAP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12
 
@@ -221,6 +226,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.9.0 2026-12-17 @ivu — Owner decisions from SDS Q-02, Q-03, Q-04, Q-08: browse path syntax (02.6, 02.7), Container term (03.7, 03.8), OptionSet and MultiState JSON (04.5, 04.6, 04.9), transient messages (03.11, 05.15).
 - 0.8.0 2026-12-16 @ivu — Owner decision: 11.6 moved to phase 3 and 11.7 to phase 4 (optional), with the method calls and file transfer they gate.
 - 0.7.0 2026-12-16 @ivu — Owner decision: four delivery phases tagged on group headings and on 05.11, 05.12, 07.12, phase 4 optional.
 - 0.6.0 2026-12-16 @ivu — Owner decision Q-17: File transfer option off by default (08.14).

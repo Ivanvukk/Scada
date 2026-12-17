@@ -908,4 +908,144 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Contains(properties, p => p.Key == "DataTypeName" && Equals(p.Value, "BrokenType"));
         Assert.Contains(properties, p => p.Key == "DeviceName" && Equals(p.Value, "PLC_1"));
     }
+
+    private const string MachineNamespace = "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/";
+
+    private static NamespaceTable NamespacesWith(int extraBefore)
+    {
+        var table = new NamespaceTable();
+        for (var i = 0; i < extraBefore; i++)
+        {
+            table.GetIndexOrAppend($"urn:other:{i}");
+        }
+
+        table.GetIndexOrAppend(MachineNamespace);
+        return table;
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-11.3")]
+    [Trait("Requirement", "FDS-EMAP-11.4")]
+    [Trait("Requirement", "FDS-EMAP-11.5")]
+    [Trait("Requirement", "SDS-EMAP-02")]
+    [Trait("Requirement", "SDS-EMAP-03")]
+    public void Euromap_session_is_created_only_for_the_euromap77_profile()
+    {
+        Assert.NotNull(OpcUaConnection.CreateEuromapSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.Euromap77 }));
+        Assert.Null(OpcUaConnection.CreateEuromapSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.None }));
+        Assert.Null(OpcUaConnection.CreateEuromapSession(new OpcUaSettings()));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-09.1")]
+    [Trait("Requirement", "SDS-EMAP-10")]
+    public void Basic256_security_policy_is_passed_to_the_endpoint_selection()
+    {
+        var settings = new OpcUaSettings { SecurityMode = OpcUaSecurityMode.Sign, SecurityPolicy = OpcUaSecurityPolicy.Basic256 };
+
+        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), settings);
+
+        Assert.Equal((SecurityPolicies.Basic256, MessageSecurityMode.Sign), (arguments.SecurityPolicyUri, arguments.SecurityMode));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-09.4")]
+    [Trait("Requirement", "SDS-EMAP-09")]
+    [Trait("Requirement", "SDS-EMAP-10")]
+    [Trait("Requirement", "SDS-OPC-37")]
+    public void Without_a_security_policy_the_endpoint_selection_keeps_the_null_policy()
+    {
+        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), new OpcUaSettings());
+
+        Assert.Null(arguments.SecurityPolicyUri);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-09.5")]
+    [Trait("Requirement", "SDS-EMAP-12")]
+    public async Task Every_attempt_start_with_basic256_logs_a_warning_naming_the_device()
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var settings = new OpcUaSettings { SecurityMode = OpcUaSecurityMode.Sign, SecurityPolicy = OpcUaSecurityPolicy.Basic256 };
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var connection = CreateConnection(_factory.Create(), logger: log);
+            await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(UserNameDevice(), settings, [], CancellationToken.None));
+        }
+
+        var warnings = log.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message).ToArray();
+        Assert.Equal(2, warnings.Length);
+        Assert.All(warnings, w => Assert.Equal("Device PLC_1 has security policy Basic256 set", w));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-09.4")]
+    [Trait("Requirement", "FDS-EMAP-09.5")]
+    [Trait("Requirement", "SDS-EMAP-12")]
+    public async Task Attempt_start_without_a_security_policy_logs_no_basic256_warning()
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(_factory.Create(), logger: log);
+
+        await Assert.ThrowsAsync<CredentialException>(() =>
+            connection.ConnectAsync(UserNameDevice(), new OpcUaSettings { SecurityMode = OpcUaSecurityMode.Sign }, [], CancellationToken.None));
+
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains("Basic256", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(3, 4)]
+    [Trait("Requirement", "FDS-EMAP-01.1")]
+    [Trait("Requirement", "FDS-EMAP-01.2")]
+    [Trait("Requirement", "SDS-EMAP-13")]
+    [Trait("Requirement", "SDS-EMAP-14")]
+    public async Task Namespace_uri_address_is_monitored_at_the_namespace_index_of_the_current_session(int extraBefore, ushort expectedIndex)
+    {
+        var connection = CreateConnection(_factory.Create());
+        connection.NamespaceUris = NamespacesWith(extraBefore);
+        var subscription = new RecordingSubscription();
+        var tag = ValidTag();
+        tag.Address = $"nsu={MachineNamespace};s=Level";
+
+        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+
+        var options = Assert.Single(subscription.Added).Options;
+        Assert.Equal(new NodeId("Level", expectedIndex), options.StartNodeId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-01.3")]
+    [Trait("Requirement", "FDS-EMAP-01.4")]
+    [Trait("Requirement", "FDS-EMAP-01.5")]
+    [Trait("Requirement", "SDS-EMAP-15")]
+    [Trait("Requirement", "SDS-EMAP-16")]
+    [Trait("Requirement", "SDS-EMAP-17")]
+    [Trait("Requirement", "SDS-OPC-74")]
+    public async Task Unknown_namespace_uri_is_logged_published_bad_and_the_other_tags_are_still_monitored()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        connection.NamespaceUris = NamespacesWith(1);
+        var subscription = new RecordingSubscription();
+        var unknown = ValidTag();
+        unknown.Name = "Unknown";
+        unknown.Address = "nsu=urn:not-on-this-server;s=Level";
+        var next = ValidTag();
+        next.Address = $"nsu={MachineNamespace};s=Level";
+
+        await connection.AddTagAsync(subscription.Subscription, unknown, CancellationToken.None);
+        await connection.AddTagAsync(subscription.Subscription, next, CancellationToken.None);
+
+        Assert.Equal([next.Id.ToString()], subscription.Added.Select(a => a.Name));
+        Assert.Equal(new TagValueChanged(unknown.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
+        var properties = log.Properties.Single(p => p.Any(kv => kv.Key == "Address"));
+        Assert.Equal(("Unknown", unknown.Id, unknown.Address),
+            ((string)properties.First(kv => kv.Key == "TagName").Value!, (Guid)properties.First(kv => kv.Key == "TagId").Value!,
+                (string)properties.First(kv => kv.Key == "Address").Value!));
+    }
 }

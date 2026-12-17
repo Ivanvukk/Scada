@@ -8,6 +8,7 @@ using MonitoredItemOptions = Opc.Ua.Client.Subscriptions.MonitoredItems.Monitore
 using SubscriptionOptions = Opc.Ua.Client.Subscriptions.SubscriptionOptions;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.Processing;
 
 namespace Scada.OpcUaDeviceService.OpcUa;
@@ -52,6 +53,8 @@ public sealed class OpcUaConnection(
     // SDS-OPC-265 — Whether the connection is in device state Connected
     private volatile bool _connected;
     private CancellationTokenSource? _watchdogStop;
+    // SDS-EMAP-02 — EUROMAP 77 part of the current session
+    private EuromapSession? _euromapSession;
 
     /// <inheritdoc />
     public event Action<DeviceState>? StateChanged;
@@ -72,6 +75,16 @@ public sealed class OpcUaConnection(
     /// The subscription of the open session, or <c>null</c> before a connect and after a close, for the component tests.
     /// </summary>
     internal ISubscription? Subscription => _subscription;
+
+    /// <summary>
+    /// The EUROMAP 77 part of the open session, or <c>null</c> when the profile is not EUROMAP 77 or no session is open.
+    /// </summary>
+    internal EuromapSession? EuromapSession => _euromapSession;
+
+    /// <summary>
+    /// Namespace table of the current session, set at each connect, settable for the component tests.
+    /// </summary>
+    internal NamespaceTable? NamespaceUris { get; set; }
 
     private string DeviceName => _device?.Name ?? string.Empty;
 
@@ -108,6 +121,15 @@ public sealed class OpcUaConnection(
         StartSilenceWatchdog(TimeSpan.FromMilliseconds(settings.SilenceLimit));
     }
 
+    /// <summary>
+    /// Returns the EUROMAP 77 part of a new session, or <c>null</c> when the interface profile is not EUROMAP 77.
+    /// </summary>
+    /// <param name="settings">OPC UA settings of the device.</param>
+    /// <returns>A new <see cref="Euromap.EuromapSession"/>, or <c>null</c>.</returns>
+    // SDS-EMAP-02 — Created only when the profile is Euromap77
+    internal static EuromapSession? CreateEuromapSession(OpcUaSettings settings)
+        => settings.InterfaceProfile == InterfaceProfile.Euromap77 ? new EuromapSession() : null;
+
     private bool LogAttemptFailed(Exception exception)
     {
         OpcUaLog.ConnectionEvent(logger, DeviceName, EndpointUrl, $"Failed: {exception.GetType().Name}");
@@ -124,8 +146,8 @@ public sealed class OpcUaConnection(
 
         var arguments = SessionArguments(device, settings);
         var builder = new ManagedSessionBuilder(configuration, telemetry)
-            // SDS-OPC-37 — Endpoint, security mode, null policy
-            .UseEndpoint(arguments.EndpointUrl, arguments.SecurityMode, null!)
+            // SDS-OPC-37, SDS-EMAP-10 — Endpoint, security mode, configured or null policy
+            .UseEndpoint(arguments.EndpointUrl, arguments.SecurityMode, arguments.SecurityPolicyUri!)
             // SDS-OPC-39 — Session name Scada.{Device.Name}
             .WithSessionName(arguments.SessionName)
             // SDS-OPC-38 — Session timeout in milliseconds
@@ -142,6 +164,10 @@ public sealed class OpcUaConnection(
         }
 
         _session = await builder.ConnectAsync(cancellationToken);
+        // SDS-EMAP-14 — Namespace table of this session for nsu= addresses
+        NamespaceUris = _session.NamespaceUris;
+        // SDS-EMAP-02 — EUROMAP 77 part only for profile Euromap77
+        _euromapSession = CreateEuromapSession(settings);
         await LoadComplexTypesAsync(_session, cancellationToken);
         _session.ConnectionStateChanged += OnConnectionStateChanged;
 
@@ -291,8 +317,10 @@ public sealed class OpcUaConnection(
     /// <param name="SessionName">Name of the session.</param>
     /// <param name="SessionTimeout">Requested session timeout.</param>
     /// <param name="CheckDomain">Whether the endpoint host name is checked against the server certificate.</param>
+    /// <param name="SecurityPolicyUri">Security policy URI of the endpoint, or <c>null</c> for any policy.</param>
     internal readonly record struct SessionBuilderArguments(
-        string EndpointUrl, MessageSecurityMode SecurityMode, string SessionName, TimeSpan SessionTimeout, bool CheckDomain);
+        string EndpointUrl, MessageSecurityMode SecurityMode, string SessionName, TimeSpan SessionTimeout, bool CheckDomain,
+        string? SecurityPolicyUri);
 
     /// <summary>
     /// Returns the session builder arguments of a device.
@@ -309,7 +337,9 @@ public sealed class OpcUaConnection(
         // SDS-OPC-38 — Session timeout in milliseconds
         TimeSpan.FromMilliseconds(settings.SessionTimeout),
         // SDS-OPC-306 — Host name check on, the builder default is off
-        CheckDomain: true);
+        CheckDomain: true,
+        // SDS-EMAP-10 — Basic256 policy when configured, else null
+        SecurityPolicyUri: settings.SecurityPolicy == OpcUaSecurityPolicy.Basic256 ? SecurityPolicies.Basic256 : null);
 
     /// <inheritdoc />
     public Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
@@ -424,11 +454,19 @@ public sealed class OpcUaConnection(
         // SDS-OPC-73, SDS-OPC-75 — Unparsable address is logged and sent to tag-error path
         try
         {
-            nodeId = NodeId.Parse(tag.Address);
+            nodeId = ParseAddress(tag.Address);
         }
         catch (Exception ex)
         {
             OpcUaLog.TagAddressInvalid(logger, ex, DeviceName, tag.Name, tag.Id, tag.Address);
+            PublishTagError(tag);
+            return;
+        }
+
+        // SDS-EMAP-15, SDS-EMAP-16, SDS-EMAP-17 — Missing namespace URI: log, tag-error path, return
+        if (nodeId.IsNull && TagAddressResolver.IsNamespaceUriAddress(tag.Address))
+        {
+            OpcUaLog.NamespaceUriMissing(logger, tag.Name, tag.Id, tag.Address);
             PublishTagError(tag);
             return;
         }
@@ -447,6 +485,24 @@ public sealed class OpcUaConnection(
             OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, StatusCodes.BadMonitoredItemIdInvalid);
             PublishTagError(tag);
         }
+    }
+
+    /// <summary>
+    /// Parses a tag address, converting an <c>nsu=</c> address with the namespace table of the current session.
+    /// </summary>
+    /// <param name="address">Configured tag address.</param>
+    /// <returns>The node id, or <see cref="NodeId.Null"/> when the namespace URI is not in the namespace table.</returns>
+    /// <exception cref="ServiceResultException">The address cannot be parsed.</exception>
+    private NodeId ParseAddress(string address)
+    {
+        if (!TagAddressResolver.IsNamespaceUriAddress(address))
+        {
+            return NodeId.Parse(address);
+        }
+
+        var parsed = TagAddressResolver.ParseNamespaceUriAddress(address);
+        // SDS-EMAP-14 — Namespace URI to the index of the current session
+        return ExpandedNodeId.ToNodeId(parsed, NamespaceUris!);
     }
 
     /// <summary>
@@ -746,6 +802,12 @@ public sealed class OpcUaConnection(
                 OpcUaLog.UserNameWithoutSecurity(logger, device.Name);
             }
         }
+
+        // SDS-EMAP-12 — Basic256 warning at attempt start
+        if (settings.SecurityPolicy == OpcUaSecurityPolicy.Basic256)
+        {
+            OpcUaLog.Basic256Set(logger, device.Name);
+        }
     }
 
     /// <summary>
@@ -874,6 +936,8 @@ public sealed class OpcUaConnection(
         }
 
         _subscription = null;
+        // SDS-EMAP-02 — The EUROMAP 77 part ends with the session
+        _euromapSession = null;
         _tagsByItemName.Clear();
         _errorTagsByItemName.Clear();
         _outputDataTypes.Clear();

@@ -60,4 +60,12 @@ public sealed class OpcUaMapperTests
     {
         Assert.Equal(expected, OpcUaMapper.IsUserIdentityRejected(new StatusCode(code)));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-09.2")]
+    [Trait("Requirement", "SDS-EMAP-11")]
+    public void Sign_maps_to_message_security_mode_sign()
+    {
+        Assert.Equal(MessageSecurityMode.Sign, OpcUaMapper.ToMessageSecurityMode(OpcUaSecurityMode.Sign));
+    }
 }

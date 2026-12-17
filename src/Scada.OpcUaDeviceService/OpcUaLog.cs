@@ -200,4 +200,26 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 18, Level = LogLevel.Warning,
         Message = "Device {DeviceName} tag {TagName} ({TagId}) has a structure value that cannot be converted to JSON")]
     public static partial void StructureNotConvertible(ILogger logger, string deviceName, string tagName, Guid tagId);
+
+    /// <summary>
+    /// Logs that the device connects with the Basic256 security policy.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-EMAP-12 — Basic256 warning at attempt start
+    [LoggerMessage(EventId = 19, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} has security policy Basic256 set")]
+    public static partial void Basic256Set(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs a tag address whose namespace URI is not in the namespace table of the server.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="tagId">Id of the tag.</param>
+    /// <param name="address">Configured tag address.</param>
+    // SDS-EMAP-16 — Error for a missing namespace URI
+    [LoggerMessage(EventId = 20, Level = LogLevel.Error,
+        Message = "Tag {TagName} ({TagId}) has address {Address}, whose namespace URI is not in the namespace table of the server")]
+    public static partial void NamespaceUriMissing(ILogger logger, string tagName, Guid tagId, string address);
 }
