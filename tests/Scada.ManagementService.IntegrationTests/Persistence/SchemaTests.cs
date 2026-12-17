@@ -1,0 +1,93 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Scada.ManagementService.IntegrationTests.Rig;
+
+namespace Scada.ManagementService.IntegrationTests.Persistence;
+
+/// <summary>
+/// Database schema created by the migration at start, and the hosting configuration.
+/// </summary>
+[Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+public sealed class SchemaTests(PostgresFixture postgres)
+{
+    private async Task<List<string[]>> QueryAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(postgres.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<string[]>();
+        while (await reader.ReadAsync())
+        {
+            var row = new string[reader.FieldCount];
+            for (var i = 0; i < row.Length; i++)
+            {
+                row[i] = reader.IsDBNull(i) ? "" : reader.GetValue(i).ToString()!;
+            }
+
+            rows.Add(row);
+        }
+
+        return rows;
+    }
+
+    [Fact]
+    [Trait("Requirement", "SDS-CFG-09")]
+    [Trait("Requirement", "SDS-CFG-10")]
+    [Trait("Requirement", "SDS-CFG-11")]
+    public async Task Start_migrates_the_devices_table_with_integer_enums_text_settings_and_timestamptz()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var columns = (await QueryAsync(
+                "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'devices'"))
+            .ToDictionary(r => r[0], r => r[1]);
+        var migrations = await QueryAsync("SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\"");
+
+        Assert.Equal("integer", columns["DeviceType"]);
+        Assert.Equal("integer", columns["Authentication"]);
+        Assert.Equal("text", columns["Settings"]);
+        Assert.Equal("timestamp with time zone", columns["CreatedAt"]);
+        Assert.Equal("timestamp with time zone", columns["UpdatedAt"]);
+        Assert.Equal("timestamp with time zone", columns["ArchivedAt"]);
+        Assert.Contains(migrations, m => m[0].EndsWith("_InitialCreate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.12")]
+    [Trait("Requirement", "FDS-CFG-05.13")]
+    [Trait("Requirement", "SDS-CFG-27")]
+    public async Task Devices_name_index_is_unique_and_filtered_on_not_archived()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var index = Assert.Single(await QueryAsync(
+            "SELECT indexdef FROM pg_indexes WHERE tablename = 'devices' AND indexname = 'IX_devices_Name'"))[0];
+
+        Assert.StartsWith("CREATE UNIQUE INDEX", index, StringComparison.Ordinal);
+        Assert.Contains("(\"Name\")", index, StringComparison.Ordinal);
+        Assert.Contains("WHERE (\"ArchivedAt\" IS NULL)", index, StringComparison.Ordinal);
+        Assert.DoesNotContain("lower(", index, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Requirement", "SDS-CFG-02")]
+    public async Task Only_the_https_kestrel_endpoint_is_configured()
+    {
+        await using var service = postgres.StartService();
+        _ = service.CreateClient();
+        var endpoints = service.Services.GetRequiredService<IConfiguration>().GetSection("Kestrel:Endpoints").GetChildren().ToList();
+
+        var endpoint = Assert.Single(endpoints);
+        Assert.Equal("Https", endpoint.Key);
+        Assert.StartsWith("https://", endpoint["Url"], StringComparison.Ordinal);
+    }
+}

@@ -11,6 +11,12 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.OpcUaDeviceService.Te
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.OpcUaDeviceService.IntegrationTests", "..\tests\Scada.OpcUaDeviceService.IntegrationTests\Scada.OpcUaDeviceService.IntegrationTests.csproj", "{C55E62E6-F1FB-4053-B961-60989E31C1F3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.ManagementService", "Scada.ManagementService\Scada.ManagementService.csproj", "{31F7173F-59D0-4DCA-A410-015B9CD36584}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.ManagementService.Tests", "..\tests\Scada.ManagementService.Tests\Scada.ManagementService.Tests.csproj", "{7434D431-BEB9-41CE-A773-F340CC31E4E9}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.ManagementService.IntegrationTests", "..\tests\Scada.ManagementService.IntegrationTests\Scada.ManagementService.IntegrationTests.csproj", "{C1199962-31E5-47AC-9A98-616D61EB4FCF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -69,6 +75,42 @@ Global
 		{C55E62E6-F1FB-4053-B961-60989E31C1F3}.Release|x64.Build.0 = Release|Any CPU
 		{C55E62E6-F1FB-4053-B961-60989E31C1F3}.Release|x86.ActiveCfg = Release|Any CPU
 		{C55E62E6-F1FB-4053-B961-60989E31C1F3}.Release|x86.Build.0 = Release|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Debug|x64.Build.0 = Debug|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Debug|x86.Build.0 = Debug|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Release|Any CPU.Build.0 = Release|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Release|x64.ActiveCfg = Release|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Release|x64.Build.0 = Release|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Release|x86.ActiveCfg = Release|Any CPU
+		{31F7173F-59D0-4DCA-A410-015B9CD36584}.Release|x86.Build.0 = Release|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Debug|x64.Build.0 = Debug|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Debug|x86.Build.0 = Debug|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Release|x64.ActiveCfg = Release|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Release|x64.Build.0 = Release|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Release|x86.ActiveCfg = Release|Any CPU
+		{7434D431-BEB9-41CE-A773-F340CC31E4E9}.Release|x86.Build.0 = Release|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Debug|x64.Build.0 = Debug|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Debug|x86.Build.0 = Debug|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Release|x64.ActiveCfg = Release|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Release|x64.Build.0 = Release|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Release|x86.ActiveCfg = Release|Any CPU
+		{C1199962-31E5-47AC-9A98-616D61EB4FCF}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

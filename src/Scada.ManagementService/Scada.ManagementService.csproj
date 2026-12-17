@@ -1,0 +1,30 @@
+<!-- SDS-CFG-01 — Web SDK project on net10.0 referencing Scada.Domain -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- SDS-CFG-07 — Local connection string kept in user secrets -->
+    <UserSecretsId>dotnet-Scada.ManagementService-57fdbde8-9eab-41bc-853f-8dd7427e665f</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SDS-CFG-06 — Npgsql EF Core provider -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <!-- SDS-CFG-10 — Design-time tooling for the InitialCreate migration -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scada.ManagementService.Tests" />
+    <InternalsVisibleTo Include="Scada.ManagementService.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Scada.Domain\Scada.Domain.csproj" />
+  </ItemGroup>
+</Project>
