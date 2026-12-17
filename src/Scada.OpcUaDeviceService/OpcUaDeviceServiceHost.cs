@@ -9,6 +9,7 @@ using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.Processing;
+using Scada.OpcUaDeviceService.Writing;
 
 namespace Scada.OpcUaDeviceService;
 
@@ -92,6 +93,10 @@ public static class OpcUaDeviceServiceHost
         builder.Services.AddSingleton(Channel.CreateUnbounded<DeviceCommand>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false }));
         // SDS-OPC-29 — Consume configuration changes and start and stop commands
         builder.Services.AddHostedService<ManagementMessageConsumer>();
+
+        // SDS-OPC-106 — Consume write requests and hand them to the handler
+        builder.Services.AddSingleton<WriteRequestHandler>();
+        builder.Services.AddHostedService<WriteRequestConsumer>();
 
         // SDS-OPC-154 — One worker serving the single device of Device:Id
         builder.Services.AddSingleton<OpcUaDeviceWorker>();

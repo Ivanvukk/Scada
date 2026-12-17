@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.OpcUa;
@@ -23,7 +24,33 @@ internal sealed class FakeOpcUaConnection : IOpcUaConnection
     /// <summary>Called inside <see cref="CloseAsync"/> before Stopped is raised.</summary>
     public Action? OnClose { get; set; }
 
+    /// <summary>Awaited by <see cref="CloseAsync"/> with its token, as a session close to a silent server. Null closes at once.</summary>
+    public Task? CloseGate { get; init; }
+
+    /// <summary>Set when <see cref="CloseAsync"/> starts.</summary>
+    public volatile bool CloseStarted;
+
+    /// <summary>Set when the token passed to <see cref="CloseAsync"/> cancelled the wait on <see cref="CloseGate"/>.</summary>
+    public volatile bool CloseCancelled;
+
     public IReadOnlyList<Tag>? ConnectedTags { get; private set; }
+
+    /// <summary>Server data types of the Output tags, as the DataType read of a real connection fills them.</summary>
+    public ConcurrentDictionary<Guid, BuiltInType> DataTypes { get; } = new();
+
+    public IReadOnlyDictionary<Guid, BuiltInType> OutputDataTypes => DataTypes;
+
+    /// <summary>Every write sent to the server, in call order.</summary>
+    public ConcurrentQueue<(Tag Tag, Variant Value)> Writes { get; } = new();
+
+    /// <summary>Answers a write after recording it. Null answers Good at once.</summary>
+    public Func<Tag, Variant, CancellationToken, Task<StatusCode>>? OnWrite { get; set; }
+
+    public Task<StatusCode> WriteAsync(Tag tag, Variant value, CancellationToken cancellationToken)
+    {
+        Writes.Enqueue((tag, value));
+        return OnWrite?.Invoke(tag, value, cancellationToken) ?? Task.FromResult<StatusCode>(StatusCodes.Good);
+    }
 
     public ConcurrentQueue<IReadOnlyList<Tag>> AppliedTags { get; } = new();
 
@@ -74,23 +101,36 @@ internal sealed class FakeOpcUaConnection : IOpcUaConnection
         return Task.CompletedTask;
     }
 
-    public Task CloseAsync(CancellationToken cancellationToken)
+    public async Task CloseAsync(CancellationToken cancellationToken)
     {
+        CloseStarted = true;
+        if (CloseGate is { } gate)
+        {
+            // A real connection logs a failed or cancelled close and never rethrows it.
+            try
+            {
+                await gate.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                CloseCancelled = true;
+            }
+        }
+
         OnClose?.Invoke();
         Interlocked.Increment(ref CloseCount);
         StateChanged?.Invoke(DeviceState.Stopped);
-        return Task.CompletedTask;
     }
 
-    /// <summary>Simulates the SDK reporting Disconnected: the state maps to Faulted and Completion completes.</summary>
-    public void StopReconnecting()
+    /// <summary>Simulates the SDK reporting Disconnected: the state maps to Connecting and Completion completes.</summary>
+    public void Disconnect()
     {
-        StateChanged?.Invoke(DeviceState.Faulted);
+        StateChanged?.Invoke(DeviceState.Connecting);
         _completion.TrySetResult(ConnectionEndReason.Disconnected);
     }
 
-    /// <summary>Simulates the SDK reporting Reconnecting.</summary>
-    public void StartReconnecting() => StateChanged?.Invoke(DeviceState.Reconnecting);
+    /// <summary>Simulates the SDK reporting Reconnecting, which maps to Connecting.</summary>
+    public void StartReconnecting() => StateChanged?.Invoke(DeviceState.Connecting);
 
     /// <summary>Simulates the silence watchdog: Completion completes with ServerSilent and no state is raised.</summary>
     public void FallSilent() => _completion.TrySetResult(ConnectionEndReason.ServerSilent);

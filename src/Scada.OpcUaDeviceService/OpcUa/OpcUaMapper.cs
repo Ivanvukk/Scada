@@ -36,15 +36,24 @@ public static class OpcUaMapper
     };
 
     /// <summary>
+    /// Reports whether a status code means that the server rejected the user identity.
+    /// </summary>
+    // SDS-OPC-63 — Status codes of a rejected user identity
+    internal static bool IsUserIdentityRejected(StatusCode statusCode)
+        => statusCode == StatusCodes.BadUserAccessDenied
+            || statusCode == StatusCodes.BadIdentityTokenInvalid
+            || statusCode == StatusCodes.BadIdentityTokenRejected
+            || statusCode == StatusCodes.BadUserSignatureInvalid;
+
+    /// <summary>
     /// Maps the OPC UA session connection state to the device state.
     /// </summary>
-    // SDS-OPC-126 — Reconnecting and Failover to Reconnecting, Disconnected to Faulted
+    // SDS-OPC-126 — Reconnecting, Failover, and Disconnected to Connecting
     public static DeviceState ToDeviceState(ConnectionState state) => state switch
     {
         ConnectionState.Connecting => DeviceState.Connecting,
         ConnectionState.Connected => DeviceState.Connected,
-        ConnectionState.Reconnecting or ConnectionState.Failover => DeviceState.Reconnecting,
-        ConnectionState.Disconnected => DeviceState.Faulted,
+        ConnectionState.Reconnecting or ConnectionState.Failover or ConnectionState.Disconnected => DeviceState.Connecting,
         _ => DeviceState.Stopped
     };
 }

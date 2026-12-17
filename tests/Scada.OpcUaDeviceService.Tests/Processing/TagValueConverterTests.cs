@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Opc.Ua;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Processing;
+using Scada.OpcUaDeviceService.Tests.Fakes;
 
 namespace Scada.OpcUaDeviceService.Tests.Processing;
 
@@ -212,27 +214,109 @@ public sealed class TagValueConverterTests
         Assert.Equal("2026-01-02T03:04:05.0000000Z", result);
     }
 
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-14.1")]
-    [Trait("Requirement", "FDS-OPC-14.11")]
-    [Trait("Requirement", "FDS-OPC-14.2")]
-    [Trait("Requirement", "SDS-OPC-89")]
-    public void Arrays_are_conversion_failures()
+    private static JsonNode ConvertToJson(Variant value, DataType dataType = DataType.Json)
     {
-        var array = new Variant(new ArrayOf<double>(new[] { 1.0, 2.0 }));
+        Assert.True(TagValueConverter.TryConvert(value, dataType, out var result));
+        return Assert.IsAssignableFrom<JsonNode>(result);
+    }
 
-        Assert.False(TagValueConverter.TryConvert(array, DataType.Double, out var result));
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.17")]
+    [Trait("Requirement", "SDS-OPC-319")]
+    public void Array_is_converted_to_a_json_array_of_its_elements()
+    {
+        var json = ConvertToJson(new Variant(new ArrayOf<double>(new[] { 1.5, 2.0, -3.25 })));
+
+        Assert.Equal("[1.5,2,-3.25]", json.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.17")]
+    [Trait("Requirement", "SDS-OPC-319")]
+    [Trait("Requirement", "SDS-OPC-88")]
+    public void Array_elements_are_converted_as_scalar_text_and_time_values_are()
+    {
+        var texts = ConvertToJson(new Variant(new ArrayOf<LocalizedText>(new[] { new LocalizedText("en", "Run"), new LocalizedText("en", (string?)null) })));
+        var times = ConvertToJson(new Variant(new ArrayOf<DateTimeUtc>(new[] { new DateTimeUtc(new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)) })));
+
+        Assert.Equal("[\"Run\",\"\"]", texts.ToJsonString());
+        Assert.Equal("[\"2026-01-02T03:04:05.0000000Z\"]", times.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-320")]
+    public void Structure_is_converted_to_a_json_object_with_one_member_per_field()
+    {
+        var structure = new FakeStructure(("Top", new Variant(153)), ("Pressure", new Variant(100.5)), ("Name", new Variant("Boiler")));
+
+        var json = ConvertToJson(new Variant(structure.ToExtensionObject()));
+
+        Assert.Equal("{\"Top\":153,\"Pressure\":100.5,\"Name\":\"Boiler\"}", json.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.20")]
+    [Trait("Requirement", "FDS-OPC-14.21")]
+    [Trait("Requirement", "SDS-OPC-323")]
+    public void Nested_structures_arrays_and_arrays_of_structures_become_nested_json()
+    {
+        var temperature = new FakeStructure(("Top", new Variant(1)), ("Bottom", new Variant(2)));
+        var boiler = new FakeStructure(
+            ("Temperature", new Variant(temperature.ToExtensionObject())),
+            ("Levels", new Variant(new ArrayOf<int>(new[] { 3, 4 }))));
+        var pumps = new ArrayOf<ExtensionObject>(new[]
+        {
+            new FakeStructure(("On", new Variant(true))).ToExtensionObject(),
+            new FakeStructure(("On", new Variant(false))).ToExtensionObject()
+        });
+
+        Assert.Equal("{\"Temperature\":{\"Top\":1,\"Bottom\":2},\"Levels\":[3,4]}", ConvertToJson(new Variant(boiler.ToExtensionObject())).ToJsonString());
+        Assert.Equal("[{\"On\":true},{\"On\":false}]", ConvertToJson(new Variant(pumps)).ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.22")]
+    [Trait("Requirement", "SDS-OPC-324")]
+    public void Json_data_type_follows_string_and_keeps_the_existing_numbers()
+    {
+        var names = Enum.GetNames<DataType>();
+
+        Assert.Equal(nameof(DataType.Json), names[^1]);
+        Assert.Equal((int)DataType.String + 1, (int)DataType.Json);
+    }
+
+    [Theory]
+    [InlineData(DataType.Json)]
+    [InlineData(DataType.Double)]
+    [InlineData(DataType.String)]
+    [Trait("Requirement", "FDS-OPC-14.22")]
+    [Trait("Requirement", "SDS-OPC-325")]
+    public void Json_value_is_returned_as_is_without_conversion_to_the_data_type(DataType dataType)
+    {
+        var json = ConvertToJson(new Variant(new ArrayOf<int>(new[] { 7, 8 })), dataType);
+
+        Assert.IsType<JsonArray>(json);
+        Assert.Equal("[7,8]", json.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.2")]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-320")]
+    public void Structure_without_decoded_fields_is_a_conversion_failure()
+    {
+        Assert.False(TagValueConverter.TryConvert(new Variant(new ExtensionObject()), DataType.Json, out var result));
         Assert.Null(result);
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-14.1")]
-    [Trait("Requirement", "FDS-OPC-14.12")]
-    [Trait("Requirement", "FDS-OPC-14.2")]
-    [Trait("Requirement", "SDS-OPC-89")]
-    public void Extension_objects_are_conversion_failures()
+    [Trait("Requirement", "FDS-OPC-14.9")]
+    [Trait("Requirement", "SDS-OPC-241")]
+    [Trait("Requirement", "SDS-OPC-319")]
+    public void Array_with_a_non_finite_element_is_a_conversion_failure()
     {
-        Assert.False(TagValueConverter.TryConvert(new Variant(new ExtensionObject()), DataType.String, out var result));
+        Assert.False(TagValueConverter.TryConvert(new Variant(new ArrayOf<double>(new[] { 1.0, double.NaN })), DataType.Json, out var result));
         Assert.Null(result);
     }
 

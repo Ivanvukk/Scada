@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
 using Scada.Domain.Tags;
 
 namespace Scada.OpcUaDeviceService.Processing;
@@ -42,7 +43,13 @@ public sealed class DeadbandFilter
 
     // SDS-OPC-83, SDS-OPC-85 — Equal values suppressed, differing non-numeric values pass
     private static bool IsUnchanged(double deadband, object? previous, object? current)
-        => Equals(previous, current) || IsWithinDeadband(deadband, previous, current);
+        => AreEqual(previous, current) || IsWithinDeadband(deadband, previous, current);
+
+    // SDS-OPC-83, SDS-OPC-327 — A JsonNode is compared as a whole with DeepEquals
+    private static bool AreEqual(object? previous, object? current)
+        => previous is JsonNode || current is JsonNode
+            ? JsonNode.DeepEquals(previous as JsonNode, current as JsonNode)
+            : Equals(previous, current);
 
     // SDS-OPC-82 — Numeric change below deadband is suppressed
     private static bool IsWithinDeadband(double deadband, object? previous, object? current)

@@ -23,8 +23,8 @@ public static class LinearScaler
             return false;
         }
 
-        // SDS-OPC-92, SDS-OPC-171 — Linear formula as double, no clamping
-        scaled = scaledMin + (raw - rawMin) * (scaledMax - scaledMin) / (rawMax - rawMin);
+        // SDS-OPC-92, SDS-OPC-171 — Linear formula as double, dividing before multiplying, no clamping
+        scaled = scaledMin + (raw - rawMin) * ((scaledMax - scaledMin) / (rawMax - rawMin));
         return true;
     }
 }

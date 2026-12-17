@@ -23,15 +23,22 @@ public sealed class AuthenticationTests(RigFixture rig, ITestOutputHelper output
     [Trait("Requirement", "FDS-OPC-09.1")]
     public async Task Authentication_None_opens_an_anonymous_session()
     {
+        await using var client = await rig.ConnectTestClientAsync();
         var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = "It20" };
         await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, []);
 
         await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
 
         await WaitForStateAsync(consumer, DeviceState.Connected);
+        // The server's own record of the session: anonymous, with no user identity.
+        var session = await WaitForSessionAsync(client, device);
+        var security = Assert.Single(await client.SessionSecurityDiagnosticsAsync(), s => s.SessionId == session.SessionId);
+        Assert.Equal("Anonymous", security.AuthenticationMechanism);
+        // The SDK server names the anonymous identity "Anonymous". No configured user name is used.
+        Assert.Contains(security.ClientUserIdOfSession ?? string.Empty, new[] { string.Empty, "Anonymous" });
     }
 
-    [Fact(Skip = "Product defect, raised to SDS (SDS-OPC-37, 40): ManagedSessionBuilder.ConnectAsync retries a rejected identity forever, so the device stays Connecting and never reaches Faulted.")]
+    [Fact]
     [Trait("TestCase", "IT-OPC-20")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
@@ -68,12 +75,14 @@ public sealed class AuthenticationTests(RigFixture rig, ITestOutputHelper output
         Assert.False(LogContains(service, rig.OpcPlcUserPassword), "The password appears in the captured log");
     }
 
-    [Fact(Skip = "Product defect, raised to SDS (SDS-OPC-37, 40): ManagedSessionBuilder.ConnectAsync retries a rejected identity forever, so the device stays Connecting and never reaches Faulted.")]
+    [Fact]
     [Trait("TestCase", "IT-OPC-23")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
     [Trait("Requirement", "FDS-OPC-09.4")]
     [Trait("Requirement", "FDS-OPC-09.5")]
+    [Trait("Requirement", "FDS-OPC-20.9")]
+    [Trait("Requirement", "FDS-OPC-20.10")]
     public async Task Rejected_user_identity_is_Faulted_and_logs_the_server_status_code()
     {
         var (device, secrets) = UserNameDevice(rig.ServiceEndpointUrl, "It23", TestSecrets.NewPassword());
@@ -82,9 +91,15 @@ public sealed class AuthenticationTests(RigFixture rig, ITestOutputHelper output
         await using var service = await ServiceUnderTest.StartAsync(rig, device, output, secrets: secrets);
 
         await WaitForStateAsync(consumer, DeviceState.Faulted);
-        Assert.Contains(service.Logs.Entries, e =>
-            (e.Message + e.Exception).Contains("BadUserAccessDenied", StringComparison.Ordinal)
-            || (e.Message + e.Exception).Contains("BadIdentityTokenRejected", StringComparison.Ordinal));
+        // FDS-OPC-20.9: the failed attempt is logged with the device, the server status code, and the message the server returned.
+        var failure = service.Logs.Entries.First(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Properties.ContainsKey("ErrorMessage"));
+        output.WriteLine($"Failed attempt entry: {failure.Message}");
+        Assert.Equal("It23", failure.Properties["DeviceName"]);
+        var statusCode = failure.Properties["StatusCode"]?.ToString() ?? string.Empty;
+        Assert.True(statusCode.Contains("BadUserAccessDenied", StringComparison.Ordinal)
+            || statusCode.Contains("BadIdentityTokenRejected", StringComparison.Ordinal), $"the entry carries the server status code, got '{statusCode}'");
+        // OPC PLC returns no text with BadUserAccessDenied, so the entry carries the server's (empty) message as it came.
+        Assert.True(failure.Properties.ContainsKey("ErrorMessage"), "the entry carries the server's message");
     }
 
     /// <summary>How the PKCS#12 file of a certificate credential is broken.</summary>
@@ -183,12 +198,24 @@ public sealed class AuthenticationTests(RigFixture rig, ITestOutputHelper output
 
         var addedAt = DateTimeOffset.UtcNow;
         secrets.SetItem(credentialId, "Password", rig.OpcPlcUserPassword);
-        var deadline = ReconnectPeriod + TimeSpan.FromMilliseconds(500);
+        // The credential is read again within 1 reconnect period (+ 500 ms), and the attempt it starts then needs its connect time.
+        var readAgain = ReconnectPeriod + TimeSpan.FromMilliseconds(500);
+        var deadline = readAgain + ConnectTimeAllowance;
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Connected), deadline,
-            "Connected within 1 reconnect period + 500 ms after the password is added");
+            "Connected within 1 reconnect period + 500 ms + the connect time after the password is added");
         var connected = service.StateChanges().First(c => c.New == DeviceState.Connected);
+        var attemptStart = service.ConnectionEvents().Last(e => e.Outcome == "AttemptStarted" && e.At <= connected.At).At;
+        output.WriteLine($"Connected {(connected.At - addedAt).TotalMilliseconds:F0} ms after the password was added, connect time {(connected.At - attemptStart).TotalMilliseconds:F0} ms");
+        Assert.InRange((attemptStart - addedAt).TotalMilliseconds, 0, readAgain.TotalMilliseconds);
         Assert.InRange((connected.At - addedAt).TotalMilliseconds, 0, deadline.TotalMilliseconds);
     }
+
+    /// <summary>
+    /// Time from the attempt start to Connected for a UserName session with SignAndEncrypt. Measured on the rig in 7 runs at
+    /// 1128 to 1751 ms (median about 1230 ms), of which about 780 ms is the structure type loading (SDS-OPC-321).
+    /// 3000 ms is about 1.7 times the slowest run, for a loaded host during the full suite.
+    /// </summary>
+    private static readonly TimeSpan ConnectTimeAllowance = TimeSpan.FromMilliseconds(3000);
 
     [Fact]
     [Trait("TestCase", "IT-OPC-26")]

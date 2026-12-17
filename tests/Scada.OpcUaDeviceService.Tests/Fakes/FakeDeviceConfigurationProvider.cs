@@ -16,6 +16,9 @@ internal sealed class FakeDeviceConfigurationProvider : IDeviceConfigurationProv
 
     public Exception? Failure { get; set; }
 
+    /// <summary>When set, <see cref="Failure"/> is thrown synchronously instead of returned as a faulted task.</summary>
+    public bool ThrowSynchronously { get; set; }
+
     public int LoadCount => Volatile.Read(ref _loadCount);
 
     /// <summary>Awaited by every load before it answers, honouring cancellation. Null answers at once.</summary>
@@ -29,6 +32,11 @@ internal sealed class FakeDeviceConfigurationProvider : IDeviceConfigurationProv
     public Task<DeviceConfiguration> GetConfigurationAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _loadCount);
+        if (ThrowSynchronously && Failure is not null)
+        {
+            throw Failure;
+        }
+
         if (Gate is { } gate)
         {
             return AnswerAfterAsync(gate, cancellationToken);

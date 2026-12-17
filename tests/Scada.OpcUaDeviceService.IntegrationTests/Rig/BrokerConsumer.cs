@@ -18,6 +18,11 @@ internal sealed record ReceivedValue(Guid TagId, JsonElement Value, Quality Qual
 internal sealed record ReceivedState(Guid DeviceId, DeviceState State, bool ConfigurationOutdated, string Timestamp, DateTimeOffset ReceivedAt);
 
 /// <summary>
+/// A received <c>WriteValueResponse</c> (ADR-0002): result ServerStatus 0, Rejected 1, OutcomeUnknown 2.
+/// </summary>
+internal sealed record WriteReply(int Result, uint? StatusCode, int? Reason, DateTimeOffset ReceivedAt);
+
+/// <summary>
 /// Test consumer on the broker. It reads the value-changed messages of the given tags and the device state messages
 /// of one device, each from its own exclusive queue, and sends commands to the device. Names are the literal ones of
 /// ADR-0002, not the product's constants, so a wrong constant in the product fails here.
@@ -45,6 +50,8 @@ internal sealed class BrokerConsumer : IAsyncDisposable
     private readonly IChannel _channel;
     private readonly ConcurrentQueue<ReceivedValue> _values = new();
     private readonly ConcurrentQueue<ReceivedState> _states = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<WriteReply>> _replies = new();
+    private string _replyQueue = string.Empty;
 
     private BrokerConsumer(IConnection connection, IChannel channel)
     {
@@ -112,6 +119,26 @@ internal sealed class BrokerConsumer : IAsyncDisposable
         };
         await channel.BasicConsumeAsync(stateQueue, autoAck: true, states, cancellationToken);
 
+        consumer._replyQueue = (await channel.QueueDeclareAsync(cancellationToken: cancellationToken)).QueueName;
+        var replies = new AsyncEventingBasicConsumer(channel);
+        replies.ReceivedAsync += (_, delivery) =>
+        {
+            using var json = JsonDocument.Parse(delivery.Body);
+            var root = json.RootElement;
+            var reply = new WriteReply(
+                root.GetProperty("result").GetInt32(),
+                root.TryGetProperty("statusCode", out var code) && code.ValueKind == JsonValueKind.Number ? code.GetUInt32() : null,
+                root.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.Number ? reason.GetInt32() : null,
+                DateTimeOffset.UtcNow);
+            if (delivery.BasicProperties.CorrelationId is { } id && consumer._replies.TryGetValue(id, out var pending))
+            {
+                pending.TrySetResult(reply);
+            }
+
+            return Task.CompletedTask;
+        };
+        await channel.BasicConsumeAsync(consumer._replyQueue, autoAck: true, replies, cancellationToken);
+
         return consumer;
     }
 
@@ -123,6 +150,32 @@ internal sealed class BrokerConsumer : IAsyncDisposable
         var properties = new BasicProperties { Type = type, ContentType = "application/json" };
         var body = JsonSerializer.SerializeToUtf8Bytes(new { deviceId });
         await _channel.BasicPublishAsync(string.Empty, CommandQueue(deviceId), mandatory: false, properties, body, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends a <c>WriteValueRequest</c> (ADR-0002) to <c>scada.device.{id}.write</c>, and returns the task of its reply.
+    /// </summary>
+    /// <param name="deviceId">Device id.</param>
+    /// <param name="tagId">Tag to write.</param>
+    /// <param name="value">JSON value to write.</param>
+    /// <param name="requestTimestamp">Request timestamp, for the request age.</param>
+    /// <param name="cancellationToken">Cancels the send.</param>
+    public async Task<Task<WriteReply>> SendWriteAsync(Guid deviceId, Guid tagId, object? value, DateTimeOffset requestTimestamp,
+        CancellationToken cancellationToken = default)
+    {
+        var correlationId = Guid.NewGuid().ToString("N");
+        var pending = new TaskCompletionSource<WriteReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _replies[correlationId] = pending;
+        var properties = new BasicProperties
+        {
+            Type = "WriteValueRequest",
+            ContentType = "application/json",
+            CorrelationId = correlationId,
+            ReplyTo = _replyQueue
+        };
+        var body = JsonSerializer.SerializeToUtf8Bytes(new { tagId, value, requestTimestamp = requestTimestamp.UtcDateTime });
+        await _channel.BasicPublishAsync(string.Empty, $"scada.device.{deviceId:D}.write", mandatory: false, properties, body, cancellationToken);
+        return pending.Task;
     }
 
     /// <summary>Returns the states in arrival order, with heartbeat repeats of the same state collapsed.</summary>

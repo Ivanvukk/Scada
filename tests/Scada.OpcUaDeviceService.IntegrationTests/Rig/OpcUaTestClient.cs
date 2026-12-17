@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Opc.Ua.Client;
+using Opc.Ua.Client.Subscriptions;
 using Opc.Ua.Configuration;
 
 namespace Scada.OpcUaDeviceService.IntegrationTests.Rig;
@@ -106,11 +107,75 @@ internal sealed class OpcUaTestClient : IAsyncDisposable
     /// <summary>Returns the tag address of a node of the nodes file, as the service expects it.</summary>
     public string TestAddress(string name) => TestNode(name).ToString();
 
+    /// <summary>
+    /// Finds the first node named <paramref name="browseName"/> at most <paramref name="depth"/> levels below the Objects folder,
+    /// for nodes OPC PLC creates itself, such as Boiler #1's <c>BoilerStatus</c>. Returns null when there is none.
+    /// </summary>
+    public async Task<NodeId?> FindNodeAsync(string browseName, int depth = 3, CancellationToken cancellationToken = default)
+    {
+        var level = new List<NodeId> { ObjectIds.ObjectsFolder };
+        for (var i = 0; i < depth && level.Count > 0; i++)
+        {
+            var next = new List<NodeId>();
+            foreach (var parent in level)
+            {
+                var (_, _, references) = await _session.BrowseAsync(null, null, parent, 0, BrowseDirection.Forward,
+                    ReferenceTypeIds.HierarchicalReferences, true, 0, cancellationToken);
+                foreach (var reference in references)
+                {
+                    var node = ExpandedNodeId.ToNodeId(reference.NodeId, _session.NamespaceUris);
+                    if (reference.BrowseName.Name == browseName)
+                    {
+                        return node;
+                    }
+
+                    next.Add(node);
+                }
+            }
+
+            level = next;
+        }
+
+        return null;
+    }
+
     /// <summary>Writes the value of a node. Fails the test when the server rejects the write.</summary>
     public async Task WriteAsync(NodeId nodeId, Variant value, CancellationToken cancellationToken = default)
     {
         var status = await TryWriteAsync(nodeId, new DataValue(value), cancellationToken);
         Assert.True(StatusCode.IsGood(status), $"Write to {nodeId} returned {status}.");
+    }
+
+    /// <summary>
+    /// Subscribes to one node with sampling interval 0 and queue size 100, so every value the server takes is seen, in order.
+    /// </summary>
+    public NodeValueRecorder Subscribe(NodeId nodeId)
+    {
+        var recorder = new NodeValueRecorder();
+        var subscription = _session.AddSubscription(recorder, options => options with
+        {
+            PublishingInterval = TimeSpan.FromMilliseconds(50),
+            PublishingEnabled = true
+        });
+        Assert.True(subscription.TryAddMonitoredItem("watched", nodeId, options => options with
+        {
+            AttributeId = Attributes.Value,
+            SamplingInterval = TimeSpan.Zero,
+            QueueSize = 100,
+            DiscardOldest = false
+        }, out _), $"Monitoring {nodeId}");
+        return recorder;
+    }
+
+    /// <summary>Writes several nodes in one Write call. Fails the test when the server rejects one of them.</summary>
+    public async Task WriteManyAsync(IReadOnlyList<(NodeId Node, DataValue Value)> writes, CancellationToken cancellationToken = default)
+    {
+        var requests = writes.Select(w => new WriteValue { NodeId = w.Node, AttributeId = Attributes.Value, Value = w.Value }).ToArray();
+        var response = await _session.WriteAsync(null!, requests, cancellationToken);
+        for (var i = 0; i < requests.Length; i++)
+        {
+            Assert.True(StatusCode.IsGood(response.Results[i]), $"Write to {requests[i].NodeId} returned {response.Results[i]}.");
+        }
     }
 
     /// <summary>Writes a full data value (value, status code, timestamps) and returns the server's result.</summary>
@@ -240,4 +305,41 @@ internal sealed class OpcUaTestClient : IAsyncDisposable
         (_telemetry as IDisposable)?.Dispose();
         _pki.Dispose();
     }
+}
+
+/// <summary>
+/// Records every value notification of a test client subscription, in arrival order.
+/// </summary>
+internal sealed class NodeValueRecorder : ISubscriptionNotificationHandler
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Variant> _values = new();
+
+    /// <summary>Every value seen so far.</summary>
+    public IReadOnlyList<Variant> Values => _values.ToArray();
+
+    /// <inheritdoc />
+    public ValueTask OnDataChangeNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime,
+        ReadOnlyMemory<DataValueChange> notification, PublishState publishStateMask, IReadOnlyList<string> stringTable)
+    {
+        foreach (var change in notification.Span)
+        {
+            _values.Enqueue(change.Value.WrappedValue);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public ValueTask OnEventDataNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime,
+        ReadOnlyMemory<EventNotification> notification, PublishState publishStateMask, IReadOnlyList<string> stringTable)
+        => ValueTask.CompletedTask;
+
+    /// <inheritdoc />
+    public ValueTask OnKeepAliveNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime, PublishState publishStateMask)
+        => ValueTask.CompletedTask;
+
+    /// <inheritdoc />
+    public ValueTask OnSubscriptionStateChangedAsync(ISubscription subscription, Opc.Ua.Client.Subscriptions.SubscriptionState newState,
+        PublishState publishStateMask, CancellationToken ct)
+        => ValueTask.CompletedTask;
 }

@@ -132,6 +132,14 @@ public sealed class RigFixture : IAsyncLifetime
     /// <summary>Starts an OPC PLC that only the calling test uses, for example to stop it. The test disposes it.</summary>
     internal Task<OpcPlcServer> StartOwnOpcPlcAsync() => StartServerAsync(ownedByTest: true);
 
+    /// <summary>Starts an OPC PLC that only the calling test uses, with a certificate made by <paramref name="certificate"/> from its host name.</summary>
+    /// <param name="certificate">Makes the server certificate from the container's host name.</param>
+    /// <param name="files">Further files to copy into the container, by absolute path, for example an issuer certificate.</param>
+    /// <param name="extraOptions">Further OPC PLC options.</param>
+    internal Task<OpcPlcServer> StartOwnOpcPlcAsync(Func<string, ServerCertificate> certificate, IReadOnlyDictionary<string, byte[]>? files = null,
+        params string[] extraOptions)
+        => StartServerAsync(ownedByTest: true, certificate, files ?? new Dictionary<string, byte[]>(), extraOptions);
+
     /// <summary>Returns the last lines of the shared OPC PLC's container log, for the test output on failure.</summary>
     public Task<string> OpcPlcLogTailAsync(int lines = 200) => _opcPlc?.LogTailAsync(lines) ?? Task.FromResult(string.Empty);
 
@@ -165,7 +173,12 @@ public sealed class RigFixture : IAsyncLifetime
         _serversLock.Dispose();
     }
 
-    private async Task<OpcPlcServer> StartServerAsync(bool ownedByTest, params string[] extraOptions)
+    private Task<OpcPlcServer> StartServerAsync(bool ownedByTest, params string[] extraOptions)
+        => StartServerAsync(ownedByTest, alias => ServerCertificate.Create(alias, [ToxiproxyAlias, "localhost"]), new Dictionary<string, byte[]>(),
+            extraOptions);
+
+    private async Task<OpcPlcServer> StartServerAsync(bool ownedByTest, Func<string, ServerCertificate> makeCertificate,
+        IReadOnlyDictionary<string, byte[]> files, string[] extraOptions)
     {
         var index = Interlocked.Increment(ref _servers) - 1;
         if (index >= ProxyPortCount - 1)
@@ -176,8 +189,8 @@ public sealed class RigFixture : IAsyncLifetime
         var alias = index == 0 ? OpcPlcAlias : $"{OpcPlcAlias}{index}";
         // Each OPC PLC has its own host name, so its own application URI and certificate: two servers with one URI
         // but other endpoints (for example --daa) make the client's endpoint check fail.
-        var certificate = ServerCertificate.Create(alias, [ToxiproxyAlias, "localhost"]);
-        var container = BuildOpcPlc(alias, certificate, extraOptions);
+        var certificate = makeCertificate(alias);
+        var container = BuildOpcPlc(alias, certificate, files, extraOptions);
         await container.StartAsync();
 
         var proxyPort = FirstOpcPlcProxyPort + index;
@@ -189,9 +202,15 @@ public sealed class RigFixture : IAsyncLifetime
         return server;
     }
 
-    private IContainer BuildOpcPlc(string alias, ServerCertificate certificate, string[] extraOptions)
+    private IContainer BuildOpcPlc(string alias, ServerCertificate certificate, IReadOnlyDictionary<string, byte[]> files, string[] extraOptions)
     {
-        return new ContainerBuilder(TestImages.OpcPlc)
+        var builder = new ContainerBuilder(TestImages.OpcPlc);
+        foreach (var (path, content) in files)
+        {
+            builder = builder.WithResourceMapping(content, FilePath.Of(path));
+        }
+
+        return builder
             .WithNetwork(_network)
             .WithNetworkAliases(alias)
             // The host name sets OPC PLC's application URI, which must match the test-made certificate.

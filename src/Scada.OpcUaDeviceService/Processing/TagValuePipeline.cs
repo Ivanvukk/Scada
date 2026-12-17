@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using Opc.Ua;
@@ -108,6 +109,13 @@ public sealed class TagValuePipeline : BackgroundService
 
         // SDS-OPC-90 — Conversion failure becomes Bad with no value
         if (!TagValueConverter.TryConvert(value.WrappedValue, tag.DataType, out var converted))
+        {
+            converted = null;
+            quality = Quality.Bad;
+        }
+
+        // SDS-OPC-326 — JSON value with a configured range is a conversion failure
+        if (converted is JsonNode && (tag.RawMin.HasValue || tag.RawMax.HasValue || tag.ScaledMin.HasValue || tag.ScaledMax.HasValue))
         {
             converted = null;
             quality = Quality.Bad;

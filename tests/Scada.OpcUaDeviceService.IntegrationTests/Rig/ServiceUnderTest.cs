@@ -1,5 +1,7 @@
 using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -19,13 +21,15 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
     private readonly TempDirectory _root;
     private readonly OpcPlcServer _server;
     private readonly ITestOutputHelper _output;
+    private readonly bool _ownsRoot;
     private bool _stopped;
 
-    private ServiceUnderTest(WebApplication app, TempDirectory root, OpcPlcServer server, ITestOutputHelper output, LogCapture logs,
-        MetricsCapture metrics)
+    private ServiceUnderTest(WebApplication app, TempDirectory root, bool ownsRoot, OpcPlcServer server, ITestOutputHelper output,
+        LogCapture logs, MetricsCapture metrics)
     {
         _app = app;
         _root = root;
+        _ownsRoot = ownsRoot;
         _server = server;
         _output = output;
         Logs = logs;
@@ -51,6 +55,9 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
     public string PkiRoot => Path.Combine(_root.Path, "pki");
 
     private const string DeviceFileName = "device.json";
+
+    /// <summary>Base address of the service's HTTP endpoints, for example the health checks.</summary>
+    public Uri BaseAddress => new(_app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First());
 
     /// <summary>Device state changes from the service's state-change log entries, in log order.</summary>
     public IReadOnlyList<LoggedStateChange> StateChanges()
@@ -91,14 +98,19 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
     /// <param name="server">OPC PLC the device's endpoint points at, for its log. The shared one by default.</param>
     /// <param name="secrets">Secret store of the test. Empty by default.</param>
     public static async Task<ServiceUnderTest> StartAsync(RigFixture rig, TestDeviceConfiguration device, ITestOutputHelper output,
-        OpcPlcServer? server = null, TestSecretStore? secrets = null)
+        OpcPlcServer? server = null, TestSecretStore? secrets = null, ServiceStartOptions? options = null)
     {
         server ??= rig.OpcPlc;
-        var root = new TempDirectory();
+        options ??= new ServiceStartOptions();
+        var root = options.ContentRoot ?? new TempDirectory();
         var pkiRoot = Path.Combine(root.Path, "pki");
-        // OPC PLC's certificate is trusted up front, because auto-accept is off.
-        var trusted = Directory.CreateDirectory(Path.Combine(pkiRoot, "trusted", "certs"));
-        await File.WriteAllBytesAsync(Path.Combine(trusted.FullName, "opcplc.der"), server.Certificate);
+        if (options.TrustServer)
+        {
+            // OPC PLC's certificate is trusted up front, because auto-accept is off.
+            var trusted = Directory.CreateDirectory(Path.Combine(pkiRoot, "trusted", "certs"));
+            await File.WriteAllBytesAsync(Path.Combine(trusted.FullName, "opcplc.der"), server.Certificate);
+        }
+
         device.Write(Path.Combine(root.Path, DeviceFileName), pkiRoot);
 
         // The content root is the per-test folder, so no appsettings file of the build output is loaded:
@@ -109,19 +121,27 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
             $"--contentRoot={root.Path}",
             "--urls=http://127.0.0.1:0"
         ]);
+        if (options.LoadShippedAppSettings)
+        {
+            // The service's own appsettings.json from the build output, below the test's file.
+            builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false, reloadOnChange: false);
+        }
+
         builder.Configuration.AddJsonFile(Path.Combine(root.Path, DeviceFileName), optional: false, reloadOnChange: true);
         // Not in a JSON file: broker credentials come only from the environment or memory (SDS-OPC-248).
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             [$"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.Uri)}"] = rig.ServiceBrokerUri.ToString()
         });
+        builder.Configuration.AddInMemoryCollection(options.ExtraConfiguration);
         ((IConfigurationBuilder)builder.Configuration).Add(secrets ?? new TestSecretStore());
         var logs = new LogCapture();
         builder.Logging.AddProvider(logs);
+        options.ConfigureBuilder?.Invoke(builder);
 
         var app = OpcUaDeviceServiceHost.Build(builder);
         var metrics = new MetricsCapture(app.Services.GetRequiredService<IMeterFactory>(), OpcUaDeviceMetrics.MeterName);
-        var service = new ServiceUnderTest(app, root, server, output, logs, metrics);
+        var service = new ServiceUnderTest(app, root, options.ContentRoot is null, server, output, logs, metrics);
         try
         {
             await app.StartAsync();
@@ -172,7 +192,10 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
             _output.WriteLine(Logs.Dump());
             _output.WriteLine("----- OPC PLC log (tail) -----");
             _output.WriteLine(await _server.LogTailAsync());
-            _root.Dispose();
+            if (_ownsRoot)
+            {
+                _root.Dispose();
+            }
         }
     }
 }
@@ -182,3 +205,27 @@ internal sealed record LoggedStateChange(DateTimeOffset At, DeviceState Previous
 
 /// <summary>One connection event, from the service log. <see cref="Outcome"/> is for example <c>AttemptStarted</c> or <c>Connected</c>.</summary>
 internal sealed record LoggedConnectionEvent(DateTimeOffset At, string Outcome);
+
+/// <summary>
+/// Optional start settings of <see cref="ServiceUnderTest"/> that differ from the standard set-up.
+/// </summary>
+internal sealed record ServiceStartOptions
+{
+    /// <summary>Whether OPC PLC's certificate is copied to <c>{PkiRoot}/trusted</c> before start. On by default.</summary>
+    public bool TrustServer { get; init; } = true;
+
+    /// <summary>Further configuration keys, for example <c>Publishing:QueueCapacity</c>.</summary>
+    public IReadOnlyDictionary<string, string?> ExtraConfiguration { get; init; } = new Dictionary<string, string?>();
+
+    /// <summary>Content root to reuse, for a restart with the same PKI folder. The test owns and deletes it.</summary>
+    public TempDirectory? ContentRoot { get; init; }
+
+    /// <summary>
+    /// Whether the shipped <c>appsettings.json</c> is loaded below the test's file, for a test of a shipped setting such as the
+    /// OPC UA stack log level. Its <c>Device</c> and empty <c>Tags</c> are overridden by the test's file.
+    /// </summary>
+    public bool LoadShippedAppSettings { get; init; }
+
+    /// <summary>Adds observers to the host builder, for example a log exporter. It never replaces a service component.</summary>
+    public Action<WebApplicationBuilder>? ConfigureBuilder { get; init; }
+}

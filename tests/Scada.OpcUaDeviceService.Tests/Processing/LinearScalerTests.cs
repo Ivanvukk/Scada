@@ -23,6 +23,17 @@ public sealed class LinearScalerTests
         Assert.Equal(expected, scaled, precision: 9);
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.3")]
+    [Trait("Requirement", "SDS-OPC-92")]
+    public void Division_before_multiplication_keeps_a_large_scaled_range_finite()
+    {
+        var tag = RangeTag(0, 1000, 0, 1E308);
+
+        Assert.True(LinearScaler.TryScale(tag, 500, out var scaled));
+        Assert.Equal(5E307, scaled, 5E297);
+    }
+
     [Theory]
     [Trait("Requirement", "FDS-OPC-14.3")]
     [Trait("Requirement", "SDS-OPC-92")]

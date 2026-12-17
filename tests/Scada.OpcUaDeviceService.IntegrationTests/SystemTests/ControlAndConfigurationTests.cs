@@ -164,7 +164,7 @@ public sealed class ControlAndConfigurationTests(RigFixture rig, ITestOutputHelp
         Assert.Equal(sessionBefore.SessionId, sessionAfter.SessionId);
     }
 
-    [Fact(Skip = "Product defect, raised to SDS (SDS-OPC-295, 298): AppSettingsDeviceConfigurationProvider throws synchronously, so the exception escapes ReloadAsync before CompleteLoadAsync; the worker step fails, nothing is marked outdated.")]
+    [Fact]
     [Trait("TestCase", "IT-OPC-84")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]

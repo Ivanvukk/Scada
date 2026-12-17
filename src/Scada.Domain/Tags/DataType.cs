@@ -44,5 +44,11 @@ public enum DataType
     /// <summary>
     /// String value.
     /// </summary>
-    String
+    String,
+
+    /// <summary>
+    /// Array or structure value published as JSON.
+    /// </summary>
+    // SDS-OPC-324 — Json appended after String
+    Json
 }

@@ -1,0 +1,168 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Scada.Domain.Devices;
+using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.IntegrationTests.Rig;
+using Scada.OpcUaDeviceService.OpcUa;
+using Opc.Ua.Client.Subscriptions;
+
+namespace Scada.OpcUaDeviceService.IntegrationTests.OpcUa;
+
+/// <summary>
+/// Tier 1 cases of the OPC UA integration test plan (IT-OPC-31, 32, 33, 35): <see cref="OpcUaConnection"/> against OPC PLC,
+/// checked on the values the client SDK holds, because OPC PLC does not expose them per monitored item.
+/// </summary>
+[Collection(RigCollection.Name)]
+[Trait("Category", "Integration")]
+public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
+{
+    [Fact]
+    [Trait("TestCase", "IT-OPC-31")]
+    [Trait("Requirement", "FDS-OPC-10.2")]
+    [Trait("Requirement", "FDS-OPC-10.3")]
+    [Trait("Requirement", "SDS-OPC-67")]
+    [Trait("Requirement", "SDS-OPC-68")]
+    [Trait("Requirement", "SDS-OPC-158")]
+    public async Task Subscription_has_the_publishing_interval_and_each_item_samples_at_its_scan_rate()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tags = new[] { Tag(client, "Scalar.Int32", 100), Tag(client, "Scalar.Double", 250), Tag(client, "Scalar.Float", 1000) };
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, tags);
+
+        var subscription = await CreatedSubscriptionAsync(connection, tags.Length);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(100), subscription.CurrentPublishingInterval);
+        foreach (var tag in tags)
+        {
+            Assert.Equal(TimeSpan.FromMilliseconds(tag.ScanRate), Item(subscription, tag).CurrentSamplingInterval);
+        }
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-32")]
+    [Trait("Requirement", "FDS-OPC-10.8")]
+    [Trait("Requirement", "SDS-OPC-258")]
+    public async Task Configured_queue_size_is_set_on_every_monitored_item()
+    {
+        // The discard policy (FDS-OPC-10.9) has no revised value in the SDK or on OPC PLC, so only the queue size shows here.
+        await using var client = await rig.ConnectTestClientAsync();
+        var tags = new[] { Tag(client, "Scalar.Int32", 100), Tag(client, "Scalar.Double", 100) };
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100, QueueSize = 10, DiscardOldest = false }, tags);
+
+        var subscription = await CreatedSubscriptionAsync(connection, tags.Length);
+
+        Assert.All(tags, tag => Assert.Equal(10u, Item(subscription, tag).CurrentQueueSize));
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-33")]
+    [Trait("Requirement", "FDS-OPC-10.10")]
+    [Trait("Requirement", "SDS-OPC-258")]
+    public async Task Without_a_configured_queue_size_the_server_default_applies()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tags = new[] { Tag(client, "Scalar.Int32", 100) };
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, tags);
+
+        var subscription = await CreatedSubscriptionAsync(connection, tags.Length);
+
+        // A request without a queue size gets the server's default queue size of 1 for a data item.
+        Assert.Equal(1u, Item(subscription, tags[0]).CurrentQueueSize);
+    }
+
+    [Theory]
+    [InlineData(100, 1000)]
+    [InlineData(2000, 2000)]
+    [Trait("TestCase", "IT-OPC-35")]
+    [Trait("Requirement", "FDS-OPC-23.9")]
+    [Trait("Requirement", "SDS-OPC-165")]
+    public async Task Keep_alive_interval_is_at_most_1000_ms_or_one_publishing_interval_above_that(int publishingInterval, int keepAliveLimit)
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tags = new[] { Tag(client, "Scalar.Int32", 100) };
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = publishingInterval }, tags);
+
+        var subscription = await CreatedSubscriptionAsync(connection, tags.Length);
+
+        // OPC PLC accepts the requested counts, so the revised keep-alive interval equals the requested one.
+        var keepAlive = subscription.CurrentPublishingInterval * subscription.CurrentKeepAliveCount;
+        if (publishingInterval > 1000)
+        {
+            Assert.Equal(TimeSpan.FromMilliseconds(keepAliveLimit), keepAlive);
+        }
+        else
+        {
+            Assert.InRange(keepAlive, TimeSpan.Zero, TimeSpan.FromMilliseconds(keepAliveLimit));
+        }
+    }
+
+    private static Tag Tag(OpcUaTestClient client, string node, int scanRate) => new()
+    {
+        Name = node,
+        Address = client.TestAddress(node),
+        DataType = DataType.Double,
+        TagType = TagType.Input,
+        ScanRate = scanRate
+    };
+
+    private static Opc.Ua.Client.Subscriptions.MonitoredItems.IMonitoredItem Item(ISubscription subscription, Tag tag)
+    {
+        Assert.True(subscription.MonitoredItems.TryGetMonitoredItemByName(tag.Id.ToString(), out var item), $"{tag.Name} is monitored");
+        return item!;
+    }
+
+    private static async Task<ISubscription> CreatedSubscriptionAsync(TestConnection connection, int items)
+    {
+        ISubscription? subscription = null;
+        await Eventually.HoldsAsync(() => (subscription = connection.Connection.Subscription) is { Created: true }
+                && subscription.MonitoredItems.Items.Count(i => i.Created) == items,
+            Eventually.DefaultDeadline, $"the subscription and its {items} monitored items are created");
+        return subscription!;
+    }
+
+    /// <summary>Creates an <see cref="OpcUaConnection"/> from the service's own registrations, and connects it to the shared OPC PLC.</summary>
+    private async Task<TestConnection> ConnectAsync(OpcUaSettings settings, IReadOnlyList<Tag> tags)
+    {
+        var root = new TempDirectory();
+        var pkiRoot = Path.Combine(root.Path, "pki");
+        var trusted = Directory.CreateDirectory(Path.Combine(pkiRoot, "trusted", "certs"));
+        await File.WriteAllBytesAsync(Path.Combine(trusted.FullName, "opcplc.der"), rig.OpcPlc.Certificate);
+        var builder = OpcUaDeviceServiceHost.CreateBuilder(["--environment=Development", $"--contentRoot={root.Path}"]);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["OpcUa:PkiRoot"] = pkiRoot });
+        // Built, never started: only the registrations are used, so no worker runs.
+        var app = OpcUaDeviceServiceHost.Build(builder);
+        var connection = ActivatorUtilities.CreateInstance<OpcUaConnection>(app.Services);
+        settings.EndpointUrl = rig.ServiceEndpointUrl;
+        settings.SessionTimeout = 10000;
+        settings.SilenceLimit = 10000;
+        var device = new Device { Name = "ItT1", DeviceType = DeviceType.OpcUa, ReconnectPeriod = 500 };
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var result = new TestConnection(connection, app, root);
+        try
+        {
+            await connection.ConnectAsync(device, settings, tags, deadline.Token);
+        }
+        catch
+        {
+            await result.DisposeAsync();
+            throw;
+        }
+
+        return result;
+    }
+
+    /// <summary>A connected <see cref="OpcUaConnection"/> with the host it was made from.</summary>
+    private sealed class TestConnection(OpcUaConnection connection, WebApplication app, TempDirectory root) : IAsyncDisposable
+    {
+        public OpcUaConnection Connection => connection;
+
+        public async ValueTask DisposeAsync()
+        {
+            await connection.CloseAsync(CancellationToken.None);
+            await connection.DisposeAsync();
+            await app.DisposeAsync();
+            root.Dispose();
+        }
+    }
+}

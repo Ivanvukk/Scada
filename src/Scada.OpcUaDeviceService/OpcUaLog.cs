@@ -160,4 +160,32 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 14, Level = LogLevel.Warning,
         Message = "Device {DeviceName} server revised the keep-alive interval to {KeepAliveInterval} ms, above the requested interval")]
     public static partial void KeepAliveIntervalRevised(ILogger logger, string deviceName, double keepAliveInterval);
+
+    // SDS-OPC-64, SDS-OPC-314, SDS-OPC-315 — Error for a failed connection attempt
+    [LoggerMessage(EventId = 15, Level = LogLevel.Error,
+        Message = "Connection attempt of device {DeviceName} failed with status {StatusCode}: {ErrorMessage}")]
+    public static partial void ConnectAttemptFailed(ILogger logger, Exception exception, string deviceName, Opc.Ua.StatusCode? statusCode, string? errorMessage);
+
+    /// <summary>
+    /// Logs a server-defined structure data type whose definition could not be loaded.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="dataTypeName">Browse name of the structure data type.</param>
+    // SDS-OPC-329 — Error naming the device and the data type
+    [LoggerMessage(EventId = 16, Level = LogLevel.Error,
+        Message = "Device {DeviceName} could not load the definition of structure data type {DataTypeName}")]
+    public static partial void StructureTypeLoadFailed(ILogger logger, string deviceName, string dataTypeName);
+
+    /// <summary>
+    /// Logs a server write result that arrived after the write cutoff had replied outcome unknown.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="tagId">Id of the tag.</param>
+    /// <param name="statusCode">Status code the server returned.</param>
+    // SDS-OPC-224 — Warning for a late write result
+    [LoggerMessage(EventId = 17, Level = LogLevel.Warning,
+        Message = "Write to tag {TagName} ({TagId}) returned {StatusCode} after the reply deadline, outcome unknown was replied")]
+    public static partial void LateWriteResult(ILogger logger, string tagName, Guid tagId, Opc.Ua.StatusCode statusCode);
 }

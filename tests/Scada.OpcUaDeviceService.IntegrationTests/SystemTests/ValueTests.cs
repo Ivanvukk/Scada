@@ -85,6 +85,9 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
         await using var client = await rig.ConnectTestClientAsync();
         var scalar = Case(serverType);
         var node = $"Scalar.{serverType}";
+        // Other tests (for example the writes of IT-OPC-60) leave values on the shared node, so it starts at a value that differs
+        // from the first step, and the first step is always a change.
+        await client.WriteAsync(client.TestNode(node), scalar.Steps[1].Written);
         var tag = new TestTag(node, client.TestAddress(node), scalar.TagType);
         var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = $"It50{serverType}", Tags = [tag] };
         await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, [tag.Id]);
@@ -132,29 +135,72 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
     [Theory]
     [InlineData("NaN")]
     [InlineData("Infinity")]
-    [InlineData("Array")]
     [Trait("TestCase", "IT-OPC-52")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
     [Trait("Requirement", "FDS-OPC-14.9")]
-    [Trait("Requirement", "FDS-OPC-14.11")]
-    public async Task Non_finite_and_array_values_are_published_Bad_and_non_finite_ones_without_a_value(string kind)
+    public async Task Non_finite_values_are_published_Bad_without_a_value(string kind)
     {
         await using var client = await rig.ConnectTestClientAsync();
-        var node = kind == "Array" ? "Array.Double" : "Scalar.Double";
         await client.WriteAsync(client.TestNode("Scalar.Double"), new Variant(1.0));
-        var tag = new TestTag(node, client.TestAddress(node), DataType.Double);
+        var tag = new TestTag("Scalar.Double", client.TestAddress("Scalar.Double"), DataType.Double);
         await using var run = await StartAsync(client, $"It52{kind}", tag);
 
-        var written = kind switch
-        {
-            "NaN" => new Variant(double.NaN),
-            "Infinity" => new Variant(double.PositiveInfinity),
-            _ => new Variant(new[] { 1.0, 2.0, 3.0 })
-        };
-        // Non-finite values have no value; for an array the FDS asks only for Bad quality.
-        var published = await run.WriteAndExpectAsync(tag, node, new DataValue(written), Quality.Bad, kind == "Array" ? Any : null);
+        var written = kind == "NaN" ? new Variant(double.NaN) : new Variant(double.PositiveInfinity);
+        // FDS-OPC-14.11 (arrays Bad) is struck in FDS 0.19.0, so only the non-finite cases remain.
+        var published = await run.WriteAndExpectAsync(tag, "Scalar.Double", new DataValue(written), Quality.Bad, null);
         Assert.Equal(Quality.Bad, published.Quality);
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-52")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "FDS-OPC-14.19")]
+    [Trait("Requirement", "FDS-OPC-14.20")]
+    [Trait("Requirement", "FDS-OPC-14.22")]
+    public async Task Server_defined_structure_is_published_as_a_JSON_object_named_by_its_fields()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        // Boiler #1's BoilerStatus is a structure whose type OPC PLC defines; the service has no type definition for it.
+        var node = await client.FindNodeAsync("BoilerStatus");
+        Assert.NotNull(node);
+        var tag = new TestTag("BoilerStatus", node.ToString()!, DataType.Json);
+
+        await using var run = await StartAsync(client, "It52Structure", tag);
+
+        var published = run.Consumer.Values.First(v => v.TagId == tag.Id);
+        Assert.Equal(Quality.Good, published.Quality);
+        Assert.Equal(JsonValueKind.Object, published.Value.ValueKind);
+        var fields = published.Value.EnumerateObject().Select(p => p.Name).ToList();
+        Assert.Contains("Temperature", fields);
+        Assert.Contains("Pressure", fields);
+        Assert.Contains("HeaterState", fields);
+        // A nested structure field is a nested JSON object.
+        Assert.Equal(JsonValueKind.Object, published.Value.GetProperty("Temperature").ValueKind);
+    }
+
+    [Fact]
+    [Trait("TestCase", "IT-OPC-52")]
+    [Trait("Requirement", "FDS-OPC-01.1")]
+    [Trait("Requirement", "FDS-OPC-01.7")]
+    [Trait("Requirement", "FDS-OPC-14.17")]
+    [Trait("Requirement", "FDS-OPC-14.22")]
+    public async Task Array_is_published_as_a_JSON_array_of_its_elements()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        await client.WriteAsync(client.TestNode("Array.Double"), new Variant(new ArrayOf<double>(new[] { 0.0 })));
+        var tag = new TestTag("Array.Double", client.TestAddress("Array.Double"), DataType.Json);
+        await using var run = await StartAsync(client, "It52Array", tag);
+
+        double[] written = [1.5, 2.0, -3.25];
+        await client.WriteAsync(client.TestNode("Array.Double"), new Variant(new ArrayOf<double>(written)));
+
+        await Eventually.HoldsAsync(() => run.Consumer.Values.Any(v => v.TagId == tag.Id && v.Quality == Quality.Good
+                && v.Value.ValueKind == JsonValueKind.Array && v.Value.EnumerateArray().Select(e => e.GetDouble()).SequenceEqual(written)),
+            Eventually.DefaultDeadline, () => $"the array is published as [1.5, 2, -3.25]; got [{string.Join(", ",
+                run.Consumer.Values.Where(v => v.TagId == tag.Id).Select(v => $"{v.Quality} {v.Value.GetRawText()}"))}]");
     }
 
     [Fact]
@@ -260,6 +306,9 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
     /// <summary>A started service with its broker consumer, for tests that write a value and wait for what is published.</summary>
     private sealed class Run(OpcUaTestClient client, BrokerConsumer consumer, ServiceUnderTest service) : IAsyncDisposable
     {
+        /// <summary>The broker consumer of the run.</summary>
+        public BrokerConsumer Consumer => consumer;
+
         /// <summary>
         /// Writes <paramref name="written"/> to <paramref name="node"/> and waits for a message of <paramref name="tag"/> with
         /// <paramref name="quality"/> and <paramref name="expected"/> (null: no value, <see cref="Any"/>: not checked).

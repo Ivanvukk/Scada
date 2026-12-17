@@ -12,7 +12,6 @@ public sealed class HealthEndpointsTests
     [InlineData(DeviceState.Stopped)]
     [InlineData(DeviceState.Connecting)]
     [InlineData(DeviceState.Connected)]
-    [InlineData(DeviceState.Reconnecting)]
     [InlineData(DeviceState.Faulted)]
     [InlineData(DeviceState.Misconfigured)]
     [Trait("Requirement", "FDS-OPC-20.4")]

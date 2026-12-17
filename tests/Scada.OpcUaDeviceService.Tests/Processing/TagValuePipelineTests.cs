@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Scada.Domain.Tags;
@@ -214,7 +215,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-162")]
     public async Task Bad_publication_completes_on_broker_confirmation()
     {
@@ -236,7 +237,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-162")]
     [Trait("Requirement", "SDS-OPC-251")]
     public async Task Bad_publication_does_not_complete_when_a_message_is_not_confirmed()
@@ -253,7 +254,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-162")]
     public async Task Bad_publication_is_not_queued_behind_values_waiting_for_the_broker()
     {
@@ -269,7 +270,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-182")]
     public async Task Value_received_before_the_latest_bad_publication_of_its_tag_is_dropped()
     {
@@ -428,7 +429,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-13.3")]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-183")]
     public async Task Bad_publication_is_recorded_and_skips_tags_already_bad_without_value()
     {
@@ -448,19 +449,58 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-14.11")]
-    [Trait("Requirement", "FDS-OPC-14.12")]
-    [Trait("Requirement", "SDS-OPC-89")]
-    [Trait("Requirement", "SDS-OPC-90")]
-    public void Array_and_structure_values_are_published_bad_with_no_value()
+    [Trait("Requirement", "FDS-OPC-14.17")]
+    [Trait("Requirement", "FDS-OPC-14.22")]
+    [Trait("Requirement", "SDS-OPC-319")]
+    [Trait("Requirement", "SDS-OPC-325")]
+    public void Array_value_is_published_good_as_a_json_array_in_the_message_body()
     {
         var pipeline = _factory.Create();
 
-        var array = Process(pipeline, PipelineFactory.NewTag(DataType.Double), new Variant(new ArrayOf<double>(new[] { 1.0, 2.0 })));
-        var structure = Process(pipeline, PipelineFactory.NewTag(DataType.String), new Variant(new ExtensionObject()));
+        var array = Process(pipeline, PipelineFactory.NewTag(DataType.Json), new Variant(new ArrayOf<double>(new[] { 1.0, 2.5 })));
+
+        Assert.Equal(Quality.Good, array!.Message.Quality);
+        using var body = JsonDocument.Parse(JsonSerializer.SerializeToUtf8Bytes(array.Message, MessageSerializer.Options));
+        Assert.Equal("[1,2.5]", body.RootElement.GetProperty("value").GetRawText());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.23")]
+    [Trait("Requirement", "SDS-OPC-326")]
+    [Trait("Requirement", "SDS-OPC-90")]
+    public void Array_or_structure_value_of_a_tag_with_ranges_is_published_bad_with_no_value()
+    {
+        var pipeline = _factory.Create();
+        var tag = PipelineFactory.NewTag(DataType.Json);
+        tag.RawMin = 0;
+        tag.RawMax = 100;
+        tag.ScaledMin = 0;
+        tag.ScaledMax = 10;
+
+        var array = Process(pipeline, tag, new Variant(new ArrayOf<double>(new[] { 1.0, 2.0 })));
+        var structure = Process(pipeline, PipelineFactory.NewTag(DataType.Json), new Variant(new ExtensionObject()));
 
         Assert.Equal((Quality.Bad, (object?)null), (array!.Message.Quality, array.Message.Value));
         Assert.Equal((Quality.Bad, (object?)null), (structure!.Message.Quality, structure.Message.Value));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-13.3")]
+    [Trait("Requirement", "FDS-OPC-13.5")]
+    [Trait("Requirement", "SDS-OPC-83")]
+    [Trait("Requirement", "SDS-OPC-327")]
+    public void Unchanged_array_is_not_published_again_and_a_changed_element_is()
+    {
+        var pipeline = _factory.Create();
+        var tag = PipelineFactory.NewTag(DataType.Json);
+
+        var first = Process(pipeline, tag, new Variant(new ArrayOf<double>(new[] { 1.0, 2.0 })));
+        var same = Process(pipeline, tag, new Variant(new ArrayOf<double>(new[] { 1.0, 2.0 })));
+        var changed = Process(pipeline, tag, new Variant(new ArrayOf<double>(new[] { 1.0, 2.5 })));
+
+        Assert.NotNull(first);
+        Assert.Null(same);
+        Assert.NotNull(changed);
     }
 
     [Theory]
@@ -585,7 +625,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-12.6")]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-181")]
     public async Task Bad_publication_uses_the_priority_path_while_a_value_batch_waits_for_the_broker()
     {
@@ -692,7 +732,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     [Fact]
     [Trait("Category", "Performance")]
     [Trait("Requirement", "FDS-OPC-12.6")]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-180")]
     public async Task Bad_publication_of_1000_tags_is_confirmed_within_800_ms()
     {

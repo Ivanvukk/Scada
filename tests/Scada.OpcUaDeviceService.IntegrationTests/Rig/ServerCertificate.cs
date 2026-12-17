@@ -27,6 +27,16 @@ internal sealed class ServerCertificate
     /// <param name="hostName">Host name of the OPC PLC container. OPC PLC's application URI is <c>urn:OpcPlc:{host name}</c>.</param>
     /// <param name="dnsNames">Further host names of the certificate, besides <paramref name="hostName"/>, <c>127.0.0.1</c>, and <c>::1</c>.</param>
     public static ServerCertificate Create(string hostName, IEnumerable<string> dnsNames)
+        => Create(hostName, dnsNames, includeLoopback: true, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+
+    /// <summary>Creates an RSA 2048 SHA-256 certificate for one OPC PLC, with the given host names and validity, for the trust cases.</summary>
+    /// <param name="hostName">Host name of the OPC PLC container.</param>
+    /// <param name="dnsNames">Further host names of the certificate.</param>
+    /// <param name="includeLoopback">Whether the certificate holds <c>127.0.0.1</c> and <c>::1</c>, the host the service dials.</param>
+    /// <param name="notBefore">Start of the validity period.</param>
+    /// <param name="notAfter">End of the validity period.</param>
+    public static ServerCertificate Create(string hostName, IEnumerable<string> dnsNames, bool includeLoopback, DateTimeOffset notBefore,
+        DateTimeOffset notAfter)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=OpcPlc, O=OPC Foundation", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -38,8 +48,12 @@ internal sealed class ServerCertificate
             names.AddDnsName(dnsName);
         }
 
-        names.AddIpAddress(IPAddress.Loopback);
-        names.AddIpAddress(IPAddress.IPv6Loopback);
+        if (includeLoopback)
+        {
+            names.AddIpAddress(IPAddress.Loopback);
+            names.AddIpAddress(IPAddress.IPv6Loopback);
+        }
+
         request.CertificateExtensions.Add(names.Build());
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
@@ -50,9 +64,7 @@ internal sealed class ServerCertificate
         var subjectKeyId = new X509SubjectKeyIdentifierExtension(request.PublicKey, false);
         request.CertificateExtensions.Add(subjectKeyId);
         request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromSubjectKeyIdentifier(subjectKeyId));
-
-        var now = DateTimeOffset.UtcNow;
-        using var certificate = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
+        using var certificate = request.CreateSelfSigned(notBefore, notAfter);
         return new ServerCertificate(certificate.Export(X509ContentType.Cert), key.ExportPkcs8PrivateKeyPem());
     }
 }

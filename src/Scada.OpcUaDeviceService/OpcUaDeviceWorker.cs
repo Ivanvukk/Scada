@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Threading.Channels;
 using Opc.Ua;
 using Scada.Domain.Devices;
@@ -30,6 +31,9 @@ public sealed class OpcUaDeviceWorker(
     // SDS-OPC-163, SDS-OPC-164 — Bad confirmation wait of at most 1000 ms
     internal static readonly TimeSpan BadConfirmationTimeout = TimeSpan.FromMilliseconds(1000);
 
+    // SDS-OPC-310 — Close budget of 1000 ms on stop and shutdown
+    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromMilliseconds(1000);
+
     // SDS-OPC-160 — Publishing interval above which a Warning is logged
     internal const int PublishingIntervalWarningLimit = 500;
 
@@ -41,6 +45,10 @@ public sealed class OpcUaDeviceWorker(
     private bool _stopOverride;
     // SDS-OPC-212 — Active tags of the last checked configuration, empty before one
     private IReadOnlyList<Tag> _activeTags = [];
+    // SDS-OPC-108 — All tags of the loaded configuration by id
+    private Dictionary<Guid, Tag> _loadedTags = [];
+    // SDS-OPC-107 — Connection of the running attempt, for write requests
+    private IOpcUaConnection? _connection;
     private Device? _device;
     private OpcUaSettings? _settings;
     private long _connectionEndedAt;
@@ -74,6 +82,22 @@ public sealed class OpcUaDeviceWorker(
             }
         }
     }
+
+    /// <summary>
+    /// Connection of the running connection attempt, or <c>null</c> between attempts.
+    /// </summary>
+    // SDS-OPC-107 — Current connection for WriteRequestHandler
+    internal IOpcUaConnection? Connection => Volatile.Read(ref _connection);
+
+    /// <summary>
+    /// Finds a tag of the loaded configuration, whatever its type or enabled state.
+    /// </summary>
+    /// <param name="tagId">Id of the tag.</param>
+    /// <param name="tag">The tag, or <c>null</c> when it is not in the loaded configuration.</param>
+    /// <returns><c>true</c> when the tag is in the loaded configuration.</returns>
+    // SDS-OPC-108 — Tag lookup in the loaded configuration
+    internal bool TryGetTag(Guid tagId, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Tag? tag)
+        => Volatile.Read(ref _loadedTags).TryGetValue(tagId, out tag);
 
     /// <inheritdoc />
     // SDS-OPC-135 — Loop catches everything except shutdown cancellation
@@ -137,7 +161,23 @@ public sealed class OpcUaDeviceWorker(
     private Task<DeviceConfiguration?> TryLoadAsync(DeviceCommand kind, CancellationToken cancellationToken)
     {
         var deviceConfigPending = DeviceConfigPending;
-        return CompleteLoadAsync(configurationProvider.GetConfigurationAsync(cancellationToken), kind, deviceConfigPending, cancellationToken);
+        return CompleteLoadAsync(StartLoad(cancellationToken), kind, deviceConfigPending, cancellationToken);
+    }
+
+    /// <summary>
+    /// Starts a provider call. A synchronous throw becomes a faulted task, which <see cref="CompleteLoadAsync"/> handles as a failed load.
+    /// </summary>
+    // SDS-OPC-317 — Synchronous provider throw counts as a failed load
+    private Task<DeviceConfiguration> StartLoad(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return configurationProvider.GetConfigurationAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException<DeviceConfiguration>(ex);
+        }
     }
 
     // SDS-OPC-301 — A failed device-config reload is pending
@@ -203,7 +243,7 @@ public sealed class OpcUaDeviceWorker(
     {
         var deviceConfigPending = DeviceConfigPending;
         using var loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var load = configurationProvider.GetConfigurationAsync(loadCancellation.Token);
+        var load = StartLoad(loadCancellation.Token);
         var loadOrOther = Task.WhenAny(load, other);
         while (true)
         {
@@ -271,6 +311,7 @@ public sealed class OpcUaDeviceWorker(
 
         // SDS-OPC-07, SDS-OPC-212 — Keep the active tags of the checked configuration
         _activeTags = ActiveTags(configuration.Tags);
+        SetLoadedTags(configuration.Tags);
 
         // SDS-OPC-06, SDS-OPC-36 — No connection while disabled or stop-overridden
         if (!device.IsEnabled || _stopOverride)
@@ -329,6 +370,18 @@ public sealed class OpcUaDeviceWorker(
         }
 
         return settings;
+    }
+
+    // SDS-OPC-108 — Publish the tags of the applied configuration to write requests
+    private void SetLoadedTags(IReadOnlyList<Tag> tags)
+    {
+        var loaded = new Dictionary<Guid, Tag>(tags.Count);
+        foreach (var tag in tags)
+        {
+            loaded[tag.Id] = tag;
+        }
+
+        Volatile.Write(ref _loadedTags, loaded);
     }
 
     // SDS-OPC-07 — Only enabled Input or Output tags
@@ -451,10 +504,12 @@ public sealed class OpcUaDeviceWorker(
         SetState(DeviceState.Stopped);
     }
 
-    // SDS-OPC-41, SDS-OPC-127 — One connection from attempt to end
+    // SDS-OPC-41 — One connection from attempt to end, disposed before the next
     private async Task<Step> RunConnectionAsync(CancellationToken cancellationToken)
     {
         var connection = connectionFactory();
+        // SDS-OPC-107 — Writes go to the connection of the running attempt
+        Volatile.Write(ref _connection, connection);
         // SDS-OPC-172 — Bad timestamp from this connection's last server contact
         Action<DeviceState> onStateChanged = state => OnConnectionStateChanged(connection, state);
         connection.StateChanged += onStateChanged;
@@ -471,6 +526,7 @@ public sealed class OpcUaDeviceWorker(
         finally
         {
             connection.StateChanged -= onStateChanged;
+            Volatile.Write(ref _connection, null);
             // SDS-OPC-41, SDS-OPC-179 — Dispose before the retry wait
             await connection.DisposeAsync();
         }
@@ -529,8 +585,12 @@ public sealed class OpcUaDeviceWorker(
             {
                 _connectionEndedAt = timeProvider.GetTimestamp();
                 LogConnectFailure(device, ex);
-                // SDS-OPC-63, SDS-OPC-65, SDS-OPC-127 — Faulted after a failed connection attempt
-                SetState(DeviceState.Faulted);
+                // SDS-OPC-313 — Faulted only for SDS-OPC-63 and 65, otherwise Connecting stays
+                if (IsFaultingConnectFailure(ex))
+                {
+                    SetState(DeviceState.Faulted);
+                }
+
                 return Step.RetryConnect;
             }
         }
@@ -574,13 +634,14 @@ public sealed class OpcUaDeviceWorker(
             }
         }
 
-        // SDS-OPC-41, SDS-OPC-127, SDS-OPC-264 — Stopped reconnection or server silence is Faulted, then retry
+        // SDS-OPC-41, SDS-OPC-311 — Disconnected or server silence ends the connection, then retry
         _connectionEndedAt = timeProvider.GetTimestamp();
         var reason = await connection.Completion;
         logger.LogError("Connection of device {DeviceName} ended with {Reason}, starting a new attempt", device.Name, reason);
-        // SDS-OPC-172, SDS-OPC-264 — Late SDK state events cannot overwrite Faulted
+        // SDS-OPC-312 — Late SDK state events cannot overwrite the worker's state
         detachStateChanged();
-        SetState(DeviceState.Faulted, ContactTimestamp(connection));
+        // SDS-OPC-172, SDS-OPC-312 — Connecting before the wait, Bad stamped with last contact
+        SetState(DeviceState.Connecting, ContactTimestamp(connection));
         return Step.RetryConnect;
     }
 
@@ -623,18 +684,49 @@ public sealed class OpcUaDeviceWorker(
         await connection.ConnectAsync(device, _settings!, _activeTags, cancellationToken);
     }
 
-    // SDS-OPC-64 — Server status code as structured property
+    // SDS-OPC-64, SDS-OPC-314, SDS-OPC-315 — Failed attempt with server status or network error
     private void LogConnectFailure(Device device, Exception exception)
     {
         if (exception is ServiceResultException serviceResult)
         {
-            logger.LogError(exception, "Connecting device {DeviceName} failed with {StatusCode}, retrying in {Delay} ms",
-                device.Name, serviceResult.StatusCode, device.ReconnectPeriod);
+            // SDS-OPC-64, SDS-OPC-314 — Status code and message of the server's result
+            OpcUaLog.ConnectAttemptFailed(logger, exception, device.Name, serviceResult.StatusCode, serviceResult.LocalizedText.Text);
             return;
         }
 
-        logger.LogError(exception, "Connecting device {DeviceName} failed, retrying in {Delay} ms", device.Name, device.ReconnectPeriod);
+        // SDS-OPC-315 — Message of the inner ServiceResult in the exception chain
+        OpcUaLog.ConnectAttemptFailed(logger, exception, device.Name, null, InnerServiceResultMessage(exception));
     }
+
+    /// <summary>
+    /// Returns the text, or else the additional info, of the innermost <see cref="ServiceResult"/> of the first
+    /// <see cref="ServiceResultException"/> in the exception chain, or <c>null</c> when there is none.
+    /// </summary>
+    // SDS-OPC-315 — Network text from the inner ServiceResult
+    internal static string? InnerServiceResultMessage(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is not ServiceResultException { Result: { } result })
+            {
+                continue;
+            }
+
+            while (result.InnerResult is { } inner && !StatusCode.IsGood(inner.StatusCode))
+            {
+                result = inner;
+            }
+
+            return !string.IsNullOrEmpty(result.LocalizedText.Text) ? result.LocalizedText.Text : result.AdditionalInfo;
+        }
+
+        return null;
+    }
+
+    // SDS-OPC-63, SDS-OPC-65, SDS-OPC-313 — Rejected identity or unreadable PKCS#12 file
+    private static bool IsFaultingConnectFailure(Exception exception)
+        => exception is ServiceResultException serviceResult && OpcUaMapper.IsUserIdentityRejected(serviceResult.StatusCode)
+            || exception is FileNotFoundException or CryptographicException;
 
     private async Task CancelConnectAsync(CancellationTokenSource connectCancellation, Task connect, string deviceName)
     {
@@ -681,7 +773,9 @@ public sealed class OpcUaDeviceWorker(
             logger.LogError(ex, "Publishing Bad values of device {DeviceName} failed", _device?.Name);
         }
 
-        await connection.CloseAsync(CancellationToken.None);
+        // SDS-OPC-310 — Close with a 1000 ms budget, as in SDS-OPC-179
+        using var closeTimeout = new CancellationTokenSource(CloseTimeout, timeProvider);
+        await connection.CloseAsync(closeTimeout.Token);
     }
 
     /// <summary>
@@ -709,6 +803,7 @@ public sealed class OpcUaDeviceWorker(
         }
 
         _activeTags = tags;
+        SetLoadedTags(configuration.Tags);
         return false;
     }
 
@@ -754,9 +849,9 @@ public sealed class OpcUaDeviceWorker(
         }
     }
 
-    // SDS-OPC-80, SDS-OPC-172 — Loss states carry the last server contact
+    // SDS-OPC-172 — Connecting after a loss carries the last server contact
     private void OnConnectionStateChanged(IOpcUaConnection connection, DeviceState state)
-        => SetState(state, state is DeviceState.Reconnecting or DeviceState.Faulted ? ContactTimestamp(connection) : null);
+        => SetState(state, state == DeviceState.Connecting ? ContactTimestamp(connection) : null);
 
     // SDS-OPC-172 — Last server contact, or the current time before any contact
     private static DateTime? ContactTimestamp(IOpcUaConnection connection)
@@ -788,8 +883,9 @@ public sealed class OpcUaDeviceWorker(
         // SDS-OPC-131 — Publish every state change
         statePublisher.Report(state);
 
-        // SDS-OPC-161 — Bad publication without awaiting it
-        if (state is DeviceState.Faulted or DeviceState.Reconnecting or DeviceState.Stopped or DeviceState.Misconfigured)
+        // SDS-OPC-161 — Bad publication without awaiting it, also Connecting entered from Connected
+        if (state is DeviceState.Faulted or DeviceState.Stopped or DeviceState.Misconfigured
+            || state == DeviceState.Connecting && previous == DeviceState.Connected)
         {
             PublishAllBad(badTimestamp ?? timeProvider.GetUtcNow().UtcDateTime);
         }

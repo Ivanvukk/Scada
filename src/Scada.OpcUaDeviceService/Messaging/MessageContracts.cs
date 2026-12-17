@@ -53,6 +53,28 @@ public static class MessageContracts
     // SDS-OPC-274 — Durable command queue
     public const bool DeviceQueueDurable = true;
 
+    private const string WriteQueueSuffix = ".write";
+
+    /// <summary>
+    /// Returns the queue from which the service consumes write requests.
+    /// </summary>
+    /// <param name="deviceId">Id of the served device, from config key <c>Device:Id</c>.</param>
+    // SDS-OPC-106 — Queue scada.device.{Device:Id}.write
+    public static string WriteQueue(Guid deviceId) => string.Concat(DeviceQueuePrefix, deviceId.ToString("D"), WriteQueueSuffix);
+
+    /// <summary>
+    /// Whether the queue of <see cref="WriteQueue"/> is declared durable. A write after a restart would miss the reply deadline.
+    /// </summary>
+    // SDS-OPC-282 — Non-durable write queue
+    public const bool WriteQueueDurable = false;
+
+    /// <summary>
+    /// Whether the queue of <see cref="WriteQueue"/> is declared exclusive to the service's connection.
+    /// RabbitMQ 4 refuses a non-durable queue that is not exclusive (deprecated feature <c>transient_nonexcl_queues</c>).
+    /// </summary>
+    // SDS-OPC-282 — Non-durable queue must be exclusive on RabbitMQ 4
+    public const bool WriteQueueExclusive = true;
+
     /// <summary>
     /// AMQP <c>type</c> property of a device configuration change message.
     /// </summary>
@@ -154,3 +176,90 @@ public sealed record DeviceCommandMessage(Guid DeviceId);
 /// <param name="Timestamp">UTC time of the state change or heartbeat.</param>
 // SDS-OPC-244 — Body deviceId, state as integer, configurationOutdated, timestamp
 public sealed record DeviceStateMessage(Guid DeviceId, DeviceState State, bool ConfigurationOutdated, DateTime Timestamp);
+
+/// <summary>
+/// Write request from TagService on the write queue of the device.
+/// </summary>
+/// <param name="TagId">Id of the tag to write.</param>
+/// <param name="Value">JSON value to write: a number, a boolean, or a string.</param>
+/// <param name="RequestTimestamp">UTC time at which the requester created the request.</param>
+// SDS-OPC-106 — Body tagId, value, requestTimestamp (ADR-0002)
+public sealed record WriteValueRequest(Guid TagId, JsonElement Value, DateTime RequestTimestamp);
+
+/// <summary>
+/// Reply to one write request, sent to its <c>reply-to</c> with its <c>correlation-id</c>.
+/// </summary>
+/// <param name="Result">Kind of the reply, written as its integer value.</param>
+/// <param name="StatusCode">Server status code when <paramref name="Result"/> is <see cref="WriteResult.ServerStatus"/>, otherwise <c>null</c>.</param>
+/// <param name="Reason">Rejection reason when <paramref name="Result"/> is <see cref="WriteResult.Rejected"/>, otherwise <c>null</c>.</param>
+// SDS-OPC-118 — Body result, statusCode, reason (ADR-0002)
+public sealed record WriteValueResponse(WriteResult Result, uint? StatusCode, WriteRejectReason? Reason)
+{
+    /// <summary>
+    /// Returns the reply that carries the server's status code.
+    /// </summary>
+    /// <param name="statusCode">Status code the server returned.</param>
+    public static WriteValueResponse ServerStatus(uint statusCode) => new(WriteResult.ServerStatus, statusCode, null);
+
+    /// <summary>
+    /// Returns the reply that rejects the request.
+    /// </summary>
+    /// <param name="reason">Why the request was rejected.</param>
+    public static WriteValueResponse Rejected(WriteRejectReason reason) => new(WriteResult.Rejected, null, reason);
+
+    /// <summary>
+    /// The reply for a sent write without a server result by the write cutoff.
+    /// </summary>
+    // SDS-OPC-223 — Outcome unknown carries no reason and no status code
+    public static WriteValueResponse OutcomeUnknown { get; } = new(WriteResult.OutcomeUnknown, null, null);
+}
+
+/// <summary>
+/// Kind of a write reply. The numbers are the wire values of <c>result</c>.
+/// </summary>
+// SDS-OPC-118, SDS-OPC-223 — Server status, rejection, or outcome unknown
+public enum WriteResult
+{
+    /// <summary>The server returned a status code.</summary>
+    ServerStatus = 0,
+
+    /// <summary>The service rejected the request without writing.</summary>
+    Rejected = 1,
+
+    /// <summary>The value may or may not have been written.</summary>
+    OutcomeUnknown = 2
+}
+
+/// <summary>
+/// Why a write request was rejected. The numbers are the wire values of <c>reason</c>.
+/// </summary>
+// SDS-OPC-275 — Wire numbers of the rejection reasons
+public enum WriteRejectReason
+{
+    /// <summary>The tag is not in the loaded configuration.</summary>
+    UnknownTag = 0,
+
+    /// <summary>The tag is disabled.</summary>
+    TagDisabled = 1,
+
+    /// <summary>The tag is an Input tag.</summary>
+    InputTag = 2,
+
+    /// <summary>The tag has read-only data access.</summary>
+    ReadOnly = 3,
+
+    /// <summary>The device is not Connected.</summary>
+    NotConnected = 4,
+
+    /// <summary>The request age exceeds 5000 ms.</summary>
+    RequestTooOld = 5,
+
+    /// <summary>The value cannot be converted to the server data type.</summary>
+    ConversionFailed = 6,
+
+    /// <summary>The value lies outside the range of the server data type.</summary>
+    OutOfRange = 7,
+
+    /// <summary>The write was not sent to the server by the write cutoff.</summary>
+    Timeout = 8
+}

@@ -152,11 +152,11 @@ public sealed class DeviceStatePublisherTests : IAsyncDisposable
     [InlineData(DeviceState.Stopped, 0)]
     [InlineData(DeviceState.Connecting, 1)]
     [InlineData(DeviceState.Connected, 2)]
-    [InlineData(DeviceState.Reconnecting, 3)]
     [InlineData(DeviceState.Faulted, 4)]
     [InlineData(DeviceState.Misconfigured, 5)]
     [Trait("Requirement", "FDS-OPC-18.2")]
     [Trait("Requirement", "SDS-OPC-244")]
+    [Trait("Requirement", "SDS-OPC-318")]
     public void State_is_written_as_its_wire_contract_number(DeviceState state, int expected)
     {
         var body = JsonSerializer.SerializeToElement(new DeviceStateMessage(DeviceId, state, false, DateTime.UnixEpoch), MessageSerializer.Options);

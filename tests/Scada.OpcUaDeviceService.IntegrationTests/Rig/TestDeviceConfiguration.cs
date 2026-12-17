@@ -22,6 +22,9 @@ internal sealed record TestTag(
     /// <summary>Tag id, new per test.</summary>
     public Guid Id { get; init; } = Guid.NewGuid();
 
+    /// <summary>Data access of the tag, read-write unless a test says otherwise.</summary>
+    public DataAccess DataAccess { get; init; } = DataAccess.ReadWrite;
+
     /// <summary>Raw range minimum, for scaling.</summary>
     public double? RawMin { get; init; }
 
@@ -64,8 +67,8 @@ internal sealed record TestDeviceConfiguration
     /// <summary>Whether the file holds the <c>Device</c> section. Off makes a configuration load fail.</summary>
     public bool IncludeDevice { get; init; } = true;
 
-    /// <summary>Log level of the OPC UA SDK categories (<c>Opc.Ua</c>).</summary>
-    public string OpcUaLogLevel { get; init; } = "Warning";
+    /// <summary>Log level of the OPC UA SDK categories (<c>Opc.Ua</c>). Null leaves it to the shipped appsettings.</summary>
+    public string? OpcUaLogLevel { get; init; } = "Warning";
 
     /// <summary>Endpoint URL, by default OPC PLC through Toxiproxy.</summary>
     public required string EndpointUrl { get; init; }
@@ -107,6 +110,7 @@ internal sealed record TestDeviceConfiguration
                 ["Id"] = tag.Id,
                 ["Name"] = tag.Name,
                 ["TagType"] = tag.TagType.ToString(),
+                ["DataAccess"] = tag.DataAccess.ToString(),
                 ["DataType"] = tag.DataType.ToString(),
                 ["Address"] = tag.Address,
                 ["ScanRate"] = tag.ScanRate,
@@ -153,16 +157,15 @@ internal sealed record TestDeviceConfiguration
             device["CredentialId"] = credentialId;
         }
 
+        var logLevels = new JsonObject { ["Default"] = "Information" };
+        if (OpcUaLogLevel is not null)
+        {
+            logLevels["Opc.Ua"] = OpcUaLogLevel;
+        }
+
         var root = new JsonObject
         {
-            ["Logging"] = new JsonObject
-            {
-                ["LogLevel"] = new JsonObject
-                {
-                    ["Default"] = "Information",
-                    ["Opc.Ua"] = OpcUaLogLevel
-                }
-            },
+            ["Logging"] = new JsonObject { ["LogLevel"] = logLevels },
             ["OpcUa"] = new JsonObject { ["PkiRoot"] = pkiRoot },
             ["Tags"] = tags
         };

@@ -7,7 +7,7 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 public enum ConnectionEndReason
 {
     /// <summary>
-    /// The SDK stopped reconnecting and reported <c>ConnectionState.Disconnected</c>.
+    /// The SDK reported <c>ConnectionState.Disconnected</c>.
     /// </summary>
     Disconnected,
 

@@ -39,7 +39,6 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
             SecurityMode = securityMode,
             Tags = [tag]
         };
-        var sessionsBefore = await client.CurrentSessionCountAsync();
         await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, [tag.Id]);
 
         await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
@@ -50,9 +49,9 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
         Assert.NotNull(session);
         var subscription = Assert.Single(await client.SubscriptionsOfAsync(session.SessionId));
         Assert.Equal(1u, subscription.MonitoredItemCount);
-        // Other tests' sessions may still be open on the shared OPC PLC, so the count is a lower bound, and the session is looked up by name.
-        await Eventually.HoldsAsync(async ct => await client.CurrentSessionCountAsync(ct) >= sessionsBefore + 1, Eventually.DefaultDeadline,
-            $"CurrentSessionCount rises from {sessionsBefore} by at least 1");
+        // Other tests' sessions may still be open on the shared OPC PLC, so only the sessions named after this device are counted.
+        await Eventually.HoldsAsync(async ct => await client.CountSessionsNamedAsync($"Scada.{device.DeviceName}", ct) == 1, Eventually.DefaultDeadline,
+            $"exactly one session named Scada.{device.DeviceName} is open");
 
         // The broker shows Connected (a change made before the service's broker connection is open is not published, by design;
         // the heartbeat carries the current state). The Connecting-then-Connected order is read from the state-change log.
@@ -83,22 +82,30 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
         Assert.Equal(sessionTimeout, session.ActualSessionTimeout);
     }
 
-    [Fact(Skip = "Product defect, raised to SDS (SDS-OPC-37, 40): ManagedSessionBuilder.ConnectAsync retries the initial connect under the reconnect policy and never fails, so the device stays Connecting, never Faulted, and logs no per-attempt entry.")]
+    [Fact]
     [Trait("TestCase", "IT-OPC-03")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
     [Trait("Requirement", "FDS-OPC-06.5")]
-    [Trait("Requirement", "FDS-OPC-17.5")]
+    [Trait("Requirement", "FDS-OPC-17.25")]
     [Trait("Requirement", "FDS-OPC-20.1")]
-    public async Task Failed_initial_connection_is_Faulted_and_retried_every_reconnect_period_until_it_succeeds()
+    [Trait("Requirement", "FDS-OPC-20.9")]
+    [Trait("Requirement", "FDS-OPC-20.10")]
+    public async Task Failed_initial_connection_stays_Connecting_and_is_retried_every_reconnect_period_until_it_succeeds()
     {
         var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = "It03" };
         await rig.Proxies.SetEnabledAsync(rig.OpcPlc.ProxyName, false);
         try
         {
             await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
-            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Faulted), Eventually.DefaultDeadline,
-                "the first connection attempt fails with Faulted");
+            await Eventually.HoldsAsync(() => service.ConnectionEvents().Any(e => e.Outcome.StartsWith("Failed", StringComparison.Ordinal)),
+                Eventually.DefaultDeadline, "the first connection attempt fails");
+            // FDS-OPC-20.9, 20.10: the failed attempt is logged with the device, the status code, and the network error message.
+            var failure = service.Logs.Entries.First(e => e.Level == LogLevel.Error && e.Properties.ContainsKey("ErrorMessage"));
+            output.WriteLine($"Failed attempt entry: {failure.Message}");
+            Assert.Equal("It03", failure.Properties["DeviceName"]);
+            Assert.False(string.IsNullOrWhiteSpace(failure.Properties["StatusCode"]?.ToString()), "the entry carries the status code");
+            Assert.False(string.IsNullOrWhiteSpace(failure.Properties["ErrorMessage"]?.ToString()), "the entry carries the network error message");
             // Step 2 of the case: the proxy stays down for 2 s.
             await Task.Delay(TimeSpan.FromSeconds(2));
 
@@ -107,17 +114,22 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
             await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Connected), TimeSpan.FromMilliseconds(1500),
                 "Connected within 1500 ms after the proxy is enabled");
 
+            // FDS-OPC-17.25: failed attempts keep the device Connecting until it connects.
             var states = service.StateChanges();
-            Assert.Equal(DeviceState.Faulted, states.SkipWhile(c => c.New != DeviceState.Connecting).Skip(1).First().New);
+            Assert.Equal(DeviceState.Connected, states.SkipWhile(c => c.New != DeviceState.Connecting).Skip(1).First().New);
             var connected = states.First(c => c.New == DeviceState.Connected);
             Assert.InRange((connected.At - enabledAt).TotalMilliseconds, double.MinValue, 1500);
 
             var events = service.ConnectionEvents();
             var attempts = events.Where(e => e.Outcome == "AttemptStarted").Select(e => e.At).ToList();
             Assert.True(attempts.Count >= 3, $"Several attempts while the proxy is down; got {attempts.Count}");
+            // FDS-OPC-06.5: the next attempt starts one reconnect period after the failure (± 250 ms). An attempt against a
+            // closed proxy can itself take up to about 1 s, so the period is measured from the failure, not from the attempt start.
             for (var i = 1; i < attempts.Count; i++)
             {
-                Assert.InRange((attempts[i] - attempts[i - 1]).TotalMilliseconds, 400, 1000);
+                var failedAt = events.Last(e => e.At <= attempts[i] && e.Outcome.StartsWith("Failed", StringComparison.Ordinal)).At;
+                Assert.True(failedAt >= attempts[i - 1], $"Attempt {i} failed before attempt {i + 1} started");
+                Assert.InRange((attempts[i] - failedAt).TotalMilliseconds, 250, 750);
             }
 
             // One outcome entry per attempt: each attempt start is followed by exactly one Failed or Connected outcome.
@@ -141,10 +153,10 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
     [Trait("Requirement", "FDS-OPC-06.4")]
-    [Trait("Requirement", "FDS-OPC-17.4")]
+    [Trait("Requirement", "FDS-OPC-17.24")]
     [Trait("Requirement", "FDS-OPC-12.6")]
     [Trait("Requirement", "FDS-OPC-12.7")]
-    [Trait("Requirement", "FDS-OPC-23.6")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     public async Task Lost_connection_publishes_Bad_with_the_last_contact_time_and_reconnects_every_reconnect_period()
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -153,9 +165,7 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
         {
             EndpointUrl = rig.ServiceEndpointUrl,
             DeviceName = "It04",
-            Tags = tags,
-            // The SDK logs each reconnect attempt at Information; the service has no hook of its own for them.
-            OpcUaLogLevel = "Information"
+            Tags = tags
         };
         await using var consumer = await BrokerConsumer.StartAsync(rig.DirectBrokerUri, device.DeviceId, tags.Select(t => t.Id));
         await using var service = await ServiceUnderTest.StartAsync(rig, device, output);
@@ -168,8 +178,8 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
         var lostAt = DateTimeOffset.UtcNow;
         try
         {
-            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= lostFrom && c.New is DeviceState.Reconnecting or DeviceState.Faulted),
-                TimeSpan.FromSeconds(3), "Reconnecting or Faulted within 3 s after the loss");
+            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= lostFrom && c.New == DeviceState.Connecting),
+                TimeSpan.FromSeconds(3), "Connecting within 3 s after the loss");
             await Eventually.HoldsAsync(() => tags.All(t => consumer.Values.Skip(skip).Any(v => v.TagId == t.Id && v.Quality == Quality.Bad)),
                 TimeSpan.FromSeconds(3) - (DateTimeOffset.UtcNow - lostFrom), "every tag is published Bad within 3 s after the loss");
 
@@ -197,30 +207,25 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At > lostAt && c.New == DeviceState.Connected), Eventually.DefaultDeadline,
             "Connected again after the proxy is enabled");
 
-        var reconnects = ReconnectAttempts(service, lostFrom);
-        Assert.True(reconnects.Count >= 2, $"Several reconnect attempts while the proxy is down; got {reconnects.Count}");
-        for (var i = 1; i < reconnects.Count; i++)
+        // FDS-OPC-06.4: after each failed attempt, the next one starts one reconnect period later (± 250 ms).
+        var events = service.ConnectionEvents().Where(e => e.At >= lostFrom).ToList();
+        var attempts = events.Where(e => e.Outcome == "AttemptStarted").Select(e => e.At).ToList();
+        Assert.True(attempts.Count >= 2, $"Several reconnect attempts while the proxy is down; got {attempts.Count}");
+        for (var i = 1; i < attempts.Count; i++)
         {
-            Assert.InRange((reconnects[i] - reconnects[i - 1]).TotalMilliseconds, 250, 750);
+            var failedAt = events.Last(e => e.At <= attempts[i] && e.Outcome.StartsWith("Failed", StringComparison.Ordinal)).At;
+            Assert.True(failedAt >= attempts[i - 1], $"Attempt {i} failed before attempt {i + 1} started");
+            Assert.InRange((attempts[i] - failedAt).TotalMilliseconds, 250, 750);
         }
     }
 
-    /// <summary>Times of the SDK's reconnect attempts after <paramref name="from"/>, read from the SDK's own log entries.</summary>
-    private static List<DateTimeOffset> ReconnectAttempts(ServiceUnderTest service, DateTimeOffset from)
-        => service.Logs.Entries
-            .Where(e => e.Timestamp >= from && e.Category.StartsWith("Opc.Ua", StringComparison.Ordinal)
-                && e.Message.StartsWith("ManagedSession: Reconnecting", StringComparison.Ordinal))
-            .Select(e => e.Timestamp)
-            .ToList();
-
-    [Fact(Skip = "Cannot run as written, raised to SDS (SDS-OPC-42): ManagedSession 2.0.3 never stops reconnecting. After 5 s down with session timeout 2000 ms it went Reconnecting, then Connected on its own, so Faulted and the new attempt never happen.")]
+    [Fact]
     [Trait("TestCase", "IT-OPC-05")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
-    [Trait("Requirement", "FDS-OPC-06.6")]
-    [Trait("Requirement", "FDS-OPC-17.6")]
-    [Trait("Requirement", "FDS-OPC-17.17")]
-    public async Task When_reconnection_stops_the_device_is_Faulted_and_a_new_attempt_follows_within_one_reconnect_period()
+    [Trait("Requirement", "FDS-OPC-06.4")]
+    [Trait("Requirement", "FDS-OPC-17.24")]
+    public async Task Server_down_longer_than_the_session_timeout_stays_Connecting_and_reconnects_with_one_session()
     {
         await using var server = await rig.StartOwnOpcPlcAsync();
         var device = new TestDeviceConfiguration { EndpointUrl = server.ServiceEndpointUrl, DeviceName = "It05", SessionTimeout = 2000 };
@@ -240,15 +245,13 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
 
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= stoppedAt && c.New == DeviceState.Connected), TimeSpan.FromSeconds(10),
             "Connected again after OPC PLC is back");
-        Assert.Contains(service.StateChanges(), c => c.At >= stoppedAt && c.New == DeviceState.Faulted);
         var connected = service.StateChanges().First(c => c.At >= stoppedAt && c.New == DeviceState.Connected);
         output.WriteLine($"Connected {(connected.At - readyAt).TotalMilliseconds:F0} ms after OPC PLC logged its start.");
 
-        // A new attempt (Connecting) follows Faulted within 1 reconnect period, and Faulted stays until then.
+        // FDS-OPC-17.24 and 06.4: the loss enters Connecting, the service never stops retrying, so no Faulted.
         var afterStop = service.StateChanges().Where(c => c.At >= stoppedAt).ToList();
-        var faulted = afterStop.FindIndex(c => c.New == DeviceState.Faulted);
-        Assert.Equal(DeviceState.Connecting, afterStop[faulted + 1].New);
-        Assert.InRange((afterStop[faulted + 1].At - afterStop[faulted].At).TotalMilliseconds, 0, ReconnectPeriod.TotalMilliseconds);
+        Assert.Equal(DeviceState.Connecting, afterStop[0].New);
+        Assert.DoesNotContain(afterStop, c => c.New == DeviceState.Faulted);
 
         await using var client = await server.ConnectTestClientAsync();
         Assert.Equal(1, await client.CountSessionsNamedAsync($"Scada.{device.DeviceName}"));
@@ -304,7 +307,7 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
             Eventually.DefaultDeadline, "the session is closed and CurrentSessionCount drops by at least 1");
     }
 
-    [Fact(Skip = "Product defect, raised to SDS (SDS-OPC-179): at shutdown the worker closes with CloseAsync(CancellationToken.None), unbounded; with a silent server the host runs into its 30 s shutdown timeout and logs no close error.")]
+    [Fact]
     [Trait("TestCase", "IT-OPC-07")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]

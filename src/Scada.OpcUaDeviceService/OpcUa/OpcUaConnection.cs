@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Opc.Ua;
 using Opc.Ua.Client;
+using Opc.Ua.Client.ComplexTypes;
 using Opc.Ua.Client.Subscriptions;
 using IMonitoredItemCollection = Opc.Ua.Client.Subscriptions.MonitoredItems.IMonitoredItemCollection;
 using MonitoredItemOptions = Opc.Ua.Client.Subscriptions.MonitoredItems.MonitoredItemOptions;
@@ -13,7 +14,7 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 
 /// <summary>
 /// Session to one OPC UA server with a subscription that monitors the device's tags.
-/// Reconnection is handled by the SDK's <see cref="ManagedSession"/>.
+/// The worker starts a new connection after the connection ends.
 /// </summary>
 public sealed class OpcUaConnection(
     OpcUaApplicationFactory applicationFactory,
@@ -37,6 +38,8 @@ public sealed class OpcUaConnection(
     private readonly ConcurrentDictionary<string, Tag> _tagsByItemName = new();
     // SDS-OPC-254 — Tags on the tag-error path, so a removal evicts them
     private readonly ConcurrentDictionary<string, Tag> _errorTagsByItemName = new();
+    // SDS-OPC-114 — Server data types of the Output tags, by tag id
+    private readonly ConcurrentDictionary<Guid, BuiltInType> _outputDataTypes = new();
     private ManagedSession? _session;
     private ISubscription? _subscription;
     // SDS-OPC-258, SDS-OPC-259 — Device settings applied to every added item
@@ -54,12 +57,21 @@ public sealed class OpcUaConnection(
     public event Action<DeviceState>? StateChanged;
 
     /// <inheritdoc />
-    // SDS-OPC-42 — Completes with Disconnected when reconnection stopped
+    // SDS-OPC-42 — Completes with Disconnected on ConnectionState.Disconnected
     public Task<ConnectionEndReason> Completion => _completion.Task;
 
     /// <inheritdoc />
     // SDS-OPC-166 — Last server contact read without a lock
     public DateTime LastServerContact => new(Interlocked.Read(ref _lastServerContactTicks), DateTimeKind.Utc);
+
+    /// <inheritdoc />
+    // SDS-OPC-114 — Output data types read before Connected
+    public IReadOnlyDictionary<Guid, BuiltInType> OutputDataTypes => _outputDataTypes;
+
+    /// <summary>
+    /// The subscription of the open session, or <c>null</c> before a connect and after a close, for the component tests.
+    /// </summary>
+    internal ISubscription? Subscription => _subscription;
 
     private string DeviceName => _device?.Name ?? string.Empty;
 
@@ -75,6 +87,7 @@ public sealed class OpcUaConnection(
         _device = device;
         // SDS-OPC-139 — Attempt start
         OpcUaLog.ConnectionEvent(logger, device.Name, settings.EndpointUrl, "AttemptStarted");
+        // SDS-OPC-174, SDS-OPC-175, SDS-OPC-176 — Insecure setting warnings only at attempt start
         LogInsecureSettings();
 
         try
@@ -101,7 +114,7 @@ public sealed class OpcUaConnection(
         return false;
     }
 
-    // SDS-OPC-66 — One session, one subscription, every active tag through AddTagAsync
+    // SDS-OPC-66, SDS-OPC-328 — New session, new subscription, every active tag through AddTagAsync
     private async Task ConnectSessionAsync(Device device, OpcUaSettings settings, IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
     {
 
@@ -119,8 +132,8 @@ public sealed class OpcUaConnection(
             .WithSessionTimeout(arguments.SessionTimeout)
             // SDS-OPC-306 — Host name check on
             .WithCheckDomain(arguments.CheckDomain)
-            // SDS-OPC-40 — Reconnect delays equal to the reconnect period
-            .WithReconnectPolicy(policy => ReconnectOptions(policy, device));
+            // SDS-OPC-309 — One attempt, the SDK never reconnects on its own
+            .WithReconnectPolicy(NoRetryReconnectPolicy.Instance);
 
         // SDS-OPC-59 — Anonymous session when the factory returns null
         if (identity is not null)
@@ -129,6 +142,7 @@ public sealed class OpcUaConnection(
         }
 
         _session = await builder.ConnectAsync(cancellationToken);
+        await LoadComplexTypesAsync(_session, cancellationToken);
         _session.ConnectionStateChanged += OnConnectionStateChanged;
 
         _subscription = _session.AddSubscription(this, options => CreateSubscriptionOptions(options, settings));
@@ -142,6 +156,85 @@ public sealed class OpcUaConnection(
         }
 
         logger.LogInformation("Connected to {EndpointUrl}, monitoring {Count} tags", settings.EndpointUrl, _tagsByItemName.Count);
+    }
+
+    // SDS-OPC-321, SDS-OPC-322 — Server-defined structures decode without a configured type
+    private async Task LoadComplexTypesAsync(ManagedSession session, CancellationToken cancellationToken)
+    {
+        using var typeSystem = new ComplexTypeSystemFactory(telemetry).Create(session);
+        if (await typeSystem.LoadAsync(onlyEnumTypes: false, throwOnError: false, cancellationToken))
+        {
+            return;
+        }
+
+        // SDS-OPC-141, SDS-OPC-329 — Finding the unloaded types never fails the attempt
+        try
+        {
+            var structureTypes = await ServerStructureTypesAsync(session, cancellationToken);
+            ReportUnloadedStructureTypes(structureTypes, id => session.Factory.TryGetEncodeableType(id, out _));
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Finding the structure data types that device {DeviceName} could not load failed", DeviceName);
+        }
+    }
+
+    /// <summary>
+    /// Returns the concrete structure data types the server defines outside namespace 0, from the session's type tree.
+    /// </summary>
+    /// <param name="session">Session whose type tree the type loading filled.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Data type id and browse name of each concrete server-defined structure type.</returns>
+    // SDS-OPC-329 — Server structure types to check after a partial load
+    private static async Task<List<(ExpandedNodeId Id, string Name)>> ServerStructureTypesAsync(ManagedSession session, CancellationToken cancellationToken)
+    {
+        var found = new List<(ExpandedNodeId Id, string Name)>();
+        if (session.NodeCache.TypeTree is not { } typeTree)
+        {
+            return found;
+        }
+
+        var visited = new HashSet<NodeId>();
+        var pending = new Queue<NodeId>();
+        pending.Enqueue(DataTypeIds.Structure);
+        while (pending.TryDequeue(out var typeId))
+        {
+            var subTypes = await typeTree.FindSubTypesAsync(typeId, cancellationToken);
+            for (var i = 0; i < subTypes.Count; i++)
+            {
+                var subType = subTypes[i];
+                if (!visited.Add(subType))
+                {
+                    continue;
+                }
+
+                pending.Enqueue(subType);
+                if (subType.NamespaceIndex != 0
+                    && await session.NodeCache.FindAsync(subType, cancellationToken) is DataTypeNode { IsAbstract: false } node)
+                {
+                    found.Add((subType, node.BrowseName.Name ?? subType.ToString()));
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Logs one Error per structure data type that the type loading left without a decodable type.
+    /// </summary>
+    /// <param name="structureTypes">Concrete server-defined structure types.</param>
+    /// <param name="isLoaded">Whether the session can decode a data type.</param>
+    // SDS-OPC-329 — Error per unloadable structure data type
+    internal void ReportUnloadedStructureTypes(IEnumerable<(ExpandedNodeId Id, string Name)> structureTypes, Func<ExpandedNodeId, bool> isLoaded)
+    {
+        foreach (var (id, name) in structureTypes)
+        {
+            if (!isLoaded(id))
+            {
+                OpcUaLog.StructureTypeLoadFailed(logger, DeviceName, name);
+            }
+        }
     }
 
     /// <summary>
@@ -218,19 +311,6 @@ public sealed class OpcUaConnection(
         // SDS-OPC-306 — Host name check on, the builder default is off
         CheckDomain: true);
 
-    /// <summary>
-    /// Sets the reconnect delays of the SDK reconnect policy from the device's reconnect period.
-    /// </summary>
-    /// <param name="options">SDK default reconnect policy options.</param>
-    /// <param name="device">Device to connect.</param>
-    /// <returns>The reconnect policy options for the session.</returns>
-    // SDS-OPC-40 — Initial and maximum delay equal to the reconnect period
-    internal static ReconnectPolicyOptions ReconnectOptions(ReconnectPolicyOptions options, Device device) => options with
-    {
-        InitialDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod),
-        MaxDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod)
-    };
-
     /// <inheritdoc />
     public Task ApplyTagsAsync(IReadOnlyList<Tag> tags, CancellationToken cancellationToken)
         => _subscription is { } subscription ? ApplyTagsAsync(subscription, tags, cancellationToken) : Task.CompletedTask;
@@ -266,6 +346,8 @@ public sealed class OpcUaConnection(
             }
 
             _tagsByItemName.TryRemove(name, out _);
+            // SDS-OPC-114 — A changed tag reads its data type again
+            _outputDataTypes.TryRemove(current.Id, out _);
             if (removed)
             {
                 removedIds.Add(current.Id);
@@ -320,7 +402,7 @@ public sealed class OpcUaConnection(
     /// <param name="tag">Active tag to monitor.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     // SDS-OPC-185, SDS-OPC-260 — Only routine that adds a monitored item, no tag limit
-    internal ValueTask AddTagAsync(ISubscription subscription, Tag tag, CancellationToken cancellationToken)
+    internal async ValueTask AddTagAsync(ISubscription subscription, Tag tag, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -329,7 +411,7 @@ public sealed class OpcUaConnection(
         {
             OpcUaLog.TagInvalid(logger, DeviceName, tag.Name, tag.Id, reason);
             PublishTagError(tag);
-            return ValueTask.CompletedTask;
+            return;
         }
 
         // SDS-OPC-186 — Warning for a scan rate above 500 ms
@@ -348,8 +430,10 @@ public sealed class OpcUaConnection(
         {
             OpcUaLog.TagAddressInvalid(logger, ex, DeviceName, tag.Name, tag.Id, tag.Address);
             PublishTagError(tag);
-            return ValueTask.CompletedTask;
+            return;
         }
+
+        await ReadOutputDataTypeAsync(tag, nodeId, cancellationToken);
 
         var settings = _settings;
         // SDS-OPC-72 — Monitor the parsed NodeId
@@ -363,8 +447,48 @@ public sealed class OpcUaConnection(
             OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, StatusCodes.BadMonitoredItemIdInvalid);
             PublishTagError(tag);
         }
+    }
 
-        return ValueTask.CompletedTask;
+    /// <summary>
+    /// Reads the DataType attribute of an Output tag's node and caches its built-in type.
+    /// </summary>
+    /// <param name="tag">Tag being added.</param>
+    /// <param name="nodeId">Parsed tag address.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-OPC-114, SDS-OPC-187 — Output tag data type resolved over the type tree
+    private async Task ReadOutputDataTypeAsync(Tag tag, NodeId nodeId, CancellationToken cancellationToken)
+    {
+        if (tag.TagType != TagType.Output || Volatile.Read(ref _session) is not { } session)
+        {
+            return;
+        }
+
+        // SDS-OPC-141 — A failed read is logged, the tag stays monitored
+        try
+        {
+            var read = new ReadValueId { NodeId = nodeId, AttributeId = Attributes.DataType };
+            var response = await session.ReadAsync(null!, 0, TimestampsToReturn.Neither, new[] { read }, cancellationToken);
+            var result = response.Results[0];
+            if (StatusCode.IsGood(result.StatusCode) && result.WrappedValue.TryGetValue(out NodeId dataTypeId)
+                && TypeInfo.GetBuiltInType(dataTypeId, session.TypeTree) is var builtInType and not BuiltInType.Null)
+            {
+                _outputDataTypes[tag.Id] = builtInType;
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Reading the data type of device {DeviceName} tag {TagName} ({TagId}) failed", DeviceName, tag.Name, tag.Id);
+        }
+    }
+
+    /// <inheritdoc />
+    // SDS-OPC-107, SDS-OPC-122 — Exactly one Write service call, no retry
+    public async Task<StatusCode> WriteAsync(Tag tag, Variant value, CancellationToken cancellationToken)
+    {
+        var session = Volatile.Read(ref _session) ?? throw new InvalidOperationException($"Device {DeviceName} has no open session.");
+        var write = new WriteValue { NodeId = NodeId.Parse(tag.Address), AttributeId = Attributes.Value, Value = new DataValue(value) };
+        var response = await session.WriteAsync(null!, new[] { write }, cancellationToken);
+        return response.Results[0];
     }
 
     /// <summary>
@@ -459,17 +583,7 @@ public sealed class OpcUaConnection(
             // SDS-OPC-138 — Each value in its own try/catch
             try
             {
-                if (!_tagsByItemName.TryGetValue(changes[i].MonitoredItem?.Name ?? string.Empty, out var tag))
-                {
-                    continue;
-                }
-
-                // SDS-OPC-91, SDS-OPC-99 — Process, then queue for the value reader
-                var queued = pipeline.Process(tag, changes[i].Value, publishTime, receivedAt);
-                if (queued is not null)
-                {
-                    pipeline.TryWrite(queued);
-                }
+                ProcessValue(changes[i].MonitoredItem?.Name, changes[i].Value, publishTime, receivedAt);
             }
             catch (Exception ex)
             {
@@ -478,6 +592,21 @@ public sealed class OpcUaConnection(
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    // SDS-OPC-91, SDS-OPC-99 — Process, then queue for the value reader
+    private void ProcessValue(string? itemName, DataValue value, DateTime publishTime, DateTime receivedAt)
+    {
+        if (!_tagsByItemName.TryGetValue(itemName ?? string.Empty, out var tag))
+        {
+            return;
+        }
+
+        var queued = pipeline.Process(tag, value, publishTime, receivedAt);
+        if (queued is not null)
+        {
+            pipeline.TryWrite(queued);
+        }
     }
 
     /// <inheritdoc />
@@ -568,7 +697,12 @@ public sealed class OpcUaConnection(
         }
     }
 
-    private void OnConnectionStateChanged(object? sender, ConnectionStateChangedEventArgs e)
+    /// <summary>
+    /// Handles an SDK connection-state change of the session.
+    /// </summary>
+    /// <param name="sender">Session that raised the change.</param>
+    /// <param name="e">Previous and new connection state.</param>
+    internal void OnConnectionStateChanged(object? sender, ConnectionStateChangedEventArgs e)
     {
         // SDS-OPC-139 — SDK connection-state change
         OpcUaLog.ConnectionEvent(logger, DeviceName, EndpointUrl, e.NewState.ToString());
@@ -576,12 +710,6 @@ public sealed class OpcUaConnection(
         {
             // SDS-OPC-69 — Reset the filter on every Connected event
             deadbandFilter.Reset();
-        }
-
-        // SDS-OPC-174, SDS-OPC-175, SDS-OPC-176 — Warnings at a reconnect start
-        if (e.NewState == ConnectionState.Reconnecting)
-        {
-            LogInsecureSettings();
         }
 
         RaiseState(OpcUaMapper.ToDeviceState(e.NewState));
@@ -748,6 +876,7 @@ public sealed class OpcUaConnection(
         _subscription = null;
         _tagsByItemName.Clear();
         _errorTagsByItemName.Clear();
+        _outputDataTypes.Clear();
         return session;
     }
 

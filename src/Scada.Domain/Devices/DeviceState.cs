@@ -21,18 +21,14 @@ public enum DeviceState
     Connected,
 
     /// <summary>
-    /// Connection was lost; device is trying to reconnect.
-    /// </summary>
-    Reconnecting,
-
-    /// <summary>
     /// Device failed and will retry after a delay.
     /// </summary>
-    Faulted,
+    // SDS-OPC-318 — Reconnecting dropped, Faulted keeps the value 4
+    Faulted = 4,
 
     /// <summary>
     /// Configuration is invalid, so the device does not connect until a valid configuration is received.
     /// </summary>
-    // SDS-OPC-202, SDS-OPC-225 — Misconfigured appended after Faulted
-    Misconfigured
+    // SDS-OPC-202, SDS-OPC-225, SDS-OPC-318 — Misconfigured appended after Faulted, value 5
+    Misconfigured = 5
 }

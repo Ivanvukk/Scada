@@ -76,7 +76,7 @@ public sealed class SubscriptionTests(RigFixture rig, ITestOutputHelper output)
         Assert.Equal(8u, subscription.MonitoredItemCount);
     }
 
-    [Fact(Skip = "Product defect, raised to FDS/SDS (FDS-OPC-10.4, SDS-OPC-69): after an SDK session reconnect the subscription is kept and OPC PLC sends no value for an unchanged node, so the tag published Bad at Reconnecting stays Bad.")]
+    [Fact]
     [Trait("TestCase", "IT-OPC-34")]
     [Trait("Requirement", "FDS-OPC-01.1")]
     [Trait("Requirement", "FDS-OPC-01.7")]
@@ -96,7 +96,7 @@ public sealed class SubscriptionTests(RigFixture rig, ITestOutputHelper output)
         await rig.Proxies.SetEnabledAsync(rig.OpcPlc.ProxyName, false);
         try
         {
-            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= lostAt && c.New is DeviceState.Reconnecting or DeviceState.Faulted),
+            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= lostAt && c.New == DeviceState.Connecting),
                 Eventually.DefaultDeadline, "the connection loss is noticed");
         }
         finally

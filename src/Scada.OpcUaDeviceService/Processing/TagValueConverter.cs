@@ -1,11 +1,14 @@
+using System.Collections;
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Opc.Ua;
 using Scada.Domain.Tags;
 
 namespace Scada.OpcUaDeviceService.Processing;
 
 /// <summary>
-/// Converts a value received from the server to the CLR type of the tag's data type.
+/// Converts a value received from the server to the CLR type of the tag's data type,
+/// or an array or structure to JSON.
 /// </summary>
 public static class TagValueConverter
 {
@@ -32,10 +35,16 @@ public static class TagValueConverter
             return true;
         }
 
-        // SDS-OPC-89 — Arrays, matrices and ExtensionObject values cannot be converted
-        if (value.TypeInfo.ValueRank != ValueRanks.Scalar || value.TypeInfo.BuiltInType == BuiltInType.ExtensionObject)
+        // SDS-OPC-319, SDS-OPC-325 — Array as JSON array, returned as is
+        if (value.TypeInfo.ValueRank != ValueRanks.Scalar)
         {
-            return false;
+            return TryArrayToJson(value.AsBoxedObject(), out result);
+        }
+
+        // SDS-OPC-320, SDS-OPC-325 — Structure as JSON object, returned as is
+        if (value.TypeInfo.BuiltInType == BuiltInType.ExtensionObject)
+        {
+            return TryStructureToJson(value.AsBoxedObject(), out result);
         }
 
         // SDS-OPC-88 — LocalizedText as its text, DateTime as ISO 8601 UTC
@@ -94,6 +103,121 @@ public static class TagValueConverter
         }
 
         return true;
+    }
+
+    // SDS-OPC-319, SDS-OPC-323 — JSON array of the converted elements
+    private static bool TryArrayToJson(object? value, out object? result)
+    {
+        result = null;
+        // SDS-OPC-319 — SDK arrays (ArrayOf) enumerate through their CLR array
+        if (value is IConvertableToArray convertible)
+        {
+            value = convertible.ToArray();
+        }
+
+        if (value is not IEnumerable elements)
+        {
+            return false;
+        }
+
+        var array = new JsonArray();
+        foreach (var element in elements)
+        {
+            if (!TryToJson(element, out var node))
+            {
+                return false;
+            }
+
+            array.Add(node);
+        }
+
+        result = array;
+        return true;
+    }
+
+    // SDS-OPC-320, SDS-OPC-323 — JSON object with one member per named field
+    private static bool TryStructureToJson(object? value, out object? result)
+    {
+        result = null;
+        var body = value is ExtensionObject extension ? (extension.TryGetValue(out IEncodeable? encodeable) ? encodeable : null) : value;
+        if (body is not IStructure structure)
+        {
+            return false;
+        }
+
+        var fields = structure.GetFields();
+        var json = new JsonObject();
+        var index = 0;
+        foreach (var field in fields)
+        {
+            if (!TryToJson(structure[index++], out var node))
+            {
+                return false;
+            }
+
+            json[field.Name ?? string.Empty] = node;
+        }
+
+        result = json;
+        return true;
+    }
+
+    // SDS-OPC-88, SDS-OPC-323 — Convert one element or field, recursing into nesting
+    private static bool TryToJson(object? value, out JsonNode? node)
+    {
+        node = null;
+        object? nested;
+        switch (value)
+        {
+            case null:
+                return true;
+            case Variant variant:
+                return TryToJson(variant.IsNull ? null : variant.AsBoxedObject(), out node);
+            case ExtensionObject or IStructure:
+                var structured = TryStructureToJson(value, out nested);
+                node = nested as JsonNode;
+                return structured;
+            case string text:
+                node = JsonValue.Create(text);
+                return true;
+            // SDS-OPC-305 — Localized text without text is an empty string
+            case LocalizedText text:
+                node = JsonValue.Create(text.Text ?? string.Empty);
+                return true;
+            case DateTimeUtc dateTime:
+                node = JsonValue.Create(dateTime.ToDateTime().ToString("O", CultureInfo.InvariantCulture));
+                return true;
+            // SDS-OPC-241 — Non-finite element is a conversion failure
+            case double d:
+                node = double.IsFinite(d) ? JsonValue.Create(d) : null;
+                return double.IsFinite(d);
+            case float f:
+                node = float.IsFinite(f) ? JsonValue.Create(f) : null;
+                return float.IsFinite(f);
+            case bool b:
+                node = JsonValue.Create(b);
+                return true;
+            case sbyte or byte or short or ushort or int or uint or long:
+                node = JsonValue.Create(Convert.ToInt64(value, CultureInfo.InvariantCulture));
+                return true;
+            case ulong u:
+                node = JsonValue.Create(u);
+                return true;
+            case decimal m:
+                node = JsonValue.Create(m);
+                return true;
+            // SDS-OPC-97 — Enumerations as their integer value
+            case Enum e:
+                node = JsonValue.Create(Convert.ToInt64(e, CultureInfo.InvariantCulture));
+                return true;
+            case IEnumerable or IConvertableToArray:
+                var array = TryArrayToJson(value, out nested);
+                node = nested as JsonNode;
+                return array;
+            default:
+                node = JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture));
+                return true;
+        }
     }
 
     // SDS-OPC-215, SDS-OPC-216, SDS-OPC-217 — Round half away from zero, then checked narrowing

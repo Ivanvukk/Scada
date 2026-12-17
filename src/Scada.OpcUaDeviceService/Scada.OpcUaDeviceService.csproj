@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client" Version="2.0.3" />
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client.ComplexTypes" Version="2.0.3" />
     <!-- SDS-OPC-147 — OpenTelemetry hosting and OTLP export -->
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
@@ -31,6 +32,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Scada.OpcUaDeviceService.Tests" />
+    <InternalsVisibleTo Include="Scada.OpcUaDeviceService.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>

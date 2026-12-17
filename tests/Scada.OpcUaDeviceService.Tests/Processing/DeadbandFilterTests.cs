@@ -187,4 +187,20 @@ public sealed class DeadbandFilterTests
         Assert.True(Send(tag, 10.0));
         Assert.False(Send(tag, 10.0));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-13.3")]
+    [Trait("Requirement", "FDS-OPC-13.5")]
+    [Trait("Requirement", "SDS-OPC-83")]
+    [Trait("Requirement", "SDS-OPC-327")]
+    public void Json_value_is_compared_as_a_whole_and_never_against_the_deadband()
+    {
+        var filter = new DeadbandFilter();
+        var tag = new Tag { Id = Guid.NewGuid(), Deadband = 1000 };
+
+        Assert.True(filter.ShouldSend(tag, System.Text.Json.Nodes.JsonNode.Parse("{\"a\":[1,2]}"), Quality.Good));
+        Assert.False(filter.ShouldSend(tag, System.Text.Json.Nodes.JsonNode.Parse("{\"a\":[1,2]}"), Quality.Good));
+        Assert.True(filter.ShouldSend(tag, System.Text.Json.Nodes.JsonNode.Parse("{\"a\":[1,3]}"), Quality.Good));
+        Assert.True(filter.ShouldSend(tag, 5.0, Quality.Good));
+    }
 }

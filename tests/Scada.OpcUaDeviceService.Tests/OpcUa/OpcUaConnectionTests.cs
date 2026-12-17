@@ -144,22 +144,6 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-OPC-06.4")]
-    [Trait("Requirement", "SDS-OPC-40")]
-    public void Reconnect_attempts_are_spaced_by_the_reconnect_period()
-    {
-        var device = FakeDeviceConfigurationProvider.ValidDevice();
-        device.ReconnectPeriod = 7500;
-        var defaults = new Opc.Ua.Client.ReconnectPolicyOptions();
-
-        var options = OpcUaConnection.ReconnectOptions(defaults, device);
-
-        Assert.Equal(TimeSpan.FromMilliseconds(7500), options.InitialDelay);
-        Assert.Equal(TimeSpan.FromMilliseconds(7500), options.MaxDelay);
-        Assert.Equal(defaults with { InitialDelay = options.InitialDelay, MaxDelay = options.MaxDelay }, options);
-    }
-
-    [Fact]
     [Trait("Requirement", "FDS-OPC-10.1")]
     [Trait("Requirement", "FDS-OPC-22.9")]
     [Trait("Requirement", "SDS-OPC-66")]
@@ -341,6 +325,26 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Equal(2, warnings.Count(w => w.Contains("user name and password may cross the network unencrypted", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-24.1")]
+    [Trait("Requirement", "FDS-OPC-24.2")]
+    [Trait("Requirement", "FDS-OPC-25.1")]
+    [Trait("Requirement", "SDS-OPC-174")]
+    [Trait("Requirement", "SDS-OPC-175")]
+    [Trait("Requirement", "SDS-OPC-176")]
+    public async Task Sdk_reconnecting_state_adds_no_insecure_setting_warning()
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var settings = new OpcUaSettings { SecurityMode = OpcUaSecurityMode.None, AutoAcceptUntrustedCertificates = true };
+        var connection = CreateConnection(_factory.Create(), logger: log);
+        await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(UserNameDevice(), settings, [], CancellationToken.None));
+        Assert.Equal(3, log.Count(LogLevel.Warning));
+
+        connection.OnConnectionStateChanged(null, new Opc.Ua.Client.ConnectionStateChangedEventArgs { NewState = Opc.Ua.Client.ConnectionState.Reconnecting });
+
+        Assert.Equal(3, log.Count(LogLevel.Warning));
+    }
+
     [Theory]
     [InlineData(OpcUaSecurityMode.SignAndEncrypt, DeviceAuthentication.UserName, 0)]
     [InlineData(OpcUaSecurityMode.Sign, DeviceAuthentication.UserName, 0)]
@@ -397,6 +401,29 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Equal(TimeSpan.FromMilliseconds(250), options.PublishingInterval);
         Assert.True(options.PublishingEnabled);
         Assert.Equal(4u, options.KeepAliveCount);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-10.4")]
+    [Trait("Requirement", "SDS-OPC-69")]
+    [Trait("Requirement", "SDS-OPC-328")]
+    public async Task First_value_on_a_new_connection_is_published_regardless_of_deadband()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var tag = PipelineFactory.NewTag(DataType.Double, deadband: 100);
+        var first = CreateConnection(pipeline);
+        first.TrackTag(tag);
+        await Notify(first, Change(tag, PipelineFactory.Good(new Variant(5.0), _factory.Now)));
+        Assert.Equal(5.0, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
+        // The next attempt resets the filter before it adds new monitored items to its new subscription.
+        _factory.Filter.Reset();
+        var next = CreateConnection(pipeline);
+        next.TrackTag(tag);
+
+        await Notify(next, Change(tag, PipelineFactory.Good(new Variant(5.0), _factory.Now)));
+
+        Assert.Equal(5.0, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
     }
 
     [Theory]
@@ -745,7 +772,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-23.7")]
     [Trait("Requirement", "FDS-OPC-12.6")]
     [Trait("Requirement", "SDS-OPC-265")]
-    [Trait("Requirement", "SDS-OPC-80")]
+    [Trait("Requirement", "SDS-OPC-311")]
     public async Task Silence_for_the_silence_limit_while_connected_completes_with_server_silent()
     {
         var connection = CreateConnection(_factory.Create());
@@ -765,12 +792,12 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     [Fact]
     [Trait("Requirement", "FDS-OPC-23.7")]
     [Trait("Requirement", "SDS-OPC-265")]
-    public async Task Silence_while_reconnecting_does_not_complete_the_connection()
+    public async Task Silence_while_not_connected_does_not_complete_the_connection()
     {
         var connection = CreateConnection(_factory.Create());
         connection.RaiseState(DeviceState.Connected);
         connection.StartSilenceWatchdog(TimeSpan.FromMilliseconds(2000));
-        connection.RaiseState(DeviceState.Reconnecting);
+        connection.RaiseState(DeviceState.Connecting);
 
         await AdvanceAsync(TimeSpan.FromMilliseconds(5000));
 
@@ -857,5 +884,28 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Equal(
             [("PLC_1", "opc.tcp://plc01:4840", "AttemptStarted"), ("PLC_1", "opc.tcp://plc01:4840", "Failed: CredentialException")],
             outcomes.Select(o => ((string)o.Item1!, (string)o.Item2!, (string)o.Item3!)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-20.11")]
+    [Trait("Requirement", "SDS-OPC-329")]
+    public async Task Structure_type_left_unloaded_is_logged_at_error_with_device_and_data_type()
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(_factory.Create(), logger: log);
+        await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(UserNameDevice(), new OpcUaSettings(), [], CancellationToken.None));
+        var before = log.Entries.Count;
+        var loaded = new ExpandedNodeId(NodeId.Parse("ns=3;i=1001"));
+        var unloaded = new ExpandedNodeId(NodeId.Parse("ns=3;i=1002"));
+
+        connection.ReportUnloadedStructureTypes([(loaded, "LoadedType"), (unloaded, "BrokenType")], id => id == loaded);
+
+        var (level, _, message) = Assert.Single(log.Entries.Skip(before));
+        Assert.Equal(LogLevel.Error, level);
+        Assert.Contains("BrokenType", message, StringComparison.Ordinal);
+        Assert.Contains("PLC_1", message, StringComparison.Ordinal);
+        var properties = Assert.Single(log.Properties.Skip(before));
+        Assert.Contains(properties, p => p.Key == "DataTypeName" && Equals(p.Value, "BrokenType"));
+        Assert.Contains(properties, p => p.Key == "DeviceName" && Equals(p.Value, "PLC_1"));
     }
 }
