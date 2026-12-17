@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.23.0
+version: 0.25.0
 last_updated: 2026-12-17
 ---
 
@@ -139,8 +139,9 @@ FDS 0.22.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-46** (FDS-OPC-07.3) The certificate subject shall stay `CN=Scada.OpcUaDeviceService, DC=` followed by `Utils.GetHostName()`.
 - **SDS-OPC-47** (FDS-OPC-07.4) `ApplicationInstance.Build` shall keep the application URI `urn:{Utils.GetHostName()}:Scada.OpcUaDeviceService`.
 - **SDS-OPC-48** (FDS-OPC-07.5, 08.6) The PKI root shall come from config key `OpcUa:PkiRoot` [PROPOSED], defaulting to `pki` under `ContentRootPath`.
-- **SDS-OPC-49** (FDS-OPC-07.5, 08.6) The shipped container definition [PROPOSED] shall mount `OpcUa:PkiRoot` as a per-device named volume (see Q-18).
-- **SDS-OPC-50** (FDS-OPC-07.5) The shipped container definition shall give each device container a fixed host name (see Q-18).
+- **SDS-OPC-49** (FDS-OPC-07.5, 08.6) The shipped Docker Compose file `deploy/opcua-device-service/compose.yaml` shall mount `OpcUa:PkiRoot` as a per-device named volume.
+- **SDS-OPC-50** (FDS-OPC-07.5) The shipped Docker Compose file shall give each device container a fixed `hostname`.
+- **SDS-OPC-342** (FDS-OPC-07.5) The Compose file shall mount the per-device volume on `/home/app`, which the non-root `app` user owns, and set `OpcUa__PkiRoot` to `/home/app/pki`.
 - **SDS-OPC-51** (FDS-OPC-07.6) `CheckApplicationInstanceCertificatesAsync` shall be called with `lifeTimeInMonths: 12` instead of `null` (see FDS Q-28).
 - **SDS-OPC-52** (FDS-OPC-07.7) Before that call, `OpcUaApplicationFactory` shall delete the certificate from `{PkiRoot}/own` when its `NotAfter` is less than 7 days away (see FDS Q-28).
 - **SDS-OPC-53** (FDS-OPC-07.8) `CertificateExpiryMonitor` [PROPOSED] `BackgroundService` shall check `NotAfter` at start and on each 24 h `PeriodicTimer` tick, logging a Warning while it is ≤ 30 days away (see FDS Q-28).
@@ -403,7 +404,12 @@ FDS 0.22.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-143** (FDS-OPC-20.4, 20.5) The project shall switch to `Microsoft.NET.Sdk.Web` [PROPOSED], with `<Using Remove="Microsoft.AspNetCore.Http"/>` in the csproj, and map `/health/live` and `/health/ready` [PROPOSED] with `MapHealthChecks`.
 - **SDS-OPC-144** (FDS-OPC-20.4) `DeviceStateHealthCheck` [PROPOSED], tagged `ready`, shall return Healthy only while `OpcUaDeviceWorker.State` is `Connected`, and Unhealthy in every other state including `Misconfigured`.
 - **SDS-OPC-145** (FDS-OPC-20.5) `/health/live` shall use a predicate that excludes every registered check.
-- **SDS-OPC-146** (FDS-OPC-20.6) The shipped deployment manifest [PROPOSED] shall use `/health/live` as liveness probe and `/health/ready` only as readiness probe (see SDS Q-18).
+- ~~**SDS-OPC-146**~~ Struck in 0.24.0: Kubernetes probes, replaced by 337 and 338 (Q-18 resolved for Docker Compose).
+- **SDS-OPC-337** (FDS-OPC-20.6) The Docker Compose service in `compose.yaml` shall define a `healthcheck` whose command runs the probe of SDS-OPC-339.
+- **SDS-OPC-338** (FDS-OPC-20.6) The Docker Compose file shall not reference `/health/ready` anywhere.
+- **SDS-OPC-339** (FDS-OPC-20.6) The image shall contain a probe executable `Scada.HealthProbe` that calls the service's `/health/live` and exits 0 only on Healthy.
+- **SDS-OPC-340** (FDS-OPC-20.6) The `healthcheck` shall keep the Compose defaults for `interval`, `timeout`, `retries`, and `start_period`, by setting none of them.
+- **SDS-OPC-341** (FDS-OPC-19.5) The Compose service shall set `stop_grace_period: 30s`, because a shutdown against a silent server takes about 11 s.
 - **SDS-OPC-261** (FDS-OPC-20.7) `OpcUaDeviceServiceHost` [PROPOSED] shall add the OpenTelemetry resource attribute `scada.device.id` [PROPOSED] from `Device:Id` (SDS-OPC-03) and export logs with `AddOpenTelemetry` [PROPOSED], so every exported record carries the device id.
 - ~~**SDS-OPC-262**~~ Removed in 0.8.0 — logs reach Loki only through the OTel collector (SDS-OPC-261), so console entries need no device id.
 
@@ -518,7 +524,9 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - **Q-15** @ivu — `QueueSize` and `DiscardOldest` are added to the service-local `OpcUaSettings` (SDS-OPC-258, 259), so the shared `Scada.Domain` `Tag` type does not change. Default: no ADR, but ManagementService must offer both settings in the device settings JSON.
 - ~~**Q-16**~~ Resolved in 0.9.0: a counter satisfies FDS-OPC-21.2 (SDS-OPC-149).
 - **Q-17** @ivu — Which secret store is used in production? Default: `ConfigurationCredentialProvider` over environment variables injected by the orchestrator.
-- **Q-18** @ivu — Which orchestrator runs the device containers? Plain Docker does not restart a container on a failed health check, which affects SDS-OPC-49, 50, and 146. Default: Kubernetes manifests under `deploy/opcua-device-service/` [PROPOSED].
+- ~~**Q-18**~~ Resolved in 0.24.0: owner decision 2026-12-17, the device containers run under Docker Compose (SDS-OPC-49, 50, 337, 338).
+- ~~**Q-42**~~ Resolved 2026-12-17 by @ivu: a small probe executable in the image (SDS-OPC-339).
+- ~~**Q-43**~~ Resolved 2026-12-17 by @ivu: Compose defaults (SDS-OPC-340).
 - ~~**Q-19**~~ Resolved in 0.9.0: `DataType.Byte` is `System.Byte`, the comment is corrected (SDS-OPC-253, 269, FDS-OPC-14.1, 14.7).
 - **Q-20** @ivu — Verify these OPC UA SDK 2.0.3 members during implementation. Default: update the member names in this SDS if they differ, and raise a design change if a behavior differs.
   - Verified in 0.11.0: SDK 2.0.3 creates items in the background, `TryAddMonitoredItem` false carries no server code (SDS-OPC-276, 277).
@@ -578,5 +586,7 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.21.0 2026-12-16 @ivu — Follows FDS 0.21.0: struck 316, added 328 (first value of a new subscription), 329 (structure type load failure log), amended 174 … 176 (warn at attempt start only), removed accepted `[PROPOSED]` markers (42, 181, 309, 314, 322, 324).
 - 0.22.0 2026-12-17 @ivu — Owner decisions: write queue non-durable and exclusive (282, ADR-0002 amendment 9), overflow episode end also checked after each channel read (330).
 - 0.23.0 2026-12-17 @ivu — Follows FDS 0.22.0: struck 100 for fixed value queue capacity 100,000 with test-only override (331, 332), write queue consume retried after broker recovery (333 … 335), retry period 5000 ms (Q-41 resolved), broker heartbeat 10 s to meet the 30 s of 16.21 (336). Implementer findings: 333 skips attempts on a closed connection (keeps one Error per outage, FDS-20.8), 334 uses a new channel, `[PROPOSED]` removed from built names.
+- 0.25.0 2026-12-17 @ivu — Owner decisions: probe executable (339, Q-42), Compose default healthcheck timings (340, Q-43), stop grace 30 s (341). Phase 5 finding: volume on `/home/app` with PKI root `/home/app/pki` (342), `[PROPOSED]` removed from built names (49, 337, 339).
+- 0.24.0 2026-12-17 @ivu — Follows FDS 0.23.0 (owner decision): Q-18 resolved for Docker Compose, 49 and 50 reworded to `compose.yaml`, struck 146 for 337 and 338 (liveness-only healthcheck), Q-42 and Q-43 added.
 - 0.11.0 2026-12-14 @ivu — ADR-0002 accepted: cited, `[PROPOSED]` removed from fixed names, added 271 … 275, 278 … 280, 281 … 284 (two-shall lines split), struck 76 and 77 for 276 and 277, folded implementer findings into 74, 139, 141, 143, 147, 150, 172, 245, resolved Q-14.
 - 0.6.0 2026-12-10 @ivu — Re-baselined on FDS 0.8.0: added 255 (14.10), episode ends at ≤ 50 % full (230), 105 and 141 follow the `BrokerUnavailable` path, Q-31 resolved, coverage table removed, struck lines, questions, and Changelog slimmed.

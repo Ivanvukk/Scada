@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
 status: In Review
 owner: "@ivu"
-version: 0.22.0
+version: 0.23.0
 last_updated: 2026-12-17
 ---
 
@@ -340,7 +340,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-20.3** The service shall log messages of the OPC UA communication stack only at severity Warning or higher.
 - **FDS-OPC-20.4** The service shall report ready on the health check endpoint only while the device state is Connected.
 - **FDS-OPC-20.5** The service shall report live on the health check endpoint in every device state.
-- **FDS-OPC-20.6** The production configuration shipped with the service shall restart the container on failed liveness only, never on failed readiness.
+- **FDS-OPC-20.6** The production configuration shipped with the service shall define a container health check on the liveness endpoint only.
 - **FDS-OPC-20.7** The service shall name the device in every log entry it writes.
 - **FDS-OPC-20.8** While the message broker is unavailable, the service shall write one log entry at severity Error per broker outage, not one per dropped value.
 - **FDS-OPC-20.11** If the service cannot load the definition of a structure data type from the server, then it shall log an entry naming the device and the data type.
@@ -395,6 +395,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 
 ## Out of scope
 
+- Restarting the container automatically on a failed health check — owner decision 2026-12-17: the service ships for Docker Compose, which does not restart on a failed health check.
 - Storing configuration — owned by ManagementService.
 - Live tag values, history, and alarms — owned by TagService, HistorianService, and AlarmService.
 - OPC UA server functionality — the service is a client only.
@@ -498,6 +499,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - 0.18.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: the service retries forever (06.6, 17.6, 17.17 struck, 06.4 and 06.5 reworded), state Reconnecting dropped (17.4, 17.5, 17.16, 23.6 struck, added 17.24 … 17.26, 23.11), connection failures logged with the server response (20.9, 20.10), one Out-of-scope item.
 - 0.20.0 2026-12-16 @ivu — Owner accepted the defaults of Q-50 … Q-52: Json tag data type (14.22), no scaling of arrays and structures (14.23), writing them out of scope.
 - 0.21.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: failure to load a structure type definition is logged (20.11), two Out-of-scope items (standard structure types without a structure definition publish Bad, enumerations in structures publish as integers).
+- 0.23.0 2026-12-17 @ivu — Owner decision: the service ships for Docker Compose (SDS Q-18), 20.6 reworded to a health check on the liveness endpoint only, automatic restart on a failed health check out of scope.
 - 0.22.0 2026-12-17 @ivu — Owner decisions of 2026-12-17: value queue fixed at 100,000 values (15.13, Q-48 resolved, one Out-of-scope item), write requests received again within 30 s after broker connection restored (16.21, owner 2026-12-17).
 - 0.19.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: arrays and structures published as JSON for every device (14.11, 14.12 struck, 14.17 … 14.21 added), deferred-conversion Out-of-scope item deleted, events, browsing, and method calls moved to euromap77.fds.md for EUROMAP 77 devices, Q-50 … Q-52.
 - 0.10.0 2026-12-14 @ivu — Traced to URS 0.2.0: added URS-DAQ-09 and URS-DAQ-10 as parents (groups 17, 18, 20), added 20.7, struck 21.5, 21.6, renamed group 21 to Metrics, resolved Q-36, Q-39, added one Out-of-scope item.
