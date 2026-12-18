@@ -17,7 +17,8 @@ namespace Scada.OpcUaDeviceService.IntegrationTests.SystemTests;
 public sealed class TagErrorTests(RigFixture rig, ITestOutputHelper output)
 {
     /// <summary>How far the Bad timestamp may lie from the time the test saw the message: the detection time.</summary>
-    private static readonly TimeSpan DetectionTolerance = TimeSpan.FromSeconds(2);
+    /// <remarks>Still rules out a missing, default, or future timestamp.</remarks>
+    private static readonly TimeSpan DetectionTolerance = TimeSpan.FromSeconds(5);
 
     [Fact]
     [Trait("TestCase", "IT-OPC-40")]

@@ -92,6 +92,7 @@ public sealed class PublishingTests(RigFixture rig, ITestOutputHelper output)
             .Select(v => DateTime.Parse(v.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind))
             .Order().ToList();
         Assert.Equal(last, timestamps.Count);
+        // The source timestamps are set by the test 100 ms apart, so this bound has no jitter: 150 ms fails on one missed change (200 ms).
         for (var i = 1; i < timestamps.Count; i++)
         {
             Assert.InRange(timestamps[i] - timestamps[i - 1], TimeSpan.Zero, TimeSpan.FromMilliseconds(150));

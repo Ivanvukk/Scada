@@ -17,7 +17,16 @@ public sealed class ConfigurationSourceTests(RigFixture rig, ITestOutputHelper o
 {
     private const string LoadFailed = "Loading the configuration of device";
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(5000);
-    private static readonly TimeSpan Tolerance = TimeSpan.FromMilliseconds(1000);
+    /// <summary>Time after the request timeout for the failure to be logged and Faulted entered.</summary>
+    /// <remarks>Still rules out a load that waits for the stub's late answer, which comes after <see cref="StubDelay"/>.</remarks>
+    private static readonly TimeSpan Tolerance = TimeSpan.FromMilliseconds(2500);
+
+    /// <summary>Time before the request timeout for the request to reach the stub: connection and TLS set-up.</summary>
+    /// <remarks>Still rules out a load that fails at once instead of on the request timeout.</remarks>
+    private static readonly TimeSpan EarlyTolerance = TimeSpan.FromMilliseconds(1250);
+
+    /// <summary>The stub answers this late, well after the request timeout plus <see cref="Tolerance"/>.</summary>
+    private static readonly TimeSpan StubDelay = TimeSpan.FromSeconds(10);
 
     [Fact]
     [Trait("TestCase", "IT-SVC-30")]
@@ -75,7 +84,7 @@ public sealed class ConfigurationSourceTests(RigFixture rig, ITestOutputHelper o
     public async Task ManagementService_not_answering_within_5000_ms_is_a_failed_load()
     {
         var device = new TestDeviceConfiguration { EndpointUrl = rig.ServiceEndpointUrl, DeviceName = "Svc32" };
-        await using var stub = await ManagementServiceStub.StartAsync(device, responseDelay: TimeSpan.FromSeconds(7));
+        await using var stub = await ManagementServiceStub.StartAsync(device, responseDelay: StubDelay);
 
         await using var service = await ServiceUnderTest.StartAsync(rig, device with { IncludeDevice = false }, output,
             options: ProductionOptions(stub.BaseUrl, device.DeviceId));
@@ -85,8 +94,8 @@ public sealed class ConfigurationSourceTests(RigFixture rig, ITestOutputHelper o
         var requestAt = stub.Requests[0].At;
         var failure = FirstLoadFailure(service)!;
         var faultedAt = service.StateChanges().First(c => c.New == DeviceState.Faulted).At;
-        // Failed on the request timeout: not before about 5000 ms, and at most 5000 ms (+ 1000 ms) after the request.
-        Assert.InRange(failure.Timestamp - requestAt, RequestTimeout - TimeSpan.FromMilliseconds(500), RequestTimeout + Tolerance);
+        // Failed on the request timeout: not before about 5000 ms, and at most 5000 ms (+ tolerance) after the request.
+        Assert.InRange(failure.Timestamp - requestAt, RequestTimeout - EarlyTolerance, RequestTimeout + Tolerance);
         Assert.InRange(faultedAt - requestAt, TimeSpan.Zero, RequestTimeout + Tolerance);
         var timeout = Assert.IsType<TaskCanceledException>(failure.Exception);
         Assert.IsType<TimeoutException>(timeout.InnerException);

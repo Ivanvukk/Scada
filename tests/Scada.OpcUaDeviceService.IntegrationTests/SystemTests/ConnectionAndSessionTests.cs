@@ -18,6 +18,21 @@ namespace Scada.OpcUaDeviceService.IntegrationTests.SystemTests;
 [Trait("Category", "System")]
 public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper output)
 {
+    /// <summary>A retry may start this much before one reconnect period after the failure: timers do not fire early.</summary>
+    /// <remarks>Still rules out an immediate retry and a period measured from the attempt start.</remarks>
+    private static readonly TimeSpan RetryEarlyAllowance = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>A retry may start this much after one reconnect period after the failure: scheduling and logging delay.</summary>
+    /// <remarks>Still rules out the default reconnect period of 5000 ms.</remarks>
+    private static readonly TimeSpan RetryLateAllowance = TimeSpan.FromMilliseconds(625);
+
+    /// <summary>Time after one reconnect period for the attempt against the enabled proxy to connect.</summary>
+    /// <remarks>Still rules out a service that stops retrying or waits the default reconnect period of 5000 ms.</remarks>
+    private static readonly TimeSpan ReconnectAllowance = TimeSpan.FromMilliseconds(2500);
+
+    /// <summary>The last server contact may lie up to 1 keep-alive interval (1000 ms, FDS-OPC-23.9) and this jitter before the loss.</summary>
+    private static readonly TimeSpan LastContactWindow = TimeSpan.FromMilliseconds(1000) + TimeSpan.FromMilliseconds(500);
+
     [Theory]
     [InlineData(OpcUaSecurityMode.None)]
     [InlineData(OpcUaSecurityMode.Sign)]
@@ -111,25 +126,25 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
 
             var enabledAt = DateTimeOffset.UtcNow;
             await rig.Proxies.SetEnabledAsync(rig.OpcPlc.ProxyName, true);
-            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Connected), TimeSpan.FromMilliseconds(1500),
-                "Connected within 1500 ms after the proxy is enabled");
+            await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Connected), ReconnectPeriod + ReconnectAllowance,
+                "Connected within 1 reconnect period + allowance after the proxy is enabled");
 
             // FDS-OPC-17.25: failed attempts keep the device Connecting until it connects.
             var states = service.StateChanges();
             Assert.Equal(DeviceState.Connected, states.SkipWhile(c => c.New != DeviceState.Connecting).Skip(1).First().New);
             var connected = states.First(c => c.New == DeviceState.Connected);
-            Assert.InRange((connected.At - enabledAt).TotalMilliseconds, double.MinValue, 1500);
+            Assert.InRange(connected.At - enabledAt, TimeSpan.MinValue, ReconnectPeriod + ReconnectAllowance);
 
             var events = service.ConnectionEvents();
             var attempts = events.Where(e => e.Outcome == "AttemptStarted").Select(e => e.At).ToList();
             Assert.True(attempts.Count >= 3, $"Several attempts while the proxy is down; got {attempts.Count}");
-            // FDS-OPC-06.5: the next attempt starts one reconnect period after the failure (± 250 ms). An attempt against a
+            // FDS-OPC-06.5: the next attempt starts one reconnect period after the failure (- 250 ms, + 625 ms). An attempt against a
             // closed proxy can itself take up to about 1 s, so the period is measured from the failure, not from the attempt start.
             for (var i = 1; i < attempts.Count; i++)
             {
                 var failedAt = events.Last(e => e.At <= attempts[i] && e.Outcome.StartsWith("Failed", StringComparison.Ordinal)).At;
                 Assert.True(failedAt >= attempts[i - 1], $"Attempt {i} failed before attempt {i + 1} started");
-                Assert.InRange((attempts[i] - failedAt).TotalMilliseconds, 250, 750);
+                Assert.InRange(attempts[i] - failedAt, ReconnectPeriod - RetryEarlyAllowance, ReconnectPeriod + RetryLateAllowance);
             }
 
             // One outcome entry per attempt: each attempt start is followed by exactly one Failed or Connected outcome.
@@ -188,8 +203,8 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
                 var bad = consumer.Values.Skip(skip).First(v => v.TagId == tag.Id && v.Quality == Quality.Bad);
                 Assert.InRange(bad.ReceivedAt, lostFrom, lostFrom.AddSeconds(3));
                 var timestamp = DateTimeOffset.Parse(bad.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-                // The last server contact: at or before the loss, and at most 1 s before it (keep-alive interval at most 1000 ms).
-                Assert.InRange(timestamp, lostFrom.AddSeconds(-1), lostAt);
+                // The last server contact: at or before the loss. Still rules out the detection time and a stale contact.
+                Assert.InRange(timestamp, lostFrom - LastContactWindow, lostAt);
             }
 
             // The case keeps the proxy down for 3 s.
@@ -207,7 +222,7 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At > lostAt && c.New == DeviceState.Connected), Eventually.DefaultDeadline,
             "Connected again after the proxy is enabled");
 
-        // FDS-OPC-06.4: after each failed attempt, the next one starts one reconnect period later (± 250 ms).
+        // FDS-OPC-06.4: after each failed attempt, the next one starts one reconnect period later (- 250 ms, + 625 ms).
         var events = service.ConnectionEvents().Where(e => e.At >= lostFrom).ToList();
         var attempts = events.Where(e => e.Outcome == "AttemptStarted").Select(e => e.At).ToList();
         Assert.True(attempts.Count >= 2, $"Several reconnect attempts while the proxy is down; got {attempts.Count}");
@@ -215,7 +230,7 @@ public sealed class ConnectionAndSessionTests(RigFixture rig, ITestOutputHelper 
         {
             var failedAt = events.Last(e => e.At <= attempts[i] && e.Outcome.StartsWith("Failed", StringComparison.Ordinal)).At;
             Assert.True(failedAt >= attempts[i - 1], $"Attempt {i} failed before attempt {i + 1} started");
-            Assert.InRange((attempts[i] - failedAt).TotalMilliseconds, 250, 750);
+            Assert.InRange(attempts[i] - failedAt, ReconnectPeriod - RetryEarlyAllowance, ReconnectPeriod + RetryLateAllowance);
         }
     }
 

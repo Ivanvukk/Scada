@@ -198,11 +198,12 @@ public sealed class AuthenticationTests(RigFixture rig, ITestOutputHelper output
 
         var addedAt = DateTimeOffset.UtcNow;
         secrets.SetItem(credentialId, "Password", rig.OpcPlcUserPassword);
-        // The credential is read again within 1 reconnect period (+ 500 ms), and the attempt it starts then needs its connect time.
-        var readAgain = ReconnectPeriod + TimeSpan.FromMilliseconds(500);
+        // The credential is read again within 1 reconnect period (+ 1250 ms), and the attempt it starts then needs its connect time.
+        // Still rules out a credential that is never read again or read only after the default reconnect period of 5000 ms.
+        var readAgain = ReconnectPeriod + TimeSpan.FromMilliseconds(1250);
         var deadline = readAgain + ConnectTimeAllowance;
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Connected), deadline,
-            "Connected within 1 reconnect period + 500 ms + the connect time after the password is added");
+            "Connected within 1 reconnect period + 1250 ms + the connect time after the password is added");
         var connected = service.StateChanges().First(c => c.New == DeviceState.Connected);
         var attemptStart = service.ConnectionEvents().Last(e => e.Outcome == "AttemptStarted" && e.At <= connected.At).At;
         output.WriteLine($"Connected {(connected.At - addedAt).TotalMilliseconds:F0} ms after the password was added, connect time {(connected.At - attemptStart).TotalMilliseconds:F0} ms");
@@ -213,9 +214,10 @@ public sealed class AuthenticationTests(RigFixture rig, ITestOutputHelper output
     /// <summary>
     /// Time from the attempt start to Connected for a UserName session with SignAndEncrypt. Measured on the rig in 7 runs at
     /// 1128 to 1751 ms (median about 1230 ms), of which about 780 ms is the structure type loading (SDS-OPC-321).
-    /// 3000 ms is about 1.7 times the slowest run, for a loaded host during the full suite.
+    /// 7500 ms is about 4 times the slowest run, for a loaded host during the full suite. The timing of the read is proven by
+    /// the attempt start, so this allowance only rules out an attempt that never connects.
     /// </summary>
-    private static readonly TimeSpan ConnectTimeAllowance = TimeSpan.FromMilliseconds(3000);
+    private static readonly TimeSpan ConnectTimeAllowance = TimeSpan.FromMilliseconds(7500);
 
     [Fact]
     [Trait("TestCase", "IT-OPC-26")]

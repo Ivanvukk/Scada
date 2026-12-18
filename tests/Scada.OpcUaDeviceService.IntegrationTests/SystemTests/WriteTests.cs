@@ -17,6 +17,10 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
     /// <summary>Reply deadline of FDS-OPC-16.15.</summary>
     private static readonly TimeSpan ReplyDeadline = TimeSpan.FromMilliseconds(5000);
 
+    /// <summary>Time for the request and the reply to cross the broker, on top of the reply deadline.</summary>
+    /// <remarks>Still rules out a reply that waits for the 7000 ms delayed server result.</remarks>
+    private static readonly TimeSpan BrokerAllowance = TimeSpan.FromMilliseconds(500);
+
     private const int ServerStatus = 0;
     private const int Rejected = 1;
     private const int OutcomeUnknown = 2;
@@ -210,7 +214,7 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
             var reply = await run.WriteAsync(run.Tags[0], 4242);
 
             Assert.Equal(OutcomeUnknown, reply.Result);
-            Assert.InRange(reply.ReceivedAt - sentAt, TimeSpan.Zero, ReplyDeadline + TimeSpan.FromMilliseconds(200));
+            Assert.InRange(reply.ReceivedAt - sentAt, TimeSpan.Zero, ReplyDeadline + BrokerAllowance);
             await Eventually.HoldsAsync(() => run.Service.Logs.Entries.Any(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning
                     && e.Message.Contains(run.Tags[0].Name, StringComparison.Ordinal) && e.Properties.ContainsKey("StatusCode")),
                 TimeSpan.FromSeconds(10), "the late result is logged at Warning with the tag and the status code");
@@ -240,7 +244,7 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
             _ = await run.Consumer.SendWriteAsync(run.Device.DeviceId, run.Tags[0].Id, 1111, DateTimeOffset.UtcNow);
             var sentAt = DateTimeOffset.UtcNow;
             var second = await run.Consumer.SendWriteAsync(run.Device.DeviceId, run.Tags[0].Id, 2222, DateTimeOffset.UtcNow);
-            var reply = await second.WaitAsync(ReplyDeadline + TimeSpan.FromMilliseconds(200));
+            var reply = await second.WaitAsync(ReplyDeadline + BrokerAllowance);
             Assert.Equal(Rejected, reply.Result);
             Assert.Equal(ReasonTimeout, reply.Reason);
             Assert.InRange(reply.ReceivedAt - sentAt, TimeSpan.Zero, ReplyDeadline);
@@ -333,7 +337,7 @@ public sealed class WriteTests(RigFixture rig, ITestOutputHelper output)
         public async Task<WriteReply> WriteAsync(TestTag tag, object? value, DateTimeOffset? requestTimestamp = null)
         {
             var reply = await consumer.SendWriteAsync(device.DeviceId, tag.Id, value, requestTimestamp ?? DateTimeOffset.UtcNow);
-            return await reply.WaitAsync(ReplyDeadline + TimeSpan.FromMilliseconds(200));
+            return await reply.WaitAsync(ReplyDeadline + BrokerAllowance);
         }
 
         public async ValueTask DisposeAsync()

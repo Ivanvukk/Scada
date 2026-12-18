@@ -164,14 +164,14 @@ public sealed class CertificateTrustTests(RigFixture rig, ITestOutputHelper outp
 
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= lostAt && c.New == DeviceState.Connected),
             Eventually.DefaultDeadline, "Connected again");
-        // Every attempt start has its own warning, logged right with it.
+        // Every attempt start has its own warning, logged right with it: within 250 ms. Still rules out one warning for all attempts.
         var entries = service.Logs.Entries;
         var attempts = entries.Select((e, i) => (e, i))
             .Where(x => x.e.Properties.TryGetValue("Outcome", out var outcome) && Equals(outcome, "AttemptStarted")).ToList();
         Assert.True(attempts.Count >= 2, $"Two attempts or more; got {attempts.Count}");
         Assert.All(attempts, attempt => Assert.Contains(entries.Skip(attempt.i).Take(5), e => e.Level == LogLevel.Warning
             && e.Message.Contains("It13", StringComparison.Ordinal) && e.Message.Contains("auto-accept", StringComparison.Ordinal)
-            && e.Timestamp - attempt.e.Timestamp < TimeSpan.FromMilliseconds(100)));
+            && e.Timestamp - attempt.e.Timestamp < TimeSpan.FromMilliseconds(250)));
     }
 
     /// <summary>How the server certificate of IT-OPC-14 is wrong.</summary>

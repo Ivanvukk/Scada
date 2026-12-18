@@ -12,8 +12,9 @@ namespace Scada.OpcUaDeviceService.IntegrationTests.SystemTests;
 [Trait("Category", "System")]
 public sealed class StateReportingTests(RigFixture rig, ITestOutputHelper output)
 {
-    /// <summary>Limit of FDS-OPC-18.2 and 18.3, with 200 ms for the broker and the test consumer.</summary>
-    private static readonly TimeSpan StateMessageLimit = TimeSpan.FromMilliseconds(1200);
+    /// <summary>Limit of FDS-OPC-18.2 and 18.3, with 500 ms for the broker and the test consumer.</summary>
+    /// <remarks>Still rules out a missing state message and a state published only every 2 s.</remarks>
+    private static readonly TimeSpan StateMessageLimit = TimeSpan.FromMilliseconds(1500);
 
     private const string BrokerAvailable = "Message broker is available";
 

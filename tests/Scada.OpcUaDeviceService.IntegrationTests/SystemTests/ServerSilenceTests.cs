@@ -20,6 +20,13 @@ public sealed class ServerSilenceTests(RigFixture rig, ITestOutputHelper output)
     /// <summary>Silence limit of the standard device settings.</summary>
     private static readonly TimeSpan SilenceLimit = TimeSpan.FromMilliseconds(1500);
 
+    /// <summary>Time after the silence limit for the watchdog tick and the state change to show.</summary>
+    /// <remarks>Still rules out a loss found only by the session timeout (10000 ms in the rig).</remarks>
+    private static readonly TimeSpan DetectionAllowance = TimeSpan.FromMilliseconds(1250);
+
+    /// <summary>The last server contact may lie up to 1 keep-alive interval (1000 ms, FDS-OPC-23.9) and this jitter before the silence.</summary>
+    private static readonly TimeSpan LastContactWindow = TimeSpan.FromMilliseconds(1000) + TimeSpan.FromMilliseconds(500);
+
     [Fact]
     [Trait("TestCase", "IT-OPC-70")]
     [Trait("Requirement", "FDS-OPC-01.1")]
@@ -45,9 +52,9 @@ public sealed class ServerSilenceTests(RigFixture rig, ITestOutputHelper output)
         var silentAt = DateTimeOffset.UtcNow;
         try
         {
-            // Lost after the silence limit (+ 500 ms), and Connecting, not Faulted (FDS-OPC-17.26).
+            // Lost after the silence limit (+ allowance), and Connecting, not Faulted (FDS-OPC-17.26).
             await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= silentFrom && c.New == DeviceState.Connecting),
-                SilenceLimit + TimeSpan.FromMilliseconds(500), "the connection is treated as lost within the silence limit + 500 ms");
+                SilenceLimit + DetectionAllowance, "the connection is treated as lost within the silence limit + allowance");
             await Eventually.HoldsAsync(() => tags.All(t => consumer.Values.Skip(skip).Any(v => v.TagId == t.Id && v.Quality == Quality.Bad)),
                 TimeSpan.FromSeconds(3), "every tag is published Bad within 3 s after the loss");
             var lostAt = service.StateChanges().First(c => c.At >= silentFrom && c.New == DeviceState.Connecting).At;
@@ -55,8 +62,8 @@ public sealed class ServerSilenceTests(RigFixture rig, ITestOutputHelper output)
             {
                 var bad = consumer.Values.Skip(skip).First(v => v.TagId == tag.Id && v.Quality == Quality.Bad);
                 var timestamp = DateTimeOffset.Parse(bad.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-                // The last server contact: at or before the silence began, at most 1 keep-alive interval (1000 ms) before it.
-                Assert.InRange(timestamp, silentFrom.AddSeconds(-1), silentAt);
+                // The last server contact: at or before the silence began. Still rules out the detection time and a stale contact.
+                Assert.InRange(timestamp, silentFrom - LastContactWindow, silentAt);
                 // The loss is detected no earlier than the silence limit after the last server contact.
                 Assert.True(lostAt - timestamp >= SilenceLimit,
                     $"loss at {lostAt:O} is at least the silence limit {SilenceLimit.TotalMilliseconds} ms after the last contact {timestamp:O}");

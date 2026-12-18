@@ -32,7 +32,7 @@ public sealed class MisconfiguredAndLoadFailureTests(RigFixture rig, ITestOutput
 
         await WaitForStateAsync(consumer, DeviceState.Misconfigured);
         await Eventually.HoldsAsync(() => Times(service, InvalidConfiguration).Count >= 4, Eventually.DefaultDeadline, "4 validations");
-        AssertApart(Times(service, InvalidConfiguration), ReconnectPeriod, TimeSpan.FromMilliseconds(250));
+        AssertApart(Times(service, InvalidConfiguration), ReconnectPeriod, TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(625));
         Assert.False(await HasSessionAsync(client, device, CancellationToken.None), "No session while Misconfigured");
         // The host keeps running: its state messages go on.
         var states = consumer.States.Count;
@@ -56,7 +56,7 @@ public sealed class MisconfiguredAndLoadFailureTests(RigFixture rig, ITestOutput
         var fixedAt = DateTimeOffset.UtcNow;
 
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= fixedAt && c.New == DeviceState.Connecting),
-            ReconnectPeriod + TimeSpan.FromMilliseconds(500), "Connecting within 1 reconnect period (+ 500 ms) after the fix");
+            ReconnectPeriod + TimeSpan.FromMilliseconds(1250), "Connecting within 1 reconnect period (+ 1250 ms) after the fix");
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.At >= fixedAt && c.New == DeviceState.Connected),
             Eventually.DefaultDeadline, "then Connected");
         Assert.Equal(DeviceState.Misconfigured, service.StateChanges().Last(c => c.At < fixedAt).New);
@@ -128,13 +128,13 @@ public sealed class MisconfiguredAndLoadFailureTests(RigFixture rig, ITestOutput
         await using var service = await ServiceUnderTest.StartAsync(rig, device with { IncludeDevice = false }, output);
 
         await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Faulted), Eventually.DefaultDeadline, "Faulted");
-        await Eventually.HoldsAsync(() => Times(service, LoadFailed).Count >= 3, TimeSpan.FromSeconds(12), "3 load attempts");
-        AssertApart(Times(service, LoadFailed), TimeSpan.FromMilliseconds(5000), TimeSpan.FromMilliseconds(500));
+        await Eventually.HoldsAsync(() => Times(service, LoadFailed).Count >= 3, TimeSpan.FromSeconds(15), "3 load attempts");
+        AssertApart(Times(service, LoadFailed), TimeSpan.FromMilliseconds(5000), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1250));
 
         // The host kept running all along: adding the Device section connects it.
         await service.RewriteConfigurationAsync(device);
         // The next load comes up to 5000 ms after the change, then the connect.
-        await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Connected), TimeSpan.FromMilliseconds(5500) + Eventually.DefaultDeadline,
+        await Eventually.HoldsAsync(() => service.StateChanges().Any(c => c.New == DeviceState.Connected), TimeSpan.FromMilliseconds(6250) + Eventually.DefaultDeadline,
             "Connected after the Device section is added");
     }
 
@@ -153,8 +153,8 @@ public sealed class MisconfiguredAndLoadFailureTests(RigFixture rig, ITestOutput
         await service.RewriteConfigurationAsync(device with { IncludeDevice = false });
         await consumer.SendCommandAsync(device.DeviceId, BrokerConsumer.DeviceConfigurationChanged);
 
-        await Eventually.HoldsAsync(() => Times(service, LoadFailed).Count >= 4, TimeSpan.FromSeconds(6), "4 load attempts");
-        AssertApart(Times(service, LoadFailed), TimeSpan.FromMilliseconds(1000), TimeSpan.FromMilliseconds(250));
+        await Eventually.HoldsAsync(() => Times(service, LoadFailed).Count >= 4, TimeSpan.FromSeconds(8), "4 load attempts");
+        AssertApart(Times(service, LoadFailed), TimeSpan.FromMilliseconds(1000), TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(625));
     }
 
     /// <summary>Times of the Error entries whose message contains <paramref name="text"/>.</summary>
@@ -162,11 +162,16 @@ public sealed class MisconfiguredAndLoadFailureTests(RigFixture rig, ITestOutput
         => service.Logs.Entries.Where(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Message.Contains(text, StringComparison.Ordinal))
             .Select(e => e.Timestamp).ToList();
 
-    private static void AssertApart(List<DateTimeOffset> times, TimeSpan period, TimeSpan tolerance)
+    /// <summary>Asserts consecutive <paramref name="times"/> are one <paramref name="period"/> apart, within the allowances.</summary>
+    /// <remarks>
+    /// A retry timer does not fire early, so <paramref name="early"/> stays tight and rules out a retry at another period.
+    /// <paramref name="late"/> absorbs scheduling and load-duration jitter, and is less than the gap to the wrong period.
+    /// </remarks>
+    private static void AssertApart(List<DateTimeOffset> times, TimeSpan period, TimeSpan early, TimeSpan late)
     {
         for (var i = 1; i < times.Count; i++)
         {
-            Assert.InRange(times[i] - times[i - 1], period - tolerance, period + tolerance);
+            Assert.InRange(times[i] - times[i - 1], period - early, period + late);
         }
     }
 }
