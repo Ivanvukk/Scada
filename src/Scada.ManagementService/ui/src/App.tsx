@@ -4,7 +4,7 @@ import { toasterId } from "./errors/toaster";
 import { theme } from "./theme";
 
 /** Application root. */
-// SDS-UI-54, SDS-UI-58 — One FluentProvider with theme, one root Toaster
+// SDS-UI-51, SDS-UI-54, SDS-UI-58 — Fluent UI v9 provider with theme, root Toaster
 export function App({ router }: { router: DataRouter }) {
   return (
     <FluentProvider theme={theme}>

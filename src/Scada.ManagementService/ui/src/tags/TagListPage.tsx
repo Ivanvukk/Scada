@@ -1,0 +1,203 @@
+import {
+  Button,
+  DataGrid,
+  DataGridBody,
+  DataGridCell,
+  DataGridHeader,
+  DataGridHeaderCell,
+  DataGridRow,
+  Dropdown,
+  Link,
+  MessageBar,
+  MessageBarBody,
+  Option,
+  Text,
+  createTableColumn,
+  type TableColumnDefinition,
+} from "@fluentui/react-components";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
+import { getDevices } from "../api/devicesApi";
+import { deleteTag, getDeviceTags, getTags } from "../api/tagsApi";
+import type { DeviceDto, TagDto } from "../api/types";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { UnreachableBanner } from "../errors/UnreachableBanner";
+import { useResultFeedback } from "../errors/useResultFeedback";
+import { compareOrdinal } from "../ordinal";
+import { PageHeader, PageStack } from "../PageHeader";
+import { lastPage, pageOf, Pager } from "../Pager";
+import { texts } from "../texts";
+
+/** List of all stored tags, or of the tags of one device. */
+// SDS-UI-26 — Tag list in a Fluent DataGrid
+export function TagListPage() {
+  const navigate = useNavigate();
+  const { unreachable, report } = useResultFeedback();
+  const [tags, setTags] = useState<TagDto[] | undefined>(undefined);
+  const [devices, setDevices] = useState<DeviceDto[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [page, setPage] = useState(0);
+  const [toDelete, setToDelete] = useState<TagDto | undefined>(undefined);
+  const [tagNotFound, setTagNotFound] = useState(false);
+
+  // SDS-UI-27 — Load GET /api/devices for the device names
+  useEffect(() => {
+    void getDevices().then((result) => {
+      report(result);
+      if (result.kind === "ok") {
+        setDevices(result.value);
+      }
+    });
+  }, [report]);
+
+  // SDS-UI-26, SDS-UI-28 — Load GET /api/tags or the tags of the selected device
+  const load = useCallback(async () => {
+    const result = selectedDeviceId === "" ? await getTags() : await getDeviceTags(selectedDeviceId);
+    report(result);
+    if (result.kind === "ok") {
+      // SDS-UI-29 — Sort by name in the browser, ordinal
+      setTags([...result.value].sort((a, b) => compareOrdinal(a.name, b.name)));
+    }
+  }, [report, selectedDeviceId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // SDS-UI-38, SDS-UI-39 — DELETE after confirmation, reload or show not found
+  const confirmDelete = async () => {
+    if (toDelete === undefined) {
+      return;
+    }
+    const tag = toDelete;
+    setToDelete(undefined);
+    setTagNotFound(false);
+    const result = await deleteTag(tag.id);
+    report(result);
+    if (result.kind === "ok") {
+      await load();
+    } else if (result.kind === "notFound") {
+      setTagNotFound(true);
+    }
+  };
+
+  // SDS-UI-26, SDS-UI-27 — Name, device name, and enabled flag columns
+  const columns = useMemo<TableColumnDefinition<TagDto>[]>(() => {
+    const deviceNames = new Map(devices.map((device) => [device.id, device.name]));
+    return [
+      createTableColumn<TagDto>({
+        columnId: "name",
+        renderHeaderCell: () => texts.tagItems.name,
+        renderCell: (tag) => (
+          // SDS-UI-32 — Open the tag from the list
+          <Link
+            href={`/tags/${tag.id}`}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate(`/tags/${tag.id}`);
+            }}
+          >
+            {tag.name}
+          </Link>
+        ),
+      }),
+      createTableColumn<TagDto>({
+        columnId: "device",
+        renderHeaderCell: () => texts.tagDevice,
+        // SDS-UI-27 — Device name, or "device deleted"
+        renderCell: (tag) => deviceNames.get(tag.deviceId) ?? texts.deviceDeleted,
+      }),
+      createTableColumn<TagDto>({
+        columnId: "isEnabled",
+        renderHeaderCell: () => texts.tagItems.isEnabled,
+        // SDS-UI-105 — Enabled flag as Yes or No
+        renderCell: (tag) => (tag.isEnabled ? texts.yes : texts.no),
+      }),
+      createTableColumn<TagDto>({
+        columnId: "actions",
+        renderHeaderCell: () => texts.actions,
+        renderCell: (tag) => <Button onClick={() => setToDelete(tag)}>{texts.delete}</Button>,
+      }),
+    ];
+  }, [devices, navigate]);
+
+  const shownPage = Math.min(page, lastPage(tags?.length ?? 0));
+  const selectedDevice = devices.find((device) => device.id === selectedDeviceId);
+
+  return (
+    <PageStack>
+      {
+        // SDS-UI-103 — Title Tags, primary action New tag
+        <PageHeader
+          title={texts.tagList}
+          actions={
+            <Button appearance="primary" onClick={() => navigate("/tags/new")}>
+              {texts.tagNew}
+            </Button>
+          }
+        />
+      }
+      <UnreachableBanner show={unreachable} />
+      {tagNotFound && (
+        <MessageBar intent="error">
+          <MessageBarBody>{texts.tagNotFound}</MessageBarBody>
+        </MessageBar>
+      )}
+      {
+        // SDS-UI-28 — Device selector, "All devices" first and default
+        <Dropdown
+          aria-label={texts.tagDevice}
+          value={selectedDevice?.name ?? texts.allDevices}
+          selectedOptions={[selectedDeviceId]}
+          onOptionSelect={(_, data) => {
+            setSelectedDeviceId(data.optionValue ?? "");
+            setPage(0);
+          }}
+        >
+          <Option value="">{texts.allDevices}</Option>
+          {devices.map((device) => (
+            <Option key={device.id} value={device.id}>
+              {device.name}
+            </Option>
+          ))}
+        </Dropdown>
+      }
+      {
+        // SDS-UI-31 — Empty list text
+        tags?.length === 0 && <Text as="p">{texts.noTagStored}</Text>
+      }
+      {tags !== undefined && tags.length > 0 && (
+        <>
+          <DataGrid items={pageOf(tags, shownPage)} columns={columns} getRowId={(tag: TagDto) => tag.id}>
+            <DataGridHeader>
+              <DataGridRow>
+                {({ renderHeaderCell }) => <DataGridHeaderCell>{renderHeaderCell()}</DataGridHeaderCell>}
+              </DataGridRow>
+            </DataGridHeader>
+            <DataGridBody<TagDto>>
+              {({ item, rowId }) => (
+                <DataGridRow<TagDto> key={rowId}>
+                  {({ renderCell }) => <DataGridCell>{renderCell(item)}</DataGridCell>}
+                </DataGridRow>
+              )}
+            </DataGridBody>
+          </DataGrid>
+          {
+            // SDS-UI-30 — Previous and next page
+            <Pager page={shownPage} count={tags.length} onPage={setPage} />
+          }
+        </>
+      )}
+      {
+        // SDS-UI-38 — Confirmation that names the tag
+        <ConfirmDialog
+          open={toDelete !== undefined}
+          title={texts.deleteTagTitle}
+          question={texts.deleteTagQuestion(toDelete?.name ?? "")}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setToDelete(undefined)}
+        />
+      }
+    </PageStack>
+  );
+}

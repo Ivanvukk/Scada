@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
 status: Draft
 owner: "@ivu"
-version: 0.8.0
-last_updated: 2026-12-17
+version: 0.9.0
+last_updated: 2026-12-20
 ---
 
 # Configuration UI — Functional Design
@@ -80,6 +80,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-06.5** Where the Process engineer edits a tag, the configuration UI shall allow selecting another device for that tag.
 - **FDS-UI-06.6** If the configuration interface reports that the device of a new tag does not exist, then the configuration UI shall show that the device does not exist.
 - **FDS-UI-06.7** When the Process engineer cancels the tag form, the configuration UI shall send nothing and return to the previous screen.
+- **FDS-UI-06.8** If the configuration interface reports that an edited tag does not exist, then the configuration UI shall show that the tag does not exist.
 
 ### FDS-UI-07 Tag delete · from URS-DAQ-02
 - **FDS-UI-07.1** When the Process engineer deletes a tag and the configuration interface accepts it, the configuration UI shall no longer show that tag in the tag list.
@@ -138,3 +139,4 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - 0.1.0 2026-12-17 @ivu — First draft from ADR-0003: FDS-UI-01 to 10, Q-01 to Q-08.
 - 0.7.0 2026-12-18 @ivu — Owner decision: a new device gets the default settings of its type (03.6), only on new, not on edit.
 - 0.8.0 2026-12-18 @ivu — Owner decision: settings items as inputs with help (03.7, 03.8), missing items stay missing on edit (03.9), unknown items kept (03.10), unreadable settings as text (03.11).
+- 0.9.0 2026-12-20 @ivu — Owner decision: an edited tag that does not exist is shown as such (06.8).

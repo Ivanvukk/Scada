@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { json, stubRoutes } from "./api/fetchDouble";
-import { device, deviceId } from "./api/testData";
+import { device, deviceId, tag, tagId } from "./api/testData";
 import { App } from "./App";
 import { routes } from "./routes";
 import { texts } from "./texts";
@@ -14,8 +14,8 @@ const screens: [path: string, title: string][] = [
   [`/devices/${deviceId}/edit`, texts.deviceEdit],
   ["/tags", texts.tagList],
   ["/tags/new", texts.tagNew],
-  ["/tags/0193a2b4-0000-7000-8000-000000000002", texts.tagDetails],
-  ["/tags/0193a2b4-0000-7000-8000-000000000002/edit", texts.tagEdit],
+  [`/tags/${tagId}`, tag.name],
+  [`/tags/${tagId}/edit`, texts.tagEdit],
 ];
 
 function renderAt(path: string) {
@@ -27,6 +27,8 @@ describe("App", () => {
     stubRoutes({
       "GET /api/devices": () => json(200, [device]),
       [`GET /api/devices/${deviceId}`]: () => json(200, device),
+      "GET /api/tags": () => json(200, [tag]),
+      [`GET /api/tags/${tagId}`]: () => json(200, tag),
     });
   });
 

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { json, stubRoutes } from "./api/fetchDouble";
-import { device, deviceId } from "./api/testData";
+import { device, deviceId, tag, tagId } from "./api/testData";
 import { cssOf } from "./testCss";
 import { renderAt } from "./testRender";
 import { texts } from "./texts";
@@ -10,6 +10,8 @@ beforeEach(() => {
   stubRoutes({
     "GET /api/devices": () => json(200, [device]),
     [`GET /api/devices/${deviceId}`]: () => json(200, device),
+    "GET /api/tags": () => json(200, [tag]),
+    [`GET /api/tags/${tagId}`]: () => json(200, tag),
   });
 });
 

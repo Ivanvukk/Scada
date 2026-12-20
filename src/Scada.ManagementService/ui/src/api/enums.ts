@@ -11,3 +11,31 @@ export const deviceAuthenticationNames: Readonly<Record<number, string>> = {
   1: "UserName",
   2: "Certificate",
 };
+
+// SDS-UI-110 — TagType names by integer value, copied from Scada.Domain
+export const tagTypeNames: Readonly<Record<number, string>> = {
+  0: "Input",
+  1: "Output",
+  2: "Calculated",
+  3: "Virtual",
+};
+
+// SDS-UI-111 — DataAccess names by integer value, copied from Scada.Domain
+export const dataAccessNames: Readonly<Record<number, string>> = {
+  0: "ReadOnly",
+  1: "WriteOnly",
+  2: "ReadWrite",
+};
+
+// SDS-UI-112 — DataType names by integer value, copied from Scada.Domain
+export const dataTypeNames: Readonly<Record<number, string>> = {
+  0: "Boolean",
+  1: "Byte",
+  2: "Int16",
+  3: "Int32",
+  4: "Int64",
+  5: "Float",
+  6: "Double",
+  7: "String",
+  8: "Json",
+};

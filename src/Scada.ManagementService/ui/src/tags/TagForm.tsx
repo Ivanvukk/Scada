@@ -1,0 +1,298 @@
+import {
+  Button,
+  Checkbox,
+  Dropdown,
+  Input,
+  makeStyles,
+  MessageBar,
+  MessageBarBody,
+  Option,
+  tokens,
+} from "@fluentui/react-components";
+import { useEffect, useState, type FormEvent } from "react";
+import { useNavigate, useParams } from "react-router";
+import type { ApiResult } from "../api/apiResult";
+import { getDevices } from "../api/devicesApi";
+import { dataAccessNames, dataTypeNames, tagTypeNames } from "../api/enums";
+import { createTag, getTag, updateTag, type TagInput } from "../api/tagsApi";
+import type { DeviceDto, TagDto } from "../api/types";
+import { ErrorSummary } from "../errors/ErrorSummary";
+import { FieldError } from "../errors/FieldError";
+import { UnreachableBanner } from "../errors/UnreachableBanner";
+import { useResultFeedback } from "../errors/useResultFeedback";
+import { PageHeader, PageStack } from "../PageHeader";
+import { texts } from "../texts";
+import type { TagState } from "./TagDetailPage";
+
+const useStyles = makeStyles({
+  // SDS-UI-118 — One column of at most 640 px, spacingVerticalM gap
+  form: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalM,
+    maxWidth: "640px",
+  },
+  // SDS-UI-119 — Save and Cancel left-aligned
+  buttons: {
+    display: "flex",
+    justifyContent: "flex-start",
+    gap: tokens.spacingHorizontalS,
+  },
+});
+
+type TextItem = "name" | "description" | "address" | "engineeringUnit";
+type NumberItem =
+  | "tagType"
+  | "dataAccess"
+  | "dataType"
+  | "rawMin"
+  | "rawMax"
+  | "scaledMin"
+  | "scaledMax"
+  | "decimalPlaces"
+  | "scanRate"
+  | "deadband";
+
+/** Input items in the order of `texts.tagItems`. */
+const inputItems: (TextItem | NumberItem)[] = [
+  "name",
+  "description",
+  "tagType",
+  "dataAccess",
+  "dataType",
+  "address",
+  "engineeringUnit",
+  "rawMin",
+  "rawMax",
+  "scaledMin",
+  "scaledMax",
+  "decimalPlaces",
+  "scanRate",
+  "deadband",
+];
+const textItems: ReadonlySet<string> = new Set<TextItem>(["name", "description", "address", "engineeringUnit"]);
+
+// SDS-UI-114 — Names offered by the Dropdown of each enum item
+const enumNames: Partial<Record<NumberItem, Readonly<Record<number, string>>>> = {
+  tagType: tagTypeNames,
+  dataAccess: dataAccessNames,
+  dataType: dataTypeNames,
+};
+
+/** Input state of the tag form: entered texts, the chosen device, and the enabled flag. */
+type TagFormValues = Record<TextItem | NumberItem, string> & { deviceId: string; isEnabled: boolean };
+
+/** Tag body as sent: an empty or unreadable number is sent as null for the interface to report. */
+type TagBody = Omit<TagInput, NumberItem> & Record<NumberItem, number | null>;
+
+const emptyValues: TagFormValues = {
+  deviceId: "",
+  name: "",
+  description: "",
+  tagType: "",
+  dataAccess: "",
+  dataType: "",
+  isEnabled: false,
+  address: "",
+  engineeringUnit: "",
+  rawMin: "",
+  rawMax: "",
+  scaledMin: "",
+  scaledMax: "",
+  decimalPlaces: "",
+  scanRate: "",
+  deadband: "",
+};
+
+// SDS-UI-35 — Fill every input from the stored tag
+function toValues(tag: TagDto): TagFormValues {
+  const values = { ...emptyValues, deviceId: tag.deviceId, isEnabled: tag.isEnabled };
+  for (const item of inputItems) {
+    const value = tag[item];
+    values[item] = value === null ? "" : String(value);
+  }
+  return values;
+}
+
+// SDS-UI-120 — Empty or unreadable numbers are sent as null
+function toBody(values: TagFormValues): TagBody {
+  const body = { deviceId: values.deviceId, isEnabled: values.isEnabled } as Record<string, unknown>;
+  for (const item of inputItems) {
+    const text = values[item];
+    body[item] = textItems.has(item) ? text : text === "" ? null : Number(text);
+  }
+  return body as TagBody;
+}
+
+/** Form to create a tag, or to edit a stored tag when the route has a tagId. */
+// SDS-UI-113, SDS-UI-35 — Tag form for new and edit routes
+export function TagForm() {
+  const styles = useStyles();
+  const { tagId } = useParams();
+  const navigate = useNavigate();
+  const { unreachable, report } = useResultFeedback();
+  const [devices, setDevices] = useState<DeviceDto[]>([]);
+  const [loaded, setLoaded] = useState<TagDto | undefined>(undefined);
+  const [values, setValues] = useState<TagFormValues>(emptyValues);
+  const [errors, setErrors] = useState<Record<string, string[]> | undefined>(undefined);
+  const [invalid, setInvalid] = useState(false);
+  const [deviceNotFound, setDeviceNotFound] = useState(false);
+  const [tagNotFound, setTagNotFound] = useState(false);
+
+  // SDS-UI-113 — Load GET /api/devices for the device selector
+  useEffect(() => {
+    void getDevices().then((result) => {
+      report(result);
+      if (result.kind === "ok") {
+        setDevices(result.value);
+      }
+    });
+  }, [report]);
+
+  // SDS-UI-35 — Load GET /api/tags/{tagId} on the edit route
+  useEffect(() => {
+    if (tagId === undefined) {
+      return;
+    }
+    let active = true;
+    void getTag(tagId).then((result) => {
+      if (!active) {
+        return;
+      }
+      report(result);
+      // SDS-UI-116 — Tag-not-found text on a notFound load
+      setTagNotFound(result.kind === "notFound");
+      if (result.kind === "ok") {
+        setLoaded(result.value);
+        setValues(toValues(result.value));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [tagId, report]);
+
+  // SDS-UI-44, SDS-UI-45 — Show only the result, keep the entered values
+  const showResult = (result: ApiResult<TagDto>) => {
+    report(result);
+    setErrors(result.kind === "configurationErrors" ? result.errors : undefined);
+    // SDS-UI-43 — Request-invalid text on an invalid result
+    setInvalid(result.kind === "invalid");
+    // SDS-UI-37 — Device-not-found text on a notFound create result
+    setDeviceNotFound(tagId === undefined && result.kind === "notFound");
+    // SDS-UI-116 — Tag-not-found text on a notFound update result
+    setTagNotFound(tagId !== undefined && result.kind === "notFound");
+    if (result.kind === "ok") {
+      // SDS-UI-34, SDS-UI-36 — Show the returned TagDto in TagDetailPage
+      const state: TagState = { tag: result.value };
+      navigate(`/tags/${result.value.id}`, { state });
+    }
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (tagId === undefined) {
+      // SDS-UI-34, SDS-UI-115 — POST the new tag, also without a device
+      const { deviceId, ...body } = toBody(values);
+      showResult(await createTag(deviceId, body as Omit<TagInput, "deviceId">));
+    } else if (loaded !== undefined) {
+      // SDS-UI-36 — PUT every item of the loaded TagDto with deviceId
+      const { id: _id, ...stored } = loaded;
+      showResult(await updateTag(tagId, { ...stored, ...toBody(values) } as TagInput));
+    }
+  };
+
+  const setItem = <K extends keyof TagFormValues>(item: K, value: TagFormValues[K]) =>
+    setValues((current) => ({ ...current, [item]: value }));
+
+  const deviceName = devices.find((device) => device.id === values.deviceId)?.name ?? "";
+
+  return (
+    <PageStack>
+      {
+        // SDS-UI-117 — Form title, no header actions
+        <PageHeader title={tagId === undefined ? texts.tagNew : texts.tagEdit} />
+      }
+      <UnreachableBanner show={unreachable} />
+      {deviceNotFound && (
+        <MessageBar intent="error">
+          <MessageBarBody>{texts.deviceNotFound}</MessageBarBody>
+        </MessageBar>
+      )}
+      {tagNotFound && (
+        <MessageBar intent="error">
+          <MessageBarBody>{texts.tagNotFound}</MessageBarBody>
+        </MessageBar>
+      )}
+      {invalid && (
+        <MessageBar intent="error">
+          <MessageBarBody>{texts.requestInvalid}</MessageBarBody>
+        </MessageBar>
+      )}
+      <ErrorSummary errors={errors} />
+      {(tagId === undefined || loaded !== undefined) && (
+        // SDS-UI-45 — No own validation, the browser's is switched off
+        <form className={styles.form} noValidate onSubmit={(event) => void save(event)}>
+          {
+            // SDS-UI-113, SDS-UI-35 — Device selector Dropdown, set to the stored device
+            <FieldError name="deviceId" label={texts.tagItems.deviceId} errors={errors}>
+              <Dropdown
+                value={deviceName}
+                selectedOptions={values.deviceId === "" ? [] : [values.deviceId]}
+                onOptionSelect={(_, data) => setItem("deviceId", data.optionValue ?? "")}
+              >
+                {devices.map((device) => (
+                  <Option key={device.id} value={device.id}>
+                    {device.name}
+                  </Option>
+                ))}
+              </Dropdown>
+            </FieldError>
+          }
+          {inputItems.map((item) => {
+            const names = enumNames[item as NumberItem];
+            return names === undefined ? (
+              // SDS-UI-113 — Field with Input for every other tag item
+              <FieldError key={item} name={item} label={texts.tagItems[item]} errors={errors}>
+                <Input value={values[item]} onChange={(_, data) => setItem(item, data.value)} />
+              </FieldError>
+            ) : (
+              // SDS-UI-114 — Dropdown of enum names, sends the number
+              <FieldError key={item} name={item} label={texts.tagItems[item]} errors={errors}>
+                <Dropdown
+                  value={values[item] === "" ? "" : (names[Number(values[item])] ?? values[item])}
+                  selectedOptions={values[item] === "" ? [] : [values[item]]}
+                  onOptionSelect={(_, data) => setItem(item, data.optionValue ?? "")}
+                >
+                  {Object.entries(names).map(([value, name]) => (
+                    <Option key={value} value={value}>
+                      {name}
+                    </Option>
+                  ))}
+                </Dropdown>
+              </FieldError>
+            );
+          })}
+          {
+            // SDS-UI-113 — Checkbox for isEnabled
+            <FieldError name="isEnabled" label={texts.tagItems.isEnabled} errors={errors}>
+              <Checkbox checked={values.isEnabled} onChange={(_, data) => setItem("isEnabled", data.checked === true)} />
+            </FieldError>
+          }
+          {
+            // SDS-UI-119 — Save primary and Cancel at the form bottom
+            <div className={styles.buttons}>
+              <Button appearance="primary" type="submit">
+                {texts.save}
+              </Button>
+              {
+                // SDS-UI-109 — Cancel goes to the previous screen without a request
+                <Button onClick={() => void navigate(-1)}>{texts.cancel}</Button>
+              }
+            </div>
+          }
+        </form>
+      )}
+    </PageStack>
+  );
+}

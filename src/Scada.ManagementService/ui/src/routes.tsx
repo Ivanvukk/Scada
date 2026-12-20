@@ -3,8 +3,9 @@ import { AppShell } from "./AppShell";
 import { DeviceDetailPage } from "./devices/DeviceDetailPage";
 import { DeviceForm } from "./devices/DeviceForm";
 import { DeviceListPage } from "./devices/DeviceListPage";
-import { Placeholder } from "./Placeholder";
-import { texts } from "./texts";
+import { TagDetailPage } from "./tags/TagDetailPage";
+import { TagForm } from "./tags/TagForm";
+import { TagListPage } from "./tags/TagListPage";
 
 // SDS-UI-50 — Routes of the device and tag screens
 export const routes: RouteObject[] = [
@@ -22,10 +23,14 @@ export const routes: RouteObject[] = [
       { path: "/devices/:deviceId", element: <DeviceDetailPage /> },
       // SDS-UI-21 — Edit device form route
       { path: "/devices/:deviceId/edit", element: <DeviceForm /> },
-      { path: "/tags", element: <Placeholder title={texts.tagList} /> },
-      { path: "/tags/new", element: <Placeholder title={texts.tagNew} /> },
-      { path: "/tags/:tagId", element: <Placeholder title={texts.tagDetails} /> },
-      { path: "/tags/:tagId/edit", element: <Placeholder title={texts.tagEdit} /> },
+      // SDS-UI-26 — Tag list route
+      { path: "/tags", element: <TagListPage /> },
+      // SDS-UI-113 — New tag form route
+      { path: "/tags/new", element: <TagForm /> },
+      // SDS-UI-32 — Tag detail route
+      { path: "/tags/:tagId", element: <TagDetailPage /> },
+      // SDS-UI-35 — Edit tag form route
+      { path: "/tags/:tagId/edit", element: <TagForm /> },
     ],
   },
 ];
