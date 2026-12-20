@@ -106,6 +106,18 @@ public sealed class OpcUaSettings
             errors.Add($"SecurityMode '{SecurityMode}' is not None, Sign, or SignAndEncrypt.");
         }
 
+        // SDS-EMAP-106 — Interface profile must be a defined value
+        if (!Enum.IsDefined(InterfaceProfile))
+        {
+            errors.Add($"InterfaceProfile '{InterfaceProfile}' is not None or Euromap77.");
+        }
+
+        // SDS-EMAP-107 — Non-null security policy must be a defined value
+        if (SecurityPolicy is { } policy && !Enum.IsDefined(policy))
+        {
+            errors.Add($"SecurityPolicy '{policy}' is not Basic256.");
+        }
+
         // SDS-OPC-267 — Silence limit above the 1000 ms keep-alive interval
         if (SilenceLimit <= MinSilenceLimit)
         {

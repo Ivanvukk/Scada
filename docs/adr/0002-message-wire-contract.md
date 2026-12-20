@@ -61,6 +61,15 @@ Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3
 - Messages: `WriteValueRequest`. The reply, `WriteValueResponse`, goes to the request's `reply-to`.
 - Reader: that device service only.
 
+**`scada.device-discovery`**: discovery results from device services with interface profile EUROMAP 77 (amendment 10)
+
+- Kind: topic exchange, durable.
+- Declared by: the publishing device service.
+- Routing key: `device.{deviceId}`.
+- Messages: `DiscoveryResultMessage`.
+- Reader: ManagementService.
+- Delivery: transient (delivery mode 1). A message is dropped while the broker is unavailable (FDS-EMAP-03.11). The next discovery, at the next session or model change, sends a new one.
+
 A write is never repeated (FDS-OPC-16.12, ADR-0001): the device service acknowledges a write request on receipt, before it writes, so the broker never redelivers it.
 
 Why tag values and device state are transient: only the current value matters, and nothing is buffered while the broker is down (FDS-OPC-15.8). A value kept on disk across a broker restart would be stale when it arrives. Writing about 10,000 messages per second to disk (FDS-OPC-22.6) would also make the broker's disk the bottleneck and endanger the 100 ms publish limit (FDS-OPC-22.4). The exchanges stay durable: that keeps only their definition and bindings across a restart and costs nothing per message.
@@ -90,6 +99,33 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 ```json
 { "deviceId": "…" }
 ```
+
+**`DiscoveryResultMessage`** on `scada.device-discovery`: sent after each completed discovery (FDS-EMAP-03.10). Each message carries the complete result for the device, so a reader replaces the previous one (amendment 10).
+
+```json
+{
+  "deviceId": "…",
+  "timestamp": "2026-12-20T09:30:00.000Z",
+  "facets": { "basic": true, "jobs": false, "productionDatasetManagement": false },
+  "immInterfaces": [
+    {
+      "name": "IMM_Acme_12345",
+      "machineInformation": { "manufacturer": "Acme", "model": "X200", "serialNumber": "12345" },
+      "moulds": ["Mould_1"],
+      "injectionUnits": ["InjectionUnit_1", "InjectionUnit_2"],
+      "powerUnits": ["PowerUnit_1"],
+      "temperatureZones": ["TemperatureZone_1"]
+    }
+  ],
+  "analogItems": [
+    { "tagId": "…", "engineeringUnits": { "displayName": "°C", "unitId": 4408652 }, "euRange": { "low": 0, "high": 400 } }
+  ]
+}
+```
+
+- `machineInformation` has one field per MachineInformation property the server provides, named by its BrowseName in camelCase, with the value as in `TagValueChanged`.
+- The four placeholder lists hold the BrowseNames of the present instances (FDS-EMAP-03.4, 03.5).
+- `analogItems` lists each active tag whose node is an analog item, with its EngineeringUnits and EURange (FDS-EMAP-04.9). `engineeringUnits` or `euRange` is `null` when the server does not provide it.
 
 **`WriteValueRequest`** on `scada.device.{deviceId}.write`, from TagService:
 
@@ -139,6 +175,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 7. **Amendment 2026-12-16, owner decision:** device state Reconnecting is dropped. Every connection attempt, the first or one after a lost connection, is reported as Connecting (FDS-OPC 0.18.0). `DeviceState` value 3 stays reserved, and no other value is renumbered.
 8. **Amendment 2026-12-16, owner decision:** arrays and structures are supported and published as JSON in `value`: an array as a JSON array, a structure as a JSON object (FDS-OPC, euromap77 FDS Q-04).
 9. **Amendment 2026-12-17, owner decision:** the write queue is also exclusive, because RabbitMQ 4 refuses a non-durable queue that is not exclusive. The broker deletes the queue, with any waiting requests, when the device service's connection closes, and only one connection can read it.
+
+10. **Amendment 2026-12-20, owner decision:** exchange `scada.device-discovery` and the `DiscoveryResultMessage` body above, for EUROMAP 77 discovery (euromap77 SDS Q-10, discovery part only). Facets are booleans, not an enum, so rule 1.3 does not apply. Every message carries the complete result for the device. Event, method call, and file transfer messages come in their own amendments with their phases.
 
 ## Consequences
 

@@ -1037,4 +1037,199 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             ((string)properties.First(kv => kv.Key == "TagName").Value!, (Guid)properties.First(kv => kv.Key == "TagId").Value!,
                 (string)properties.First(kv => kv.Key == "Address").Value!));
     }
+
+    private const string DiNamespace = "http://opcfoundation.org/UA/DI/";
+    private static readonly NodeId ImmNode = new("IMM_1", 1);
+    private static readonly NodeId StateNode = new("IMM_1.Status.State", 1);
+
+    private (OpcUaConnection Connection, FakeViewServices Views, ListLogger<OpcUaConnection> Log) BrowsePathConnection(TagValuePipeline pipeline)
+    {
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        var table = NamespacesWith(0);
+        table.GetIndexOrAppend(DiNamespace);
+        var views = new FakeViewServices();
+        connection.NamespaceUris = table;
+        connection.ViewServices = views;
+        return (connection, views, log);
+    }
+
+    private static Tag BrowsePathTag(string name = "State")
+    {
+        var tag = ValidTag();
+        tag.Name = name;
+        tag.Address = $"imm=IMM_1/{MachineNamespace}#Status/State";
+        return tag;
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.1")]
+    [Trait("Requirement", "FDS-EMAP-02.2")]
+    [Trait("Requirement", "SDS-EMAP-18")]
+    [Trait("Requirement", "SDS-EMAP-19")]
+    [Trait("Requirement", "SDS-EMAP-112")]
+    public async Task Browse_path_is_translated_from_the_imm_interface_and_its_target_is_monitored()
+    {
+        var (connection, views, _) = BrowsePathConnection(_factory.Create());
+        views.Children.Add(FakeViewServices.Child("IMM_0", 1, new NodeId("IMM_0", 1)));
+        views.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
+        views.Translation = FakeViewServices.Targets(StateNode);
+        var subscription = new RecordingSubscription();
+
+        await connection.AddTagAsync(subscription.Subscription, BrowsePathTag(), CancellationToken.None);
+
+        Assert.Equal(StateNode, Assert.Single(subscription.Added).Options.StartNodeId);
+        var browsed = Assert.Single(views.Browsed);
+        Assert.Equal((new NodeId(5001u, 2), ReferenceTypeIds.HierarchicalReferences, true), (browsed.NodeId, browsed.ReferenceTypeId, browsed.IncludeSubtypes));
+        var translated = Assert.Single(views.Translated);
+        Assert.Equal(ImmNode, translated.StartingNode);
+        Assert.Equal([new QualifiedName("Status", 1), new QualifiedName("State", 1)], translated.RelativePath.Elements.Span.ToArray().Select(e => e.TargetName));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.2")]
+    [Trait("Requirement", "SDS-EMAP-19")]
+    public async Task Browse_path_is_resolved_again_on_every_add()
+    {
+        var (connection, views, _) = BrowsePathConnection(_factory.Create());
+        views.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
+        views.Translation = FakeViewServices.Targets(StateNode);
+        var tag = BrowsePathTag();
+        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
+        var moved = new NodeId("IMM_1.Status.State.Moved", 1);
+        views.Translation = FakeViewServices.Targets(moved);
+        var next = new RecordingSubscription();
+
+        await connection.AddTagAsync(next.Subscription, tag, CancellationToken.None);
+
+        Assert.Equal(2, views.Translated.Count);
+        Assert.Equal(moved, Assert.Single(next.Added).Options.StartNodeId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.1")]
+    [Trait("Requirement", "SDS-EMAP-112")]
+    public async Task Imm_interface_is_matched_by_name_ignoring_its_namespace()
+    {
+        var (connection, views, _) = BrowsePathConnection(_factory.Create());
+        var immInOtherNamespace = new NodeId("IMM_1", 2);
+        views.Children.Add(FakeViewServices.Child("IMM_1", 2, immInOtherNamespace));
+        views.Translation = FakeViewServices.Targets(StateNode);
+
+        await connection.AddTagAsync(new RecordingSubscription().Subscription, BrowsePathTag(), CancellationToken.None);
+
+        Assert.Equal(immInOtherNamespace, Assert.Single(views.Translated).StartingNode);
+    }
+
+    public static TheoryData<string, Action<FakeViewServices>> UnresolvedBrowsePaths() => new()
+    {
+        { "SDS-EMAP-112 no IMM interface of that name", v => v.Children.Add(FakeViewServices.Child("IMM_2", 1, new NodeId("IMM_2", 1))) },
+        {
+            "SDS-EMAP-112 two IMM interfaces of that name", v =>
+            {
+                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
+                v.Children.Add(FakeViewServices.Child("IMM_1", 2, new NodeId("IMM_1", 2)));
+                v.Translation = FakeViewServices.Targets(StateNode);
+            }
+        },
+        {
+            "SDS-EMAP-20 Bad translate result", v =>
+            {
+                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
+                v.Translation = new BrowsePathResult { StatusCode = StatusCodes.BadNoMatch };
+            }
+        },
+        {
+            "SDS-EMAP-20 two targets", v =>
+            {
+                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
+                v.Translation = FakeViewServices.Targets(StateNode, new NodeId("Other", 1));
+            }
+        },
+        {
+            "SDS-EMAP-20 no target", v =>
+            {
+                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
+                v.Translation = FakeViewServices.Targets();
+            }
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(UnresolvedBrowsePaths))]
+    [Trait("Requirement", "FDS-EMAP-02.3")]
+    [Trait("Requirement", "FDS-EMAP-02.4")]
+    [Trait("Requirement", "FDS-EMAP-02.5")]
+    [Trait("Requirement", "SDS-EMAP-112")]
+    [Trait("Requirement", "SDS-EMAP-20")]
+    [Trait("Requirement", "SDS-EMAP-21")]
+    [Trait("Requirement", "SDS-EMAP-17")]
+    [Trait("Requirement", "SDS-OPC-74")]
+    public async Task Unresolved_browse_path_is_logged_published_bad_and_the_other_tags_are_still_monitored(string reason, Action<FakeViewServices> arrange)
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var (connection, views, log) = BrowsePathConnection(pipeline);
+        arrange(views);
+        var subscription = new RecordingSubscription();
+        var unresolved = BrowsePathTag("Unresolved");
+        var next = ValidTag();
+
+        await connection.AddTagAsync(subscription.Subscription, unresolved, CancellationToken.None);
+        await connection.AddTagAsync(subscription.Subscription, next, CancellationToken.None);
+
+        Assert.Equal([next.Id.ToString()], subscription.Added.Select(a => a.Name));
+        Assert.Equal(new TagValueChanged(unresolved.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
+        var properties = log.Properties.Single(p => p.Any(kv => kv.Key == "Address"));
+        Assert.Equal(("Unresolved", unresolved.Id, unresolved.Address),
+            ((string)properties.First(kv => kv.Key == "TagName").Value!, (Guid)properties.First(kv => kv.Key == "TagId").Value!,
+                (string)properties.First(kv => kv.Key == "Address").Value!));
+        Assert.NotEmpty(reason);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.3")]
+    [Trait("Requirement", "FDS-EMAP-02.4")]
+    [Trait("Requirement", "SDS-EMAP-20")]
+    [Trait("Requirement", "SDS-EMAP-21")]
+    [Trait("Requirement", "SDS-EMAP-109")]
+    public async Task Browse_path_with_an_unknown_namespace_uri_is_not_resolved_and_not_translated()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var (connection, views, log) = BrowsePathConnection(pipeline);
+        views.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
+        var subscription = new RecordingSubscription();
+        var tag = BrowsePathTag();
+        tag.Address = "imm=IMM_1/urn:not-on-this-server#Status";
+
+        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+
+        Assert.Empty(subscription.Added);
+        Assert.Empty(views.Translated);
+        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.6")]
+    [Trait("Requirement", "FDS-OPC-11.1")]
+    [Trait("Requirement", "SDS-EMAP-108")]
+    [Trait("Requirement", "SDS-OPC-73")]
+    public async Task Browse_path_with_invalid_syntax_takes_the_invalid_address_path()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var (connection, views, _) = BrowsePathConnection(pipeline);
+        var subscription = new RecordingSubscription();
+        var tag = BrowsePathTag();
+        tag.Address = $"imm=IMM_1/{MachineNamespace}Status";
+
+        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+
+        Assert.Empty(subscription.Added);
+        Assert.Empty(views.Browsed);
+        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
+    }
 }

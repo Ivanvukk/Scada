@@ -33,6 +33,9 @@ public sealed class OpcUaConnection(
     // SDS-OPC-265 — Silence watchdog period of 100 ms
     internal static readonly TimeSpan SilenceCheckPeriod = TimeSpan.FromMilliseconds(100);
 
+    // SDS-EMAP-112 — DI DeviceSet object, parent of the IMM interfaces
+    private static readonly ExpandedNodeId DeviceSetNodeId = ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/DI/;i=5001");
+
     // SDS-OPC-186 — Scan rate above which a Warning is logged
     internal const int ScanRateWarningLimit = 500;
 
@@ -86,6 +89,11 @@ public sealed class OpcUaConnection(
     /// Namespace table of the current session, set at each connect, settable for the component tests.
     /// </summary>
     internal NamespaceTable? NamespaceUris { get; set; }
+
+    /// <summary>
+    /// View services of the current session for browse path resolution, set at each connect, settable for the component tests.
+    /// </summary>
+    internal IViewServiceSetClientMethods? ViewServices { get; set; }
 
     private string DeviceName => _device?.Name ?? string.Empty;
 
@@ -167,6 +175,8 @@ public sealed class OpcUaConnection(
         _session = await builder.ConnectAsync(cancellationToken);
         // SDS-EMAP-14 — Namespace table of this session for nsu= addresses
         NamespaceUris = _session.NamespaceUris;
+        // SDS-EMAP-18, SDS-EMAP-112 — Browse path resolution over the current session
+        ViewServices = _session;
         // SDS-EMAP-02 — EUROMAP 77 part only for profile Euromap77
         _euromapSession = CreateEuromapSession(settings);
         await LoadComplexTypesAsync(_session, cancellationToken);
@@ -452,10 +462,19 @@ public sealed class OpcUaConnection(
         }
 
         NodeId nodeId;
+        (string ImmName, IReadOnlyList<(string? NamespaceUri, string Name)> Elements)? browsePath = null;
         // SDS-OPC-73, SDS-OPC-75 — Unparsable address is logged and sent to tag-error path
         try
         {
-            nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
+            if (TagAddressResolver.IsBrowsePathAddress(tag.Address))
+            {
+                browsePath = TagAddressResolver.ParseBrowsePathAddress(tag.Address);
+                nodeId = NodeId.Null;
+            }
+            else
+            {
+                nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
+            }
         }
         catch (Exception ex)
         {
@@ -472,6 +491,19 @@ public sealed class OpcUaConnection(
             return;
         }
 
+        if (browsePath is { } parsed)
+        {
+            // SDS-EMAP-19 — Resolved on every add, kept only in a local
+            nodeId = await ResolveBrowsePathAsync(ViewServices!, NamespaceUris!, parsed.ImmName, parsed.Elements, cancellationToken);
+            // SDS-EMAP-20, SDS-EMAP-21, SDS-EMAP-17 — Unresolved browse path: log, tag-error path, return
+            if (nodeId.IsNull)
+            {
+                OpcUaLog.BrowsePathNotResolved(logger, tag.Name, tag.Id, tag.Address);
+                PublishTagError(tag);
+                return;
+            }
+        }
+
         await ReadOutputDataTypeAsync(tag, nodeId, cancellationToken);
 
         var settings = _settings;
@@ -486,6 +518,66 @@ public sealed class OpcUaConnection(
             OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, StatusCodes.BadMonitoredItemIdInvalid);
             PublishTagError(tag);
         }
+    }
+
+    /// <summary>
+    /// Resolves a parsed browse path to the one node it leads to, starting at the named IMM interface under the DeviceSet.
+    /// </summary>
+    /// <param name="views">View services of the current session.</param>
+    /// <param name="namespaceUris">Namespace table of the current session.</param>
+    /// <param name="immName">IMM name of the address.</param>
+    /// <param name="elements">Elements of the address.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The node id, or <see cref="NodeId.Null"/> when the path does not lead to exactly one node.</returns>
+    private static async Task<NodeId> ResolveBrowsePathAsync(IViewServiceSetClientMethods views, NamespaceTable namespaceUris, string immName,
+        IReadOnlyList<(string? NamespaceUri, string Name)> elements, CancellationToken cancellationToken)
+    {
+        var deviceSet = ExpandedNodeId.ToNodeId(DeviceSetNodeId, namespaceUris);
+        if (deviceSet.IsNull)
+        {
+            return NodeId.Null;
+        }
+
+        // SDS-EMAP-112 — The one DeviceSet child named like the IMM, namespace ignored
+        var browse = new BrowseDescription
+        {
+            NodeId = deviceSet,
+            BrowseDirection = BrowseDirection.Forward,
+            ReferenceTypeId = ReferenceTypeIds.HierarchicalReferences,
+            IncludeSubtypes = true,
+            ResultMask = (uint)BrowseResultMask.BrowseName
+        };
+        var browseResponse = await views.BrowseAsync(null!, null!, 0, new[] { browse }, cancellationToken);
+        ReferenceDescription? imm = null;
+        foreach (var reference in browseResponse.Results[0].References.Span)
+        {
+            if (reference.BrowseName.Name == immName)
+            {
+                if (imm is not null)
+                {
+                    return NodeId.Null;
+                }
+
+                imm = reference;
+            }
+        }
+
+        if (imm is null || TagAddressResolver.BuildRelativePath(elements, namespaceUris, imm.BrowseName.NamespaceIndex) is not { } relativePath)
+        {
+            return NodeId.Null;
+        }
+
+        // SDS-EMAP-18 — Translate from the IMM interface
+        var path = new BrowsePath { StartingNode = ExpandedNodeId.ToNodeId(imm.NodeId, namespaceUris), RelativePath = relativePath };
+        var translateResponse = await views.TranslateBrowsePathsToNodeIdsAsync(null!, new[] { path }, cancellationToken);
+        var result = translateResponse.Results[0];
+        // SDS-EMAP-20 — Bad result or not exactly one target
+        if (StatusCode.IsBad(result.StatusCode) || result.Targets.Count != 1)
+        {
+            return NodeId.Null;
+        }
+
+        return ExpandedNodeId.ToNodeId(result.Targets[0].TargetId, namespaceUris);
     }
 
     /// <summary>

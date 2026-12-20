@@ -65,6 +65,58 @@ public sealed class OpcUaSettingsTests
         Assert.Contains(settings.Validate(), e => e.Contains("SecurityMode", StringComparison.Ordinal));
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-02.2")]
+    [Trait("Requirement", "FDS-EMAP-11.1")]
+    [Trait("Requirement", "SDS-EMAP-106")]
+    public void Undefined_interface_profile_is_invalid()
+    {
+        var settings = Valid();
+        settings.InterfaceProfile = (InterfaceProfile)42;
+
+        Assert.Contains(settings.Validate(), e => e.Contains("InterfaceProfile", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(InterfaceProfile.None)]
+    [InlineData(InterfaceProfile.Euromap77)]
+    [Trait("Requirement", "FDS-OPC-02.2")]
+    [Trait("Requirement", "FDS-EMAP-11.1")]
+    [Trait("Requirement", "SDS-EMAP-106")]
+    public void Defined_interface_profile_is_valid(InterfaceProfile profile)
+    {
+        var settings = Valid();
+        settings.InterfaceProfile = profile;
+
+        Assert.Empty(settings.Validate());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-02.2")]
+    [Trait("Requirement", "FDS-EMAP-09.1")]
+    [Trait("Requirement", "SDS-EMAP-107")]
+    public void Undefined_security_policy_is_invalid()
+    {
+        var settings = Valid();
+        settings.SecurityPolicy = (OpcUaSecurityPolicy)42;
+
+        Assert.Contains(settings.Validate(), e => e.Contains("SecurityPolicy", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(OpcUaSecurityPolicy.Basic256)]
+    [Trait("Requirement", "FDS-OPC-02.2")]
+    [Trait("Requirement", "FDS-EMAP-09.1")]
+    [Trait("Requirement", "SDS-EMAP-107")]
+    public void Null_or_defined_security_policy_is_valid(OpcUaSecurityPolicy? policy)
+    {
+        var settings = Valid();
+        settings.SecurityPolicy = policy;
+
+        Assert.Empty(settings.Validate());
+    }
+
     [Theory]
     [InlineData(1000, false)]
     [InlineData(500, false)]

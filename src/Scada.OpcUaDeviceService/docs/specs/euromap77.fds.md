@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.9.0
-last_updated: 2026-12-17
+version: 0.11.0
+last_updated: 2026-12-20
 ---
 
 # EUROMAP 77 machine connection — Functional Design
 
-This FDS lists the OPC UA client capabilities the service needs to connect an injection moulding machine that offers a EUROMAP 77 interface. It extends [opc-ua-device.fds.md](opc-ua-device.fds.md) and does not repeat its lines. The requirements are delivered in four phases, tagged on each group heading. Phase 4 holds the optional parts: the optional facets Jobs and ProductionDatasetManagement, File transfer, and the MES watchdog. The watchdog methods SetWatchDogTime and ResetWatchDog are Optional in the OPC 40077 1.01 NodeSet, under MachineMESStatus/ProductionControl.
+This FDS lists the OPC UA client capabilities the service needs to connect an injection moulding machine that offers a EUROMAP 77 interface. It extends [opc-ua-device.fds.md](opc-ua-device.fds.md) and does not repeat its lines. The requirements are delivered in four phases, tagged on each group heading. Phase 4 holds the optional parts: the optional facets Jobs and ProductionDatasetManagement, and the MES watchdog. File transfer is on hold, tagged [on hold]. The watchdog methods SetWatchDogTime and ResetWatchDog are Optional in the OPC 40077 1.01 NodeSet, under MachineMESStatus/ProductionControl.
 
 ## Terms
 
@@ -26,7 +26,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **Companion namespaces:** `http://opcfoundation.org/UA/DI/`, `http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/`, and `http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/`.
 - **Namespace URI addressing** [PROPOSED]**:** a tag address that names a namespace by its URI instead of by its session-specific index.
 - **Browse path** [PROPOSED]**:** a tag address made of browse names, starting at an IMM interface.
-- **Container:** an object of an IMM interface that holds the moulds, the injection units, the power units, or the temperature zones.
+- **Container:** one of the objects named Moulds, InjectionUnits, PowerUnits, or TemperatureZones of an IMM interface.
 - **Placeholder instance:** an object such as Mould_<n>, InjectionUnit_<n>, a temperature zone, or a power unit, which is present only where the machine has that part.
 - **Facet:** a part of the EUROMAP 77 profile. Basic is mandatory. Jobs and ProductionDatasetManagement are optional. The server lists its facets in ServerProfileArray of its ServerCapabilities.
 - **Structure value:** a value of a custom structured data type defined by the server.
@@ -91,7 +91,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-04.9** For an analog item value, the service shall read its EngineeringUnits and EURange properties and deliver them in the Discovery result message only.
 - ~~**FDS-EMAP-04.10** If the server changes a type definition of a structure or enumeration, then the service shall use the changed definition from the next session.~~ Removed in 0.1.0 — not yet accepted by the owner, proposed as a suggestion.
 - ~~**FDS-EMAP-04.11** Where the interface profile is EUROMAP 77, the service shall publish an array value or a Structure value with quality Good, instead of Bad as in FDS-OPC-14.11 and FDS-OPC-14.12. (see Q-04, Q-05)~~ Removed in 0.1.0, replaced by FDS-OPC-14.17 and FDS-OPC-14.18, which apply to every device.
-- **FDS-EMAP-04.12** When a value is an Enumeration value, the service shall publish it as a JSON object with its integer and its name.
+- **FDS-EMAP-04.12** When a value is an Enumeration value, the service shall publish it as the JSON object `{ "value", "name" }`, with its integer and its name.
 - **FDS-EMAP-04.13** The service shall read the structure type definitions of the server, whether the server provides them as a DataTypeDefinition attribute or as a data type dictionary.
 
 ### FDS-EMAP-05 Events [phase 2] · from URS-SYS-15, URS-DAQ-12
@@ -137,8 +137,10 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-07.10** The service shall accept a method call request from TagService.
 - **FDS-EMAP-07.11** If the connection is lost before a Method call completes, then the service shall not repeat the Method call after reconnecting.
 - **FDS-EMAP-07.12** [phase 4, optional] The service shall accept a method call request that targets any method of an IMM interface, including the job and production dataset methods.
+- **FDS-EMAP-07.13** If the method path of a method call request does not resolve on the server, then the service shall reply Rejected with the reason UnknownMethod.
+- **FDS-EMAP-07.14** If an input argument of a method call request cannot be converted, then the service shall reply Rejected with the reason ConversionFailed.
 
-### FDS-EMAP-08 File transfer [phase 4, optional] · from URS-DAQ-12
+### FDS-EMAP-08 File transfer [on hold] · from URS-DAQ-12
 
 - **FDS-EMAP-08.1** When the service receives a request to read a production dataset, the service shall transfer the file through File transfer from the server.
 - **FDS-EMAP-08.2** When the service receives a request to write a production dataset, the service shall transfer the file through File transfer to the server.
@@ -180,14 +182,18 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-11.4** Where the Interface profile of a device is None, the service shall not do discovery for that device.
 - **FDS-EMAP-11.5** Where the Interface profile of a device is None, the service shall not subscribe to events for that device.
 - **FDS-EMAP-11.6** [phase 3] Where the Interface profile of a device is None, the service shall not make Method calls for that device.
-- **FDS-EMAP-11.7** [phase 4, optional] Where the Interface profile of a device is None, the service shall not do File transfers for that device.
+- **FDS-EMAP-11.7** [on hold] Where the Interface profile of a device is None, the service shall not do File transfers for that device.
 
 ### FDS-EMAP-12 MES watchdog [phase 4, optional] · from URS-DAQ-12
 
 - **FDS-EMAP-12.1** While the MES watchdog of an IMM interface is active, the service shall call ResetWatchDog before the watchdog time elapses.
-- **FDS-EMAP-12.2** When SetWatchDogTime has been called on an IMM interface with a watchdog time > 0, the service shall treat the MES watchdog of that IMM interface as active.
-- **FDS-EMAP-12.3** While the MES watchdog of an IMM interface is active, the service shall call ResetWatchDog every half watchdog time, read from the IMM interface.
+- ~~**FDS-EMAP-12.2** When SetWatchDogTime has been called on an IMM interface with a watchdog time > 0, the service shall treat the MES watchdog of that IMM interface as active.~~ Removed in 0.11.0 — replaced by FDS-EMAP-12.5.
+- ~~**FDS-EMAP-12.3** While the MES watchdog of an IMM interface is active, the service shall call ResetWatchDog every half watchdog time, read from the IMM interface.~~ Removed in 0.11.0 — no NodeSet variable holds the watchdog time, replaced by FDS-EMAP-12.6.
 - **FDS-EMAP-12.4** If a ResetWatchDog call fails, then the service shall log an entry at severity Error naming the device.
+- **FDS-EMAP-12.5** When the service makes a Good SetWatchDogTime call with a watchdog time > 0 on an IMM interface, the service shall treat the MES watchdog of that IMM interface as active.
+- **FDS-EMAP-12.6** While the MES watchdog of an IMM interface is active, the service shall call ResetWatchDog every half of the time set by its last Good SetWatchDogTime call.
+- **FDS-EMAP-12.7** When the session ends, the service shall treat the MES watchdog of the IMM interface as not active.
+- **FDS-EMAP-12.8** If a ResetWatchDog call fails, then the service shall keep the MES watchdog of that IMM interface active.
 
 ## Out of scope
 
@@ -226,6 +232,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.11.0 2026-12-20 @ivu — Owner decisions: SDS Q-05 rejection reasons (07.13, 07.14), Q-06 watchdog lifetime and Q-13 watchdog time source (12.5 … 12.8, 12.2 and 12.3 struck), file transfer on hold (08, 11.7, intro). 12.5 activates on a Good call only.
+- 0.10.0 2026-12-20 @ivu — Owner decisions: Container term names the four objects (SDS Q-03), Enumeration JSON keys `{ "value", "name" }` (04.12).
 - 0.9.0 2026-12-17 @ivu — Owner decisions from SDS Q-02, Q-03, Q-04, Q-08: browse path syntax (02.6, 02.7), Container term (03.7, 03.8), OptionSet and MultiState JSON (04.5, 04.6, 04.9), transient messages (03.11, 05.15).
 - 0.8.0 2026-12-16 @ivu — Owner decision: 11.6 moved to phase 3 and 11.7 to phase 4 (optional), with the method calls and file transfer they gate.
 - 0.7.0 2026-12-16 @ivu — Owner decision: four delivery phases tagged on group headings and on 05.11, 05.12, 07.12, phase 4 optional.

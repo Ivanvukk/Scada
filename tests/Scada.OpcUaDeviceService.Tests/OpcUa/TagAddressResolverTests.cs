@@ -76,4 +76,91 @@ public sealed class TagAddressResolverTests
     {
         Assert.ThrowsAny<Exception>(() => TagAddressResolver.Resolve("ns=x;q=Level", new NamespaceTable()));
     }
+
+    private const string DiNamespace = "http://opcfoundation.org/UA/DI/";
+
+    [Theory]
+    [InlineData("imm=IMM_1/http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#MachineInformation", true)]
+    [InlineData("nsu=http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/;s=Level", false)]
+    [InlineData("ns=2;s=Level", false)]
+    [Trait("Requirement", "FDS-EMAP-02.6")]
+    [Trait("Requirement", "SDS-EMAP-108")]
+    public void Only_an_address_starting_with_imm_is_a_browse_path(string address, bool expected)
+    {
+        Assert.Equal(expected, TagAddressResolver.IsBrowsePathAddress(address));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.6")]
+    [Trait("Requirement", "SDS-EMAP-108")]
+    public void Uri_element_ends_at_the_first_slash_after_its_hash()
+    {
+        var (immName, elements) = TagAddressResolver.ParseBrowsePathAddress(
+            $"imm=IMM_1/{MachineNamespace}#MachineInformation/{DiNamespace}#Manufacturer");
+
+        Assert.Equal("IMM_1", immName);
+        Assert.Equal([(MachineNamespace, "MachineInformation"), (DiNamespace, "Manufacturer")], elements);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.6")]
+    [Trait("Requirement", "FDS-EMAP-02.7")]
+    [Trait("Requirement", "SDS-EMAP-108")]
+    public void Plain_element_ends_at_the_next_slash_and_has_no_namespace_uri()
+    {
+        var (immName, elements) = TagAddressResolver.ParseBrowsePathAddress($"imm=IMM 2/Machine/{MachineNamespace}#Status/State");
+
+        Assert.Equal("IMM 2", immName);
+        Assert.Equal([(null, "Machine"), (MachineNamespace, "Status"), (null, "State")], elements);
+    }
+
+    [Theory]
+    [InlineData("imm=")]
+    [InlineData("imm=IMM_1")]
+    [InlineData("imm=/Machine")]
+    [InlineData("imm=IMM_1/")]
+    [InlineData("imm=IMM_1/Machine//State")]
+    [InlineData("imm=IMM_1/Machine/")]
+    [InlineData("imm=IMM_1/http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/MachineInformation")]
+    [InlineData("imm=IMM_1/http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#")]
+    [InlineData("imm=IMM_1/http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#/State")]
+    [Trait("Requirement", "FDS-EMAP-02.6")]
+    [Trait("Requirement", "SDS-EMAP-108")]
+    public void Invalid_browse_path_syntax_throws_format_exception(string address)
+    {
+        Assert.Throws<FormatException>(() => TagAddressResolver.ParseBrowsePathAddress(address));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.1")]
+    [Trait("Requirement", "FDS-EMAP-02.7")]
+    [Trait("Requirement", "SDS-EMAP-108")]
+    [Trait("Requirement", "SDS-EMAP-109")]
+    public void Relative_path_gives_plain_names_the_namespace_of_the_previous_element()
+    {
+        var table = new NamespaceTable();
+        var machine = (ushort)table.GetIndexOrAppend(MachineNamespace);
+        var di = (ushort)table.GetIndexOrAppend(DiNamespace);
+        var (_, elements) = TagAddressResolver.ParseBrowsePathAddress($"imm=IMM_1/Machine/{DiNamespace}#Identification/Manufacturer");
+
+        var path = TagAddressResolver.BuildRelativePath(elements, table, machine);
+
+        Assert.NotNull(path);
+        Assert.Equal([new QualifiedName("Machine", machine), new QualifiedName("Identification", di), new QualifiedName("Manufacturer", di)],
+            path.Elements.Span.ToArray().Select(e => e.TargetName));
+        Assert.All(path.Elements.Span.ToArray(), e =>
+            Assert.Equal((ReferenceTypeIds.HierarchicalReferences, false, true), (e.ReferenceTypeId, e.IsInverse, e.IncludeSubtypes)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-02.3")]
+    [Trait("Requirement", "SDS-EMAP-109")]
+    public void Relative_path_with_a_namespace_uri_missing_from_the_table_is_null()
+    {
+        var table = new NamespaceTable();
+        table.GetIndexOrAppend(MachineNamespace);
+        var (_, elements) = TagAddressResolver.ParseBrowsePathAddress("imm=IMM_1/urn:not-on-this-server#Machine");
+
+        Assert.Null(TagAddressResolver.BuildRelativePath(elements, table, 1));
+    }
 }

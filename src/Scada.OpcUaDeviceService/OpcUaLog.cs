@@ -222,4 +222,16 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 20, Level = LogLevel.Error,
         Message = "Tag {TagName} ({TagId}) has address {Address}, whose namespace URI is not in the namespace table of the server")]
     public static partial void NamespaceUriMissing(ILogger logger, string tagName, Guid tagId, string address);
+
+    /// <summary>
+    /// Logs a browse path address that does not lead to exactly one node.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="tagName">Name of the tag.</param>
+    /// <param name="tagId">Id of the tag.</param>
+    /// <param name="address">Configured tag address.</param>
+    // SDS-EMAP-21 — Error for an unresolved browse path
+    [LoggerMessage(EventId = 21, Level = LogLevel.Error,
+        Message = "Tag {TagName} ({TagId}) has browse path address {Address}, which does not lead to exactly one node")]
+    public static partial void BrowsePathNotResolved(ILogger logger, string tagName, Guid tagId, string address);
 }
