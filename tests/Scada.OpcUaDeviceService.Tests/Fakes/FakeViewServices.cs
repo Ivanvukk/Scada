@@ -4,11 +4,15 @@ namespace Scada.OpcUaDeviceService.Tests.Fakes;
 
 /// <summary>
 /// View service boundary fake: answers Browse with <see cref="Children"/> and TranslateBrowsePathsToNodeIds with <see cref="Translation"/>,
-/// and records the requests. Any other service throws, so a test notices an unexpected call.
+/// and records the requests. A node in <see cref="ChildrenOf"/> is browsed and translated over that address space model instead.
+/// Any other service throws, so a test notices an unexpected call.
 /// </summary>
 public sealed class FakeViewServices : IViewServiceSetClientMethods
 {
     public List<ReferenceDescription> Children { get; } = [];
+
+    /// <summary>Address space model: the hierarchical children of each node.</summary>
+    public Dictionary<NodeId, List<ReferenceDescription>> ChildrenOf { get; } = [];
 
     public BrowsePathResult Translation { get; set; } = new() { StatusCode = StatusCodes.BadNoMatch };
 
@@ -26,14 +30,37 @@ public sealed class FakeViewServices : IViewServiceSetClientMethods
         ArrayOf<BrowseDescription> nodesToBrowse, CancellationToken ct)
     {
         Browsed.AddRange(nodesToBrowse.Span);
-        return ValueTask.FromResult(new BrowseResponse { Results = new[] { new BrowseResult { StatusCode = StatusCodes.Good, References = Children.ToArray() } } });
+        var results = nodesToBrowse.Span.ToArray().Select(d => new BrowseResult
+        {
+            StatusCode = StatusCodes.Good,
+            References = (ChildrenOf.TryGetValue(d.NodeId, out var children) ? children : Children).ToArray()
+        });
+        return ValueTask.FromResult(new BrowseResponse { Results = results.ToArray() });
     }
 
     public ValueTask<TranslateBrowsePathsToNodeIdsResponse> TranslateBrowsePathsToNodeIdsAsync(RequestHeader? requestHeader,
         ArrayOf<BrowsePath> browsePaths, CancellationToken ct)
     {
         Translated.AddRange(browsePaths.Span);
-        return ValueTask.FromResult(new TranslateBrowsePathsToNodeIdsResponse { Results = new[] { Translation } });
+        var results = browsePaths.Span.ToArray().Select(p => ChildrenOf.ContainsKey(p.StartingNode) ? Walk(p) : Translation);
+        return ValueTask.FromResult(new TranslateBrowsePathsToNodeIdsResponse { Results = results.ToArray() });
+    }
+
+    private BrowsePathResult Walk(BrowsePath path)
+    {
+        var node = path.StartingNode;
+        foreach (var element in path.RelativePath.Elements.Span)
+        {
+            var next = ChildrenOf.GetValueOrDefault(node)?.FirstOrDefault(c => c.BrowseName == element.TargetName);
+            if (next is null)
+            {
+                return new BrowsePathResult { StatusCode = StatusCodes.BadNoMatch };
+            }
+
+            node = (NodeId)next.NodeId;
+        }
+
+        return Targets(node);
     }
 
     public ValueTask<BrowseNextResponse> BrowseNextAsync(RequestHeader? requestHeader, bool releaseContinuationPoints,

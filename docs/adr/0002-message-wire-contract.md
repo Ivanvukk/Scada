@@ -114,7 +114,7 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
       "moulds": ["Mould_1"],
       "injectionUnits": ["InjectionUnit_1", "InjectionUnit_2"],
       "powerUnits": ["PowerUnit_1"],
-      "temperatureZones": ["TemperatureZone_1"]
+      "temperatureZones": ["InjectionUnit_1/TemperatureZone_1"]
     }
   ],
   "analogItems": [
@@ -124,7 +124,7 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 ```
 
 - `machineInformation` has one field per MachineInformation property the server provides, named by its BrowseName in camelCase, with the value as in `TagValueChanged`.
-- The four placeholder lists hold the BrowseNames of the present instances (FDS-EMAP-03.4, 03.5).
+- The four placeholder lists hold the BrowseNames of the present instances (FDS-EMAP-03.12, 03.13, 03.5). A temperature zone sits under an injection unit or a mould, so its entry is the unit BrowseName and the zone BrowseName joined by `/` (owner decision 2026-12-20).
 - `analogItems` lists each active tag whose node is an analog item, with its EngineeringUnits and EURange (FDS-EMAP-04.9). `engineeringUnits` or `euRange` is `null` when the server does not provide it.
 
 **`WriteValueRequest`** on `scada.device.{deviceId}.write`, from TagService:

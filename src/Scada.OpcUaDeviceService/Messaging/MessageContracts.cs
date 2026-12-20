@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
+using Scada.OpcUaDeviceService.OpcUa.Euromap;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
@@ -127,6 +128,31 @@ public static class MessageContracts
     public static string DeviceStateRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
 
     /// <summary>
+    /// Exchange that receives every discovery result message (ADR-0002 amendment 10).
+    /// </summary>
+    // SDS-EMAP-31, SDS-EMAP-101 — Topic exchange scada.device-discovery
+    public const string DeviceDiscoveryExchange = "scada.device-discovery";
+
+    /// <summary>
+    /// Exchange type of <see cref="DeviceDiscoveryExchange"/>.
+    /// </summary>
+    // SDS-EMAP-101 — Exchange type topic
+    public const string DeviceDiscoveryExchangeType = "topic";
+
+    /// <summary>
+    /// Whether <see cref="DeviceDiscoveryExchange"/> is declared durable.
+    /// </summary>
+    // SDS-EMAP-101 — Durable exchange
+    public const bool DeviceDiscoveryExchangeDurable = true;
+
+    /// <summary>
+    /// Returns the routing key of a discovery result message for one device.
+    /// </summary>
+    /// <param name="deviceId">Id of the served device.</param>
+    // SDS-EMAP-31 — Routing key device.{deviceId}
+    public static string DeviceDiscoveryRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
+
+    /// <summary>
     /// Content type of every message body.
     /// </summary>
     // SDS-OPC-97 — UTF-8 JSON bodies
@@ -176,6 +202,65 @@ public sealed record DeviceCommandMessage(Guid DeviceId);
 /// <param name="Timestamp">UTC time of the state change or heartbeat.</param>
 // SDS-OPC-244 — Body deviceId, state as integer, configurationOutdated, timestamp
 public sealed record DeviceStateMessage(Guid DeviceId, DeviceState State, bool ConfigurationOutdated, DateTime Timestamp);
+
+/// <summary>
+/// Discovery result message, sent after each completed discovery with the complete result for the device (ADR-0002 amendment 10).
+/// </summary>
+/// <param name="DeviceId">Id of the served device.</param>
+/// <param name="Timestamp">UTC time at which the discovery completed.</param>
+/// <param name="Facets">Facets of the server.</param>
+/// <param name="ImmInterfaces">Every IMM interface found.</param>
+/// <param name="AnalogItems">Every active tag whose node is an analog item.</param>
+// SDS-EMAP-32, SDS-EMAP-101 — Body deviceId, timestamp, facets, immInterfaces, analogItems
+public sealed record DiscoveryResultMessage(
+    Guid DeviceId,
+    DateTime Timestamp,
+    FacetSet Facets,
+    IReadOnlyList<DiscoveredImmInterface> ImmInterfaces,
+    IReadOnlyList<DiscoveredAnalogItem> AnalogItems);
+
+/// <summary>
+/// One IMM interface in a <see cref="DiscoveryResultMessage"/>.
+/// </summary>
+/// <param name="Name">BrowseName of the IMM interface.</param>
+/// <param name="MachineInformation">One member per MachineInformation property the server provides, named by its BrowseName in camelCase.</param>
+/// <param name="Moulds">BrowseNames of the present moulds.</param>
+/// <param name="InjectionUnits">BrowseNames of the present injection units.</param>
+/// <param name="PowerUnits">BrowseNames of the power units.</param>
+/// <param name="TemperatureZones">BrowseNames of the temperature zones.</param>
+// SDS-EMAP-32 — Name, machineInformation, and the four placeholder lists
+public sealed record DiscoveredImmInterface(
+    string Name,
+    IReadOnlyDictionary<string, object?> MachineInformation,
+    IReadOnlyList<string> Moulds,
+    IReadOnlyList<string> InjectionUnits,
+    IReadOnlyList<string> PowerUnits,
+    IReadOnlyList<string> TemperatureZones);
+
+/// <summary>
+/// One analog item in a <see cref="DiscoveryResultMessage"/>.
+/// </summary>
+/// <param name="TagId">Id of the tag.</param>
+/// <param name="EngineeringUnits">EngineeringUnits of the node, or <c>null</c> when the server does not provide it.</param>
+/// <param name="EuRange">EURange of the node, or <c>null</c> when the server does not provide it.</param>
+// SDS-EMAP-32, SDS-EMAP-101, SDS-EMAP-125 — Analog item tagId, engineeringUnits, euRange
+public sealed record DiscoveredAnalogItem(Guid TagId, DiscoveredEngineeringUnits? EngineeringUnits, DiscoveredRange? EuRange);
+
+/// <summary>
+/// EngineeringUnits of an analog item.
+/// </summary>
+/// <param name="DisplayName">Display name of the unit.</param>
+/// <param name="UnitId">Unit id of the unit.</param>
+// SDS-EMAP-101, SDS-EMAP-125 — Engineering units displayName, unitId
+public sealed record DiscoveredEngineeringUnits(string DisplayName, int UnitId);
+
+/// <summary>
+/// EURange of an analog item.
+/// </summary>
+/// <param name="Low">Low limit.</param>
+/// <param name="High">High limit.</param>
+// SDS-EMAP-101, SDS-EMAP-125 — Range low, high
+public sealed record DiscoveredRange(double Low, double High);
 
 /// <summary>
 /// Write request from TagService on the write queue of the device.

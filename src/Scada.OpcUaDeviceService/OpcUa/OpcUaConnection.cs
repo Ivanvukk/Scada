@@ -9,6 +9,7 @@ using SubscriptionOptions = Opc.Ua.Client.Subscriptions.SubscriptionOptions;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Configuration;
+using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.Processing;
 
@@ -25,6 +26,7 @@ public sealed class OpcUaConnection(
     TagValuePipeline pipeline,
     DeadbandFilter deadbandFilter,
     TimeProvider timeProvider,
+    DiscoveryResultPublisher discoveryPublisher,
     ILogger<OpcUaConnection> logger) : ISubscriptionNotificationHandler, IOpcUaConnection
 {
     // SDS-OPC-179 — Close budget of DisposeAsync
@@ -32,9 +34,6 @@ public sealed class OpcUaConnection(
 
     // SDS-OPC-265 — Silence watchdog period of 100 ms
     internal static readonly TimeSpan SilenceCheckPeriod = TimeSpan.FromMilliseconds(100);
-
-    // SDS-EMAP-112 — DI DeviceSet object, parent of the IMM interfaces
-    private static readonly ExpandedNodeId DeviceSetNodeId = ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/DI/;i=5001");
 
     // SDS-OPC-186 — Scan rate above which a Warning is logged
     internal const int ScanRateWarningLimit = 500;
@@ -128,6 +127,27 @@ public sealed class OpcUaConnection(
         RaiseState(DeviceState.Connected);
         // SDS-OPC-265 — Watch for server silence while Connected
         StartSilenceWatchdog(TimeSpan.FromMilliseconds(settings.SilenceLimit));
+        StartDiscovery(device);
+    }
+
+    // SDS-EMAP-22, SDS-EMAP-31 — Discovery on each established session, result to the publisher
+    private void StartDiscovery(Device device)
+    {
+        if (_euromapSession is not { } euromapSession || Volatile.Read(ref _session) is not { } session || _subscription is not { } subscription)
+        {
+            return;
+        }
+
+        // SDS-EMAP-119 — Subtype tests over the node cache type tree
+        var discovery = new ImmDiscovery(session, session, session.NodeCache.TypeTree, session.NamespaceUris);
+        _ = euromapSession.StartDiscovery(
+            discovery,
+            subscription,
+            (result, ct) => discoveryPublisher.PublishAsync(device.Id, result, ct),
+            // SDS-EMAP-124 — Failed discovery logged at Error
+            ex => logger.LogError(ex, "Discovery of the IMM interfaces of device {DeviceName} failed", device.Name),
+            // SDS-EMAP-127 — Refused watch item logged at Error
+            () => OpcUaLog.ModelWatchRejected(logger, device.Name));
     }
 
     /// <summary>
@@ -532,7 +552,7 @@ public sealed class OpcUaConnection(
     private static async Task<NodeId> ResolveBrowsePathAsync(IViewServiceSetClientMethods views, NamespaceTable namespaceUris, string immName,
         IReadOnlyList<(string? NamespaceUri, string Name)> elements, CancellationToken cancellationToken)
     {
-        var deviceSet = ExpandedNodeId.ToNodeId(DeviceSetNodeId, namespaceUris);
+        var deviceSet = ExpandedNodeId.ToNodeId(EuromapIds.DeviceSet, namespaceUris);
         if (deviceSet.IsNull)
         {
             return NodeId.Null;
@@ -703,6 +723,8 @@ public sealed class OpcUaConnection(
     {
         if (!_tagsByItemName.TryGetValue(itemName ?? string.Empty, out var tag))
         {
+            // SDS-EMAP-29 — NodeVersion values go to the EUROMAP 77 part
+            _ = _euromapSession?.OnDataChange(itemName);
             return;
         }
 
@@ -714,9 +736,26 @@ public sealed class OpcUaConnection(
     }
 
     /// <inheritdoc />
+    // SDS-EMAP-28 — Events go to the EUROMAP 77 part without blocking
     public ValueTask OnEventDataNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime,
         ReadOnlyMemory<EventNotification> notification, PublishState publishStateMask, IReadOnlyList<string> stringTable)
-        => ValueTask.CompletedTask;
+    {
+        var events = notification.Span;
+        for (var i = 0; i < events.Length; i++)
+        {
+            // SDS-OPC-141 — SDK callback never throws, failures are logged
+            try
+            {
+                _ = _euromapSession?.OnEvent(events[i].MonitoredItem?.Name, events[i].Fields);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Processing event {Index} of notification {SequenceNumber} of device {DeviceName} failed", i, sequenceNumber, DeviceName);
+            }
+        }
+
+        return ValueTask.CompletedTask;
+    }
 
     /// <inheritdoc />
     // SDS-OPC-166 — Keep-alive is server contact
@@ -775,6 +814,11 @@ public sealed class OpcUaConnection(
                 OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, error.StatusCode);
                 PublishTagError(tag);
                 (rejected ??= []).Add(item.ClientHandle);
+            }
+            // SDS-EMAP-127 — Server-rejected watch item logged at Error
+            else if (_euromapSession?.TryForgetRejectedWatch(item.Name) == true)
+            {
+                OpcUaLog.ModelWatchRejected(logger, DeviceName);
             }
         }
 
@@ -985,7 +1029,7 @@ public sealed class OpcUaConnection(
 
         _subscription = null;
         // SDS-EMAP-02 — The EUROMAP 77 part ends with the session
-        _euromapSession = null;
+        Interlocked.Exchange(ref _euromapSession, null)?.End();
         _tagsByItemName.Clear();
         _errorTagsByItemName.Clear();
         _outputDataTypes.Clear();

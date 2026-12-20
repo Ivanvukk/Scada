@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.11.0
+version: 0.13.0
 last_updated: 2026-12-20
 ---
 
@@ -26,8 +26,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **Companion namespaces:** `http://opcfoundation.org/UA/DI/`, `http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/`, and `http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/`.
 - **Namespace URI addressing** [PROPOSED]**:** a tag address that names a namespace by its URI instead of by its session-specific index.
 - **Browse path** [PROPOSED]**:** a tag address made of browse names, starting at an IMM interface.
-- **Container:** one of the objects named Moulds, InjectionUnits, PowerUnits, or TemperatureZones of an IMM interface.
-- **Placeholder instance:** an object such as Mould_<n>, InjectionUnit_<n>, a temperature zone, or a power unit, which is present only where the machine has that part.
+- **Container:** one of the objects named Moulds, InjectionUnits, or PowerUnits of an IMM interface.
+- **Placeholder instance:** an object such as Mould_<n>, InjectionUnit_<n>, a temperature zone under an injection unit or a mould, or a power unit, which is present only where the machine has that part.
 - **Facet:** a part of the EUROMAP 77 profile. Basic is mandatory. Jobs and ProductionDatasetManagement are optional. The server lists its facets in ServerProfileArray of its ServerCapabilities.
 - **Structure value:** a value of a custom structured data type defined by the server.
 - **Enumeration value:** a value of an enumerated data type, with an integer and a name.
@@ -69,7 +69,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-EMAP-03.1** When a session is established, the service shall find every IMM interface under the DeviceSet object of the server.
 - **FDS-EMAP-03.2** The service shall treat an instance of a subtype of IMM_MES_InterfaceType as an IMM interface.
 - **FDS-EMAP-03.3** For each IMM interface found, the service shall read its MachineInformation.
-- **FDS-EMAP-03.4** For each IMM interface found, the service shall list its present moulds, injection units, power units, and temperature zones.
+- ~~**FDS-EMAP-03.4** For each IMM interface found, the service shall list its present moulds, injection units, power units, and temperature zones.~~ Removed in 0.12.0 — TemperatureZones exists only under injection units and moulds. Replaced by 03.12 and 03.13.
 - **FDS-EMAP-03.5** When listing placeholder instances, the service shall treat a mould or an injection unit whose IsPresent value is false as not present.
 - **FDS-EMAP-03.6** When a session is established, the service shall read the facets of the server from ServerProfileArray.
 - **FDS-EMAP-03.7** When the server announces a model change for a container of an IMM interface, the service shall repeat the discovery of that IMM interface.
@@ -77,6 +77,9 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - ~~**FDS-EMAP-03.9** If the server has no IMM interface, then the service shall log an entry at severity Warning naming the device.~~ Removed in 0.1.0 — not yet accepted by the owner, proposed as a suggestion.
 - **FDS-EMAP-03.10** When discovery of the IMM interfaces completes, the service shall send a Discovery result message to ManagementService.
 - **FDS-EMAP-03.11** While the message broker is unavailable, the service shall drop each Discovery result message, as it does for tag values.
+- **FDS-EMAP-03.12** For each IMM interface found, the service shall list its present moulds, injection units, and power units.
+- **FDS-EMAP-03.13** For each present injection unit and mould, the service shall list its temperature zones, each named by the unit name and the zone name, as in `InjectionUnit_1/TemperatureZone_1`.
+- **FDS-EMAP-03.14** If the service cannot monitor the model changes or the NodeVersion of a container, then the service shall log an entry at severity Error naming the device.
 
 ### FDS-EMAP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
@@ -209,6 +212,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - Role check for method calls — not in this version, owner decision 2026-12-16.
 - User confirmation and the audit trail record of a method call — done on the requester's side as for writes (URS-SYS-08, SYS-18).
 - Events and method calls in opc-ua-device.fds.md Out of scope — this FDS lifts them for devices with interface profile EUROMAP 77 only.
+- Watching an IMM interface or container that first appears in a repeated discovery — owner decision 2026-12-20, it is picked up at the next session.
 
 ## Open questions
 
@@ -232,6 +236,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.13.0 2026-12-20 @ivu — Owner decisions: rejected model change or NodeVersion monitoring logged at Error (03.14), new IMM interfaces and containers not watched until the next session (Out of scope).
+- 0.12.0 2026-12-20 @ivu — Owner decision: TemperatureZones is not a container, Container and Placeholder instance terms adjusted, 03.4 struck and replaced by 03.12, 03.13.
 - 0.11.0 2026-12-20 @ivu — Owner decisions: SDS Q-05 rejection reasons (07.13, 07.14), Q-06 watchdog lifetime and Q-13 watchdog time source (12.5 … 12.8, 12.2 and 12.3 struck), file transfer on hold (08, 11.7, intro). 12.5 activates on a Good call only.
 - 0.10.0 2026-12-20 @ivu — Owner decisions: Container term names the four objects (SDS Q-03), Enumeration JSON keys `{ "value", "name" }` (04.12).
 - 0.9.0 2026-12-17 @ivu — Owner decisions from SDS Q-02, Q-03, Q-04, Q-08: browse path syntax (02.6, 02.7), Container term (03.7, 03.8), OptionSet and MultiState JSON (04.5, 04.6, 04.9), transient messages (03.11, 05.15).

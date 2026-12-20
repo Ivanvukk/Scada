@@ -234,4 +234,14 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 21, Level = LogLevel.Error,
         Message = "Tag {TagName} ({TagId}) has browse path address {Address}, which does not lead to exactly one node")]
     public static partial void BrowsePathNotResolved(ILogger logger, string tagName, Guid tagId, string address);
+
+    /// <summary>
+    /// Logs a model change or NodeVersion item that cannot be monitored.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-EMAP-127 — Error for an unmonitored model change or NodeVersion
+    [LoggerMessage(EventId = 22, Level = LogLevel.Error,
+        Message = "Device {DeviceName} cannot monitor the model changes or the NodeVersion of a container")]
+    public static partial void ModelWatchRejected(ILogger logger, string deviceName);
 }

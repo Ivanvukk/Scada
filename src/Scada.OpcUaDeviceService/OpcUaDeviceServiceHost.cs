@@ -82,6 +82,10 @@ public static class OpcUaDeviceServiceHost
         builder.Services.AddSingleton<IDeviceStatePublisher>(sp => sp.GetRequiredService<DeviceStatePublisher>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceStatePublisher>());
 
+        // SDS-EMAP-31 — Discovery result publisher for the EUROMAP 77 sessions
+        builder.Services.AddSingleton<DiscoveryResultPublisher>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscoveryResultPublisher>());
+
         // SDS-OPC-91 — Pipeline with its value and Bad readers
         builder.Services.AddSingleton<TagValuePipeline>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TagValuePipeline>());

@@ -30,7 +30,9 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         var environment = new HostingEnvironment { ContentRootPath = Path.GetTempPath() };
         var applicationFactory = new OpcUaApplicationFactory(environment, Options.Create(new OpcUaOptions()), telemetry, _factory.Time);
         return new OpcUaConnection(applicationFactory, new OpcUaUserIdentityFactory(credentials ?? new FakeCredentialProvider()), telemetry,
-            pipeline, _factory.Filter, time ?? _factory.Time, logger ?? NullLogger<OpcUaConnection>.Instance);
+            pipeline, _factory.Filter, time ?? _factory.Time,
+            new DiscoveryResultPublisher(Options.Create(new RabbitMqOptions()), _factory.Time, NullLogger<DiscoveryResultPublisher>.Instance),
+            logger ?? NullLogger<OpcUaConnection>.Instance);
     }
 
     private async Task StartAsync(TagValuePipeline pipeline)
