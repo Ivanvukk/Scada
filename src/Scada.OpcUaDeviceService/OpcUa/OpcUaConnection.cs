@@ -8,6 +8,7 @@ using MonitoredItemOptions = Opc.Ua.Client.Subscriptions.MonitoredItems.Monitore
 using SubscriptionOptions = Opc.Ua.Client.Subscriptions.SubscriptionOptions;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.Processing;
 
@@ -436,8 +437,8 @@ public sealed class OpcUaConnection(
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // SDS-OPC-15, SDS-OPC-169, SDS-OPC-170 — Invalid tag goes to the tag-error path
-        if (TagError(tag) is { } reason)
+        // SDS-OPC-15, SDS-OPC-169, SDS-OPC-170, SDS-OPC-361 — Invalid tag goes to the tag-error path
+        if (TagValidator.Validate(tag) is { } reason)
         {
             OpcUaLog.TagInvalid(logger, DeviceName, tag.Name, tag.Id, reason);
             PublishTagError(tag);
@@ -454,7 +455,7 @@ public sealed class OpcUaConnection(
         // SDS-OPC-73, SDS-OPC-75 — Unparsable address is logged and sent to tag-error path
         try
         {
-            nodeId = ParseAddress(tag.Address);
+            nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
         }
         catch (Exception ex)
         {
@@ -485,24 +486,6 @@ public sealed class OpcUaConnection(
             OpcUaLog.MonitoredItemRejected(logger, DeviceName, tag.Name, tag.Id, StatusCodes.BadMonitoredItemIdInvalid);
             PublishTagError(tag);
         }
-    }
-
-    /// <summary>
-    /// Parses a tag address, converting an <c>nsu=</c> address with the namespace table of the current session.
-    /// </summary>
-    /// <param name="address">Configured tag address.</param>
-    /// <returns>The node id, or <see cref="NodeId.Null"/> when the namespace URI is not in the namespace table.</returns>
-    /// <exception cref="ServiceResultException">The address cannot be parsed.</exception>
-    private NodeId ParseAddress(string address)
-    {
-        if (!TagAddressResolver.IsNamespaceUriAddress(address))
-        {
-            return NodeId.Parse(address);
-        }
-
-        var parsed = TagAddressResolver.ParseNamespaceUriAddress(address);
-        // SDS-EMAP-14 — Namespace URI to the index of the current session
-        return ExpandedNodeId.ToNodeId(parsed, NamespaceUris!);
     }
 
     /// <summary>
@@ -542,44 +525,17 @@ public sealed class OpcUaConnection(
     public async Task<StatusCode> WriteAsync(Tag tag, Variant value, CancellationToken cancellationToken)
     {
         var session = Volatile.Read(ref _session) ?? throw new InvalidOperationException($"Device {DeviceName} has no open session.");
-        var write = new WriteValue { NodeId = NodeId.Parse(tag.Address), AttributeId = Attributes.Value, Value = new DataValue(value) };
+        // SDS-OPC-352, SDS-EMAP-105 — Address resolved over the session namespace table
+        var nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
+        // SDS-OPC-353 — Unresolved address throws as with no session
+        if (nodeId.IsNull)
+        {
+            throw new InvalidOperationException($"Device {DeviceName} tag {tag.Name} address {tag.Address} does not resolve in the current session.");
+        }
+
+        var write = new WriteValue { NodeId = nodeId, AttributeId = Attributes.Value, Value = new DataValue(value) };
         var response = await session.WriteAsync(null!, new[] { write }, cancellationToken);
         return response.Results[0];
-    }
-
-    /// <summary>
-    /// Returns why a tag cannot be monitored, or <c>null</c> when it is valid.
-    /// </summary>
-    /// <param name="tag">Active tag.</param>
-    /// <returns>The reason, or <c>null</c>.</returns>
-    internal static string? TagError(Tag tag)
-    {
-        // SDS-OPC-15 — Scan rate above 0 and deadband not negative
-        if (tag.ScanRate <= 0)
-        {
-            return "ScanRate must be greater than 0.";
-        }
-
-        if (tag.Deadband < 0)
-        {
-            return "Deadband must not be negative.";
-        }
-
-        // SDS-OPC-170 — All four range limits or none
-        var limits = (tag.RawMin.HasValue ? 1 : 0) + (tag.RawMax.HasValue ? 1 : 0)
-            + (tag.ScaledMin.HasValue ? 1 : 0) + (tag.ScaledMax.HasValue ? 1 : 0);
-        if (limits is > 0 and < 4)
-        {
-            return "RawMin, RawMax, ScaledMin, and ScaledMax must be set together.";
-        }
-
-        // SDS-OPC-169 — RawMin must differ from RawMax
-        if (tag.RawMin is { } rawMin && tag.RawMax is { } rawMax && rawMin.Equals(rawMax))
-        {
-            return "RawMin must differ from RawMax.";
-        }
-
-        return null;
     }
 
     // SDS-OPC-74, SDS-OPC-283 — Tag-error path without awaiting the confirmation

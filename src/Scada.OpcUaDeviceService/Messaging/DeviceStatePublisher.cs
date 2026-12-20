@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
+using Scada.OpcUaDeviceService.Configuration;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
@@ -20,12 +21,10 @@ public sealed class DeviceStatePublisher(
     // SDS-OPC-132 — Heartbeat every 500 ms
     internal static readonly TimeSpan HeartbeatPeriod = TimeSpan.FromMilliseconds(500);
 
-    private static readonly TimeSpan ConnectRetryDelay = TimeSpan.FromMilliseconds(5000);
-
     // SDS-OPC-300 — Capacity of the change queue
     internal const int ChangeQueueCapacity = 100;
 
-    private readonly Guid _deviceId = Guid.TryParse(configuration[ManagementMessageConsumer.DeviceIdKey], out var id) ? id : Guid.Empty;
+    private readonly Guid _deviceId = DeviceIdConfiguration.TryRead(configuration, out var id) ? id : Guid.Empty;
     // SDS-OPC-300 — Bounded change queue dropping the oldest change
     private readonly Channel<DeviceStateMessage> _changes = Channel.CreateBounded<DeviceStateMessage>(
         new BoundedChannelOptions(ChangeQueueCapacity) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = false });
@@ -100,7 +99,7 @@ public sealed class DeviceStatePublisher(
     {
         if (_deviceId == Guid.Empty)
         {
-            logger.LogError("Config key {Key} holds no device id, so no device state is published", ManagementMessageConsumer.DeviceIdKey);
+            logger.LogError("Config key {Key} holds no device id, so no device state is published", DeviceIdConfiguration.Key);
             return;
         }
 
@@ -117,36 +116,17 @@ public sealed class DeviceStatePublisher(
         await connecting;
     }
 
+    // SDS-OPC-350 — Retry the connection every 5000 ms
     private async Task ConnectWithRetryAsync(CancellationToken stoppingToken)
     {
-        // SDS-OPC-336 — Heartbeat of 10 s
-        var factory = new ConnectionFactory { Uri = options.Value.Uri, AutomaticRecoveryEnabled = true, RequestedHeartbeat = RabbitMqOptions.RequestedHeartbeat };
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                await ConnectAsync(factory, stoppingToken);
-                return;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Connecting the device state publisher to the message broker failed, retrying in {Delay} ms",
-                    ConnectRetryDelay.TotalMilliseconds);
-            }
-
-            try
-            {
-                await Task.Delay(ConnectRetryDelay, timeProvider, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
+        // SDS-OPC-336, SDS-OPC-349 — Recovering connection with a 10 s heartbeat
+        var factory = BrokerConnection.CreateFactory(options.Value);
+        await BrokerConnection.RetryUntilSucceededAsync(
+            ct => ConnectAsync(factory, ct),
+            ex => logger.LogError(ex, "Connecting the device state publisher to the message broker failed, retrying in {Delay} ms",
+                BrokerConnection.RetryDelay.TotalMilliseconds),
+            timeProvider,
+            stoppingToken);
     }
 
     private async Task ConnectAsync(ConnectionFactory factory, CancellationToken cancellationToken)

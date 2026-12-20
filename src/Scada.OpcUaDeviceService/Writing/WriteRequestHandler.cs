@@ -82,8 +82,8 @@ public sealed class WriteRequestHandler(OpcUaDeviceWorker worker, TimeProvider t
             return WriteRejectReason.ReadOnly;
         }
 
-        // SDS-OPC-112 — Device not Connected
-        if (worker.State != DeviceState.Connected || worker.Connection is not { } connection)
+        // SDS-OPC-112, SDS-OPC-359 — Device not Connected
+        if (worker.State != DeviceState.Connected || worker.TagWriter is not { } connection)
         {
             return WriteRejectReason.NotConnected;
         }
@@ -153,8 +153,8 @@ public sealed class WriteRequestHandler(OpcUaDeviceWorker worker, TimeProvider t
     private async Task DispatchOneAsync(WriteJob job, CancellationToken cancellationToken)
     {
         var tag = job.Tag!;
-        // SDS-OPC-120 — Send only after Pending to Dispatched succeeded
-        if (worker.Connection is not { } connection || !job.TryDispatch())
+        // SDS-OPC-120, SDS-OPC-359 — Send only after Pending to Dispatched succeeded
+        if (worker.TagWriter is not { } connection || !job.TryDispatch())
         {
             return;
         }

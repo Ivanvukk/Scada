@@ -28,4 +28,24 @@ internal static class TagAddressResolver
     /// <exception cref="ServiceResultException">The address is not a valid expanded node id.</exception>
     // SDS-EMAP-13 — Parse with ExpandedNodeId.Parse
     public static ExpandedNodeId ParseNamespaceUriAddress(string address) => ExpandedNodeId.Parse(address);
+
+    /// <summary>
+    /// Resolves a tag address to a node id, converting an <c>nsu=</c> address with the given namespace table.
+    /// </summary>
+    /// <param name="address">Configured tag address.</param>
+    /// <param name="namespaceUris">Namespace table of the current session.</param>
+    /// <returns>The node id, or <see cref="NodeId.Null"/> when the namespace URI is not in the namespace table.</returns>
+    /// <exception cref="ServiceResultException">The address cannot be parsed.</exception>
+    // SDS-OPC-72, SDS-OPC-352, SDS-EMAP-105 — One resolver for monitoring and writing
+    public static NodeId Resolve(string address, NamespaceTable namespaceUris)
+    {
+        if (!IsNamespaceUriAddress(address))
+        {
+            return NodeId.Parse(address);
+        }
+
+        var parsed = ParseNamespaceUriAddress(address);
+        // SDS-EMAP-14 — Namespace URI to the index of the current session
+        return ExpandedNodeId.ToNodeId(parsed, namespaceUris);
+    }
 }

@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using Scada.OpcUaDeviceService.Configuration;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
@@ -17,14 +18,6 @@ public sealed class ManagementMessageConsumer(
     TimeProvider timeProvider,
     ILogger<ManagementMessageConsumer> logger) : BackgroundService
 {
-    /// <summary>
-    /// Config key of the served device id.
-    /// </summary>
-    // SDS-OPC-03 — Device id from Device:Id, set by Device__Id
-    internal const string DeviceIdKey = "Device:Id";
-
-    private static readonly TimeSpan ConnectRetryDelay = TimeSpan.FromMilliseconds(5000);
-
     private IConnection? _connection;
     private IChannel? _channel;
 
@@ -77,39 +70,21 @@ public sealed class ManagementMessageConsumer(
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!Guid.TryParse(configuration[DeviceIdKey], out var deviceId))
+        if (!DeviceIdConfiguration.TryRead(configuration, out var deviceId))
         {
-            logger.LogError("Config key {Key} holds no device id, so no management messages are consumed", DeviceIdKey);
+            logger.LogError("Config key {Key} holds no device id, so no management messages are consumed", DeviceIdConfiguration.Key);
             return;
         }
 
-        // SDS-OPC-336 — Heartbeat of 10 s
-        var factory = new ConnectionFactory { Uri = options.Value.Uri, AutomaticRecoveryEnabled = true, RequestedHeartbeat = RabbitMqOptions.RequestedHeartbeat };
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                await ConsumeAsync(factory, MessageContracts.DeviceQueue(deviceId), stoppingToken);
-                return;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Consuming management messages failed, retrying in {Delay} ms", ConnectRetryDelay.TotalMilliseconds);
-            }
-
-            try
-            {
-                await Task.Delay(ConnectRetryDelay, timeProvider, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
+        // SDS-OPC-336, SDS-OPC-349 — Recovering connection with a 10 s heartbeat
+        var factory = BrokerConnection.CreateFactory(options.Value);
+        var queue = MessageContracts.DeviceQueue(deviceId);
+        // SDS-OPC-350 — Retry consuming every 5000 ms
+        await BrokerConnection.RetryUntilSucceededAsync(
+            ct => ConsumeAsync(factory, queue, ct),
+            ex => logger.LogError(ex, "Consuming management messages failed, retrying in {Delay} ms", BrokerConnection.RetryDelay.TotalMilliseconds),
+            timeProvider,
+            stoppingToken);
     }
 
     // SDS-OPC-29 — Consume the device queue with manual acknowledgement

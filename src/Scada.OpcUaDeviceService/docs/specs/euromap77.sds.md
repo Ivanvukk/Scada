@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
+version: 0.3.1
 last_updated: 2026-12-16
 ---
 
@@ -48,7 +48,8 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 
 - **SDS-EMAP-13** (FDS-EMAP-01.1) `TagAddressResolver` [PROPOSED] shall parse a `Tag.Address` that starts with `nsu=` using `ExpandedNodeId.Parse`.
 - **SDS-EMAP-14** (FDS-EMAP-01.2) `AddTagAsync` shall convert each parsed address to a `NodeId` with `ExpandedNodeId.ToNodeId` over the namespace table of the current session, in every `ConnectAsync`.
-- **SDS-EMAP-15** (FDS-EMAP-01.3) If `ExpandedNodeId.ToNodeId` returns null, then `AddTagAsync` shall send the tag to the tag-error path of SDS-OPC-74.
+- **SDS-EMAP-105** (FDS-EMAP-01.1, 01.2) `OpcUaConnection.WriteAsync` shall resolve the tag address with `TagAddressResolver.Resolve` over the namespace table of the current session, as `AddTagAsync` does (see SDS-OPC-352).
+- **SDS-EMAP-15** (FDS-EMAP-01.3) If `ExpandedNodeId.ToNodeId` returns `NodeId.Null`, then `AddTagAsync` shall send the tag to the tag-error path of SDS-OPC-74.
 - **SDS-EMAP-16** (FDS-EMAP-01.4) If the namespace URI is missing, then `OpcUaLog.NamespaceUriMissing` [PROPOSED] shall log an Error with `{TagName}`, `{TagId}`, and `{Address}`.
 - **SDS-EMAP-17** (FDS-EMAP-01.5, 02.5) After the tag-error path, `AddTagAsync` shall return without throwing, as SDS-OPC-73, so the other active tags are added.
 - **SDS-EMAP-18** (FDS-EMAP-02.1) `TagAddressResolver` shall resolve a browse path address (syntax in Q-02) with `ISession.TranslateBrowsePathsToNodeIdsAsync`, starting at the DeviceSet object with the IMM interface name as first element.
@@ -200,6 +201,7 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 
 ## Changelog
 
+- 0.3.1 2026-12-17 @ivu — Refactoring R2: write path resolves addresses like monitoring (105), SDS-EMAP-15 names `NodeId.Null`, no behaviour change.
 - 0.3.0 2026-12-16 @ivu — Phases per owner decision: 04, 05 tagged, 75 and 98 split into 99 to 104, no other design change.
 - 0.2.0 2026-12-16 @ivu — Phase tags (four phases, phase 4 optional) added to group headings and to lines of later phases, no design change.
 - 0.1.1 2026-12-16 @ivu — NodeSet and SDK check by the main session: Q-01 and Q-11 resolved, Q-13 added (no watchdog time variable).

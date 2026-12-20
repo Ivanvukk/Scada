@@ -152,5 +152,5 @@ public static class OpcUaDeviceServiceHost
     // SDS-OPC-261 — Resource attribute scada.device.id from Device:Id
     internal static ResourceBuilder ConfigureResource(ResourceBuilder resource, IConfiguration configuration) => resource
         .AddService(OpcUaDeviceMetrics.MeterName)
-        .AddAttributes([new KeyValuePair<string, object>(DeviceIdAttribute, configuration[ManagementMessageConsumer.DeviceIdKey] ?? string.Empty)]);
+        .AddAttributes([new KeyValuePair<string, object>(DeviceIdAttribute, configuration[DeviceIdConfiguration.Key] ?? string.Empty)]);
 }

@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
-using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using Opc.Ua;
@@ -124,49 +122,27 @@ public sealed class TagValuePipeline : BackgroundService
     /// <param name="publishTime">Publish time of the notification, used when the value has no source timestamp.</param>
     /// <param name="receivedAt">UTC time at which the notification was received.</param>
     /// <returns>The value to queue, or <c>null</c> when change filtering suppresses it.</returns>
-    // SDS-OPC-91 — Convert, change-filter, and scale in that order
+    // SDS-OPC-91, SDS-OPC-363 — Convert, change-filter, and scale in that order
     public QueuedTagValue? Process(Tag tag, DataValue value, DateTime publishTime, DateTime receivedAt)
     {
-        var quality = OpcUaMapper.ToQuality(value.StatusCode);
-        // SDS-OPC-79, SDS-OPC-98 — Source timestamp or publish time, in UTC
-        var timestamp = ToUtc(value.SourceTimestamp.IsNull ? publishTime : value.SourceTimestamp.ToDateTime());
+        // SDS-OPC-363 — Pure processing in TagValueProcessor
+        var evaluation = TagValueProcessor.Evaluate(tag, value, publishTime);
 
-        // SDS-OPC-90 — Conversion failure becomes Bad with no value
-        if (!TagValueConverter.TryConvert(value.WrappedValue, tag.DataType, out var converted))
+        // SDS-OPC-347 — One Warning per tag for an unconvertible structure
+        if (evaluation.StructureNotConvertible && _structureWarned.TryAdd(tag.Id, true))
         {
-            converted = null;
-            quality = Quality.Bad;
-            // SDS-OPC-347 — One Warning per tag for an unconvertible structure
-            if (TagValueConverter.ContainsStructure(value.WrappedValue) && _structureWarned.TryAdd(tag.Id, true))
-            {
-                OpcUaLog.StructureNotConvertible(_logger, DeviceName, tag.Name, tag.Id);
-            }
-        }
-
-        // SDS-OPC-326 — JSON value with a configured range is a conversion failure
-        if (converted is JsonNode && (tag.RawMin.HasValue || tag.RawMax.HasValue || tag.ScaledMin.HasValue || tag.ScaledMax.HasValue))
-        {
-            converted = null;
-            quality = Quality.Bad;
-        }
-
-        // SDS-OPC-255 — Non-finite scaled value is a conversion failure
-        if (!TryScale(tag, converted, out var scaled))
-        {
-            converted = null;
-            scaled = null;
-            quality = Quality.Bad;
+            OpcUaLog.StructureNotConvertible(_logger, DeviceName, tag.Name, tag.Id);
         }
 
         // SDS-OPC-104 — Keep the current value of every tag
-        _current[tag.Id] = new CurrentValue(tag, converted, quality, timestamp);
+        _current[tag.Id] = new CurrentValue(tag, evaluation.Value, evaluation.Quality, evaluation.Timestamp);
 
-        if (!_deadbandFilter.ShouldSend(tag, converted, quality))
+        if (!_deadbandFilter.ShouldSend(tag, evaluation.Value, evaluation.Quality))
         {
             return null;
         }
 
-        return new QueuedTagValue(new TagValueChanged(tag.Id, scaled, quality, timestamp), receivedAt);
+        return new QueuedTagValue(new TagValueChanged(tag.Id, evaluation.ScaledValue, evaluation.Quality, evaluation.Timestamp), receivedAt);
     }
 
     /// <summary>
@@ -237,7 +213,7 @@ public sealed class TagValuePipeline : BackgroundService
             return Task.CompletedTask;
         }
 
-        var badTimestamp = ToUtc(timestamp);
+        var badTimestamp = TagValueProcessor.ToUtc(timestamp);
         var publishedAt = _timeProvider.GetUtcNow().UtcDateTime;
         List<TagValueChanged>? messages = null;
         foreach (var tag in tags)
@@ -282,13 +258,13 @@ public sealed class TagValuePipeline : BackgroundService
     // SDS-OPC-237 — Broker outage sets the broker-down flag
     private void OnBrokerUnavailable() => Volatile.Write(ref _brokerDown, 1);
 
-    // SDS-OPC-103, SDS-OPC-232 — Scale and queue every current value, bypassing DeadbandFilter
+    // SDS-OPC-103, SDS-OPC-232, SDS-OPC-364 — Scale and queue every current value, bypassing DeadbandFilter
     private void RepublishCurrentValues()
     {
         var receivedAt = _timeProvider.GetUtcNow().UtcDateTime;
         foreach (var (tagId, current) in _current)
         {
-            var message = TryScale(current.Tag, current.Value, out var scaled)
+            var message = TagValueProcessor.TryScale(current.Tag, current.Value, out var scaled)
                 ? new TagValueChanged(tagId, scaled, current.Quality, current.Timestamp)
                 : new TagValueChanged(tagId, null, Quality.Bad, current.Timestamp);
             TryWrite(new QueuedTagValue(message, receivedAt));
@@ -468,28 +444,6 @@ public sealed class TagValuePipeline : BackgroundService
             _metrics.PublishLatency((confirmedAt - received).TotalMilliseconds);
         }
     }
-
-    // SDS-OPC-91, SDS-OPC-255 — Scale numeric values, false for a non-finite result
-    private static bool TryScale(Tag tag, object? value, out object? scaled)
-    {
-        scaled = value;
-        if (value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal
-            && LinearScaler.TryScale(tag, Convert.ToDouble(value, CultureInfo.InvariantCulture), out var result))
-        {
-            scaled = result;
-            return double.IsFinite(result);
-        }
-
-        return true;
-    }
-
-    // SDS-OPC-98 — Convert any timestamp kind to UTC
-    private static DateTime ToUtc(DateTime timestamp) => timestamp.Kind switch
-    {
-        DateTimeKind.Utc => timestamp,
-        DateTimeKind.Local => timestamp.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(timestamp, DateTimeKind.Utc)
-    };
 
     /// <inheritdoc />
     public override void Dispose()

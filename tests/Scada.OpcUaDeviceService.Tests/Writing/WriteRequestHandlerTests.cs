@@ -120,6 +120,7 @@ public sealed class WriteRequestHandlerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-16.15")]
     [Trait("Requirement", "SDS-OPC-115")]
     [Trait("Requirement", "SDS-OPC-118")]
+    [Trait("Requirement", "SDS-OPC-359")]
     public async Task Write_to_an_output_tag_sends_the_converted_value_and_replies_the_server_status()
     {
         await StartConnectedAsync();
@@ -226,6 +227,7 @@ public sealed class WriteRequestHandlerTests : IAsyncDisposable
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.5")]
     [Trait("Requirement", "SDS-OPC-112")]
+    [Trait("Requirement", "SDS-OPC-359")]
     public async Task Request_while_not_connected_is_rejected_without_a_server_write()
     {
         await StartConnectedAsync();

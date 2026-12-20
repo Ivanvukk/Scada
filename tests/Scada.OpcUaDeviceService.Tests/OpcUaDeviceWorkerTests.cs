@@ -189,6 +189,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-263")]
     [Trait("Requirement", "SDS-OPC-129")]
     [Trait("Requirement", "SDS-OPC-130")]
+    [Trait("Requirement", "SDS-OPC-355")]
     public async Task Device_config_change_closes_the_session_and_reconnects_without_delay()
     {
         await StartAsync();
@@ -235,6 +236,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-208")]
     [Trait("Requirement", "SDS-OPC-209")]
     [Trait("Requirement", "SDS-OPC-214")]
+    [Trait("Requirement", "SDS-OPC-354")]
     public async Task Invalid_settings_enter_misconfigured_and_a_valid_config_starts_connecting()
     {
         _config.Configuration = new DeviceConfiguration(InvalidDevice(), []);
@@ -263,6 +265,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-134")]
     [Trait("Requirement", "SDS-OPC-184")]
     [Trait("Requirement", "SDS-OPC-208")]
+    [Trait("Requirement", "SDS-OPC-354")]
     public async Task Misconfigured_device_reloads_its_configuration_after_the_retry_delay()
     {
         _config.Configuration = new DeviceConfiguration(InvalidDevice(), []);
@@ -299,6 +302,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-17.10")]
     [Trait("Requirement", "SDS-OPC-205")]
     [Trait("Requirement", "SDS-OPC-206")]
+    [Trait("Requirement", "SDS-OPC-357")]
     public async Task Missing_credential_is_misconfigured_and_never_connects()
     {
         var device = FakeDeviceConfigurationProvider.ValidDevice();
@@ -359,6 +363,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Fact]
     [Trait("Requirement", "FDS-OPC-17.10")]
     [Trait("Requirement", "SDS-OPC-206")]
+    [Trait("Requirement", "SDS-OPC-357")]
     public async Task Credential_exception_from_connecting_is_misconfigured_not_faulted()
     {
         NextConnection = () => new FakeOpcUaConnection { ConnectFailure = new CredentialException("PLC_1", "Password") };
@@ -422,6 +427,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-135")]
     [Trait("Requirement", "SDS-OPC-184")]
     [Trait("Requirement", "SDS-OPC-291")]
+    [Trait("Requirement", "SDS-OPC-354")]
     public async Task Load_failure_without_a_loaded_configuration_enters_faulted_and_retries_after_5000_ms()
     {
         _config.Failure = new HttpRequestException("ManagementService unreachable");
@@ -604,6 +610,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-05.4")]
     [Trait("Requirement", "FDS-OPC-17.22")]
     [Trait("Requirement", "SDS-OPC-285")]
+    [Trait("Requirement", "SDS-OPC-354")]
     public async Task Stop_command_in_the_retry_wait_after_a_failed_load_enters_stopped()
     {
         _config.Failure = new HttpRequestException("ManagementService unreachable");
@@ -928,6 +935,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-293")]
     [Trait("Requirement", "SDS-OPC-133")]
     [Trait("Requirement", "SDS-OPC-141")]
+    [Trait("Requirement", "SDS-OPC-355")]
     public async Task Failed_device_config_reload_keeps_the_connection_and_state_and_retries_after_the_retry_delay()
     {
         await StartAsync();
@@ -1162,6 +1170,8 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-295")]
     [Trait("Requirement", "SDS-OPC-285")]
     [Trait("Requirement", "SDS-OPC-302")]
+    [Trait("Requirement", "SDS-OPC-355")]
+    [Trait("Requirement", "SDS-OPC-356")]
     public async Task Stop_command_is_handled_while_a_reload_is_unanswered()
     {
         await StartAsync();
@@ -1189,6 +1199,8 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-17.22")]
     [Trait("Requirement", "SDS-OPC-295")]
     [Trait("Requirement", "SDS-OPC-285")]
+    [Trait("Requirement", "SDS-OPC-355")]
+    [Trait("Requirement", "SDS-OPC-356")]
     public async Task Stop_command_is_handled_while_connecting_with_an_unanswered_reload()
     {
         var connectGate = new TaskCompletionSource();
@@ -1203,6 +1215,47 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
 
         await EventuallyState(DeviceState.Stopped);
         Assert.Single(_connections);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-05.2")]
+    [Trait("Requirement", "FDS-OPC-05.4")]
+    [Trait("Requirement", "SDS-OPC-356")]
+    [Trait("Requirement", "SDS-OPC-294")]
+    public async Task Stop_command_during_an_unanswered_tag_reload_stops_and_applies_no_tags()
+    {
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+        _config.Gate = new TaskCompletionSource().Task;
+        Send(DeviceCommand.TagConfig);
+        await Eventually(() => _config.LoadCount == 2);
+
+        Send(DeviceCommand.Stop);
+
+        await EventuallyState(DeviceState.Stopped);
+        Assert.Equal(1, LastConnection.CloseCount);
+        Assert.Empty(LastConnection.AppliedTags);
+        Assert.Single(_connections);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-19.1")]
+    [Trait("Requirement", "SDS-OPC-133")]
+    [Trait("Requirement", "SDS-OPC-354")]
+    public async Task Start_command_after_a_failed_load_is_ignored_without_a_log_entry()
+    {
+        _config.Failure = new HttpRequestException("ManagementService unreachable");
+        await StartAsync();
+        await EventuallyState(DeviceState.Faulted);
+        Assert.Equal(FiveSeconds, await _time.NextTimerAsync());
+
+        Send(DeviceCommand.Start);
+        _config.Failure = null;
+        Send(DeviceCommand.DeviceConfig);
+
+        await EventuallyState(DeviceState.Connected);
+        Assert.Equal(2, _config.LoadCount);
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("ignored"));
     }
 
     [Fact]

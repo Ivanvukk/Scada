@@ -20,6 +20,9 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
     private static readonly DateTime MaxDateTime = new(9999, 12, 31, 23, 59, 59, DateTimeKind.Utc);
     private static readonly string LongText = new('x', 1000);
 
+    /// <summary>How far the publish time may lie from the time the test received the value: server, service, and broker latency.</summary>
+    private static readonly TimeSpan PublishTimeTolerance = TimeSpan.FromMilliseconds(500);
+
     // Each server type is read as the tag type that holds its full range. UInt64 has none among the integer
     // tag types, so it is read as String. DateTime is published as an ISO 8601 UTC string (FDS-OPC-14.14).
     private static ScalarCase Case(string node) => node switch
@@ -333,9 +336,9 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
         var withoutSource = await run.WriteAndExpectAsync(tag, "Scalar.Int32", new DataValue(new Variant(552)), Quality.Good, 552);
 
         Assert.Equal(source, ParseUtc(withSource.Timestamp));
-        // Within 1 publishing interval (100 ms) of the time the test received it.
+        // Near the time the test received it. Still rules out a missing timestamp and the earlier write's source timestamp.
         var difference = withoutSource.ReceivedAt.UtcDateTime - ParseUtc(withoutSource.Timestamp);
-        Assert.InRange(difference.TotalMilliseconds, -100, 100);
+        Assert.InRange(difference, -PublishTimeTolerance, PublishTimeTolerance);
     }
 
     private static DateTime ParseUtc(string timestamp)

@@ -874,6 +874,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     [Trait("Requirement", "SDS-OPC-346")]
     [Trait("Requirement", "SDS-OPC-347")]
     [Trait("Requirement", "SDS-OPC-348")]
+    [Trait("Requirement", "SDS-OPC-363")]
     public void Unconvertible_structure_logs_one_warning_naming_the_tag_the_first_time_per_tag()
     {
         var pipeline = _factory.Create();
@@ -901,6 +902,7 @@ public sealed class TagValuePipelineTests : IAsyncDisposable
     [Fact]
     [Trait("Requirement", "FDS-OPC-14.24")]
     [Trait("Requirement", "SDS-OPC-347")]
+    [Trait("Requirement", "SDS-OPC-363")]
     public void Conversion_failure_without_a_structure_logs_no_structure_warning()
     {
         var pipeline = _factory.Create();
