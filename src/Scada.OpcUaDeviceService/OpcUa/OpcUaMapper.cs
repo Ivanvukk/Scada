@@ -48,6 +48,18 @@ public static class OpcUaMapper
             || statusCode == StatusCodes.BadUserSignatureInvalid;
 
     /// <summary>
+    /// Reports whether a failed condition refresh means that the server does not support it.
+    /// </summary>
+    /// <param name="statusCode">Status code of the failed ConditionRefresh call.</param>
+    /// <returns><c>true</c> for BadNotSupported, BadNotImplemented, BadMethodInvalid, or BadNodeIdUnknown.</returns>
+    // SDS-CMP-132 — Status codes of an unsupported condition refresh
+    internal static bool IsConditionRefreshNotSupported(StatusCode statusCode)
+        => statusCode == StatusCodes.BadNotSupported
+            || statusCode == StatusCodes.BadNotImplemented
+            || statusCode == StatusCodes.BadMethodInvalid
+            || statusCode == StatusCodes.BadNodeIdUnknown;
+
+    /// <summary>
     /// Reports whether an exception means that the session or its connection to the server is lost or cancelled.
     /// </summary>
     /// <param name="exception">Exception thrown by a service call.</param>

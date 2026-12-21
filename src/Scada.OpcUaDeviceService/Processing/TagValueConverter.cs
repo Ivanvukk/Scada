@@ -126,6 +126,8 @@ public static class TagValueConverter
             result = dataType switch
             {
                 DataType.Byte or DataType.Int16 or DataType.Int32 or DataType.Int64 => ToInteger(source, dataType),
+                // SDS-OPC-381 — Unsigned types take the integer path
+                DataType.UInt16 or DataType.UInt32 or DataType.UInt64 => ToInteger(source, dataType),
                 // SDS-OPC-87 — Non-integer types use Convert.ChangeType, invariant culture
                 _ => Convert.ChangeType(source, ToClrType(dataType), CultureInfo.InvariantCulture)
             };
@@ -350,6 +352,10 @@ public static class TagValueConverter
         DataType.Byte => (object)checked((byte)rounded),
         DataType.Int16 => checked((short)rounded),
         DataType.Int32 => checked((int)rounded),
+        // SDS-OPC-381 — Checked narrowing to ushort, uint, ulong
+        DataType.UInt16 => checked((ushort)rounded),
+        DataType.UInt32 => checked((uint)rounded),
+        DataType.UInt64 => checked((ulong)rounded),
         _ => checked((long)rounded)
     };
 
@@ -360,6 +366,10 @@ public static class TagValueConverter
         DataType.Byte => (object)checked((byte)rounded),
         DataType.Int16 => checked((short)rounded),
         DataType.Int32 => checked((int)rounded),
+        // SDS-OPC-381 — Checked narrowing to ushort, uint, ulong
+        DataType.UInt16 => checked((ushort)rounded),
+        DataType.UInt32 => checked((uint)rounded),
+        DataType.UInt64 => checked((ulong)rounded),
         _ => checked((long)rounded)
     };
 
@@ -371,6 +381,10 @@ public static class TagValueConverter
         DataType.Int16 => typeof(short),
         DataType.Int32 => typeof(int),
         DataType.Int64 => typeof(long),
+        // SDS-OPC-381 — Unsigned types map to ushort, uint, ulong
+        DataType.UInt16 => typeof(ushort),
+        DataType.UInt32 => typeof(uint),
+        DataType.UInt64 => typeof(ulong),
         DataType.Float => typeof(float),
         DataType.Double => typeof(double),
         DataType.String => typeof(string),

@@ -278,4 +278,26 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 25, Level = LogLevel.Error,
         Message = "Device {DeviceName} dropped an event of interface {InterfaceName} that could not be handled")]
     public static partial void EventDropped(ILogger logger, Exception exception, string deviceName, string interfaceName);
+
+    /// <summary>
+    /// Logs a condition refresh that the server does not support, after which the session continues without it.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="statusCode">Status code of the server.</param>
+    // SDS-CMP-132 — Warning for an unsupported condition refresh
+    [LoggerMessage(EventId = 26, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} does not support the condition refresh, status {StatusCode}")]
+    public static partial void ConditionRefreshNotSupported(ILogger logger, string deviceName, Opc.Ua.StatusCode statusCode);
+
+    /// <summary>
+    /// Logs a failed discovery of the companion interfaces.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="exception">Failure that ended the discovery.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-CMP-42 — Error for a failed discovery
+    [LoggerMessage(EventId = 27, Level = LogLevel.Error,
+        Message = "Discovery of the companion interfaces failed for device {DeviceName}")]
+    public static partial void DiscoveryFailed(ILogger logger, Exception exception, string deviceName);
 }

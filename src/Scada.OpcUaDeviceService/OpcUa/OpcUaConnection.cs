@@ -299,7 +299,7 @@ internal sealed class OpcUaConnection(
             if (ReportsRejectedItems(newState))
             {
                 ReportRejectedItems(subscription.MonitoredItems);
-                // SDS-CMP-69, SDS-CMP-127 — Event items checked after each apply
+                // SDS-CMP-69, SDS-CMP-127, SDS-CMP-136 — Event items checked after each apply
                 _companionSession?.CheckEventItems();
             }
 

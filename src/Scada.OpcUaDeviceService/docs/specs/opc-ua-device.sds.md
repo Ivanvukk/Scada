@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.31.0
+version: 0.32.0
 last_updated: 2026-12-21
 ---
 
@@ -21,7 +21,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **Retry delay** [PROPOSED]**:** the worker's wait before loading the configuration again after a load failure (also a failed reload with a loaded configuration, which keeps the state) or while `Misconfigured` (SDS-OPC-133, 134, 184, 208, 293).
 - **Command override** [PROPOSED]**:** the last start command (start override) or stop command (stop override) received since process start, held in memory by `OpcUaDeviceWorker`. A start override never overrides `Device.IsEnabled` false (SDS-OPC-06, 200).
 - **Configuration checks:** after each configuration load, the device type check (SDS-OPC-204), the validation of SDS-OPC-13, and the credential check (SDS-OPC-205), in that order, whether or not the device is enabled.
-- **Integer type:** `Tag.DataType` `Byte` (`System.Byte`, SDS-OPC-253), `Int16`, `Int32`, or `Int64` on reads, and a `BuiltInType` from `SByte` to `UInt64` on writes.
+- **Integer type:** `Tag.DataType` `Byte` (`System.Byte`, SDS-OPC-253), `Int16`, `Int32`, `Int64`, `UInt16`, `UInt32`, or `UInt64` on reads, and a `BuiltInType` from `SByte` to `UInt64` on writes.
 - **Non-finite value:** as in the FDS, a `float` or `double` for which `double.IsFinite` is false.
 - **Last server contact:** as in the FDS, held in `OpcUaConnection.LastServerContact` [PROPOSED].
 - **Bad publication:** one `TagValueChanged` with `Quality.Bad` and a `null` value per tag passed to `TagValuePipeline.PublishAllBadAsync` (SDS-OPC-162, 212).
@@ -263,6 +263,8 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-242** (FDS-OPC-14.9) `TagValueConverter.TryConvert` shall report a conversion failure when its `float` or `double` result is non-finite, which covers strings such as `"NaN"` and `"Infinity"`.
 - **SDS-OPC-252** (FDS-OPC-14.1) For an integer type, `TagValueConverter` shall convert a `bool` value to 1 for true and 0 for false.
 - **SDS-OPC-253** (FDS-OPC-14.1, 14.7) `TagValueConverter` shall map `DataType.Byte` to `System.Byte`, so values outside 0 to 255 are out of range.
+- **SDS-OPC-380** (FDS-OPC-14.1) `Scada.Domain.Tags.DataType` shall gain the members `UInt16`, `UInt32`, and `UInt64` after `Json`, as values 9 to 11.
+- **SDS-OPC-381** (FDS-OPC-14.1, 14.7, 14.8) `TagValueConverter` shall convert `UInt16`, `UInt32`, and `UInt64` as integer types, with checked conversion to `ushort`, `uint`, and `ulong`.
 - **SDS-OPC-269** (FDS-OPC-14.1, 14.7) The XML doc comment of `DataType.Byte` in `Scada.Domain/Tags/DataType.cs` shall change from "8-bit signed" to "8-bit unsigned (`System.Byte`, 0 to 255)".
 - **SDS-OPC-255** (FDS-OPC-14.10) When `LinearScaler.TryScale` returns a non-finite result, `TagValueProcessor.Evaluate` shall treat it as a conversion failure, which SDS-OPC-90 publishes with `Quality.Bad` and a `null` value.
 - **SDS-OPC-362** (FDS-OPC-12.1, 12.4, 14.1, 14.3, 14.10, 14.23) `TagValueProcessor.Evaluate(Tag, DataValue, DateTime)` [PROPOSED] (`Processing/TagValueProcessor.cs`, `internal static`) shall return a `readonly record struct` with converted value, scaled value, quality, timestamp, and structure-not-convertible flag (see docs/opc-ua-device-refactoring.md R5b).
@@ -514,6 +516,8 @@ Configuration response (SDS-OPC-297): `device.settings` is a JSON object written
 
 Value path: SDK callback `OnDataChangeNotificationAsync` → `TagValuePipeline.Process` (convert → filter → scale, CPU only) → `TagValuePipeline.TryWrite` (broker-down check, episode end) → value channel of `QueuedTagValue` (`DropOldest`, `itemDropped` → drop counters) → value reader → `RabbitMqTagValuePublisher.PublishBatchAsync` (batched confirms). Only broker I/O sits behind the value channel. Bad publications: `SetState` → `PublishAllBadAsync(tags, timestamp)` → priority channel → Bad reader.
 
+Watchdog stop (SDS-OPC-379): `DetachSession` sets `_watchdogStop` to null before it disposes it, so no test can observe the disposal.
+
 MonitoredTags constructor (SDS-OPC-369): `MonitoredTags(NamespaceTable namespaceUris, IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes, IAsyncTypeTable typeTree, bool readValueKinds, OpcUaSettings? settings, string deviceName, TagValuePipeline pipeline, Action<string?> unknownItem, ILogger logger)`. `readValueKinds` is true when the interface profile is not `None`.
 
 Structure type loading (SDS-OPC-321) runs before the connection state handler is attached, as the owner accepted. A loss during a long load is caught only by the silence watchdog (SDS-OPC-265).
@@ -636,3 +640,4 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.29.0 2026-12-21 @ivu — Owner decision: OpcUaConnection split, new 367 and 368, no existing line changed.
 - 0.30.0 2026-12-21 @ivu — Owner decisions, architecture review: `MonitoredTags` (new 369 … 374, 185 and 114 and Terms reworded), `AnalogItem` and publish delegate (375, 376), 352 replaced by 377 (353 reworded), `Volatile` (378), `_watchdogStop` (379).
 - 0.31.0 2026-12-21 @ivu — Implementation details from the architecture-review runs, owner decision 2026-12-21 (369, 371, 372, 376, 114, 138, Notes, `[PROPOSED]` dropped on built items).
+- 0.32.0 2026-12-21 @ivu — Owner decision 2026-12-21: unsigned data types, new SDS-OPC-380, 381, Integer type term extended, Notes entry "Watchdog stop".

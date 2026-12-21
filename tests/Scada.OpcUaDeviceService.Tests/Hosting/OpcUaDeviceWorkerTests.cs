@@ -209,7 +209,9 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-05.2")]
+    [Trait("Requirement", "FDS-OPC-23.11")]
     [Trait("Requirement", "SDS-OPC-32")]
+    [Trait("Requirement", "SDS-OPC-378")]
     public async Task Tag_config_change_applies_the_new_active_tags_without_reconnecting()
     {
         await StartAsync();
@@ -224,6 +226,11 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
         Assert.Single(_connections);
         Assert.Equal(0, LastConnection.CloseCount);
         Assert.Equal(DeviceState.Connected, Worker.State);
+
+        // The applied tags are the active tags that the next Bad publication covers.
+        Send(DeviceCommand.Stop);
+        await EventuallyState(DeviceState.Stopped);
+        await Eventually(() => BadPublishedFor(added));
     }
 
     [Fact]

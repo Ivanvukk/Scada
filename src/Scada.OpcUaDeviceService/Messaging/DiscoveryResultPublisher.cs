@@ -38,7 +38,7 @@ public sealed class DiscoveryResultPublisher(
         var interfaces = new List<DiscoveredInterface>(result.Interfaces.Count);
         foreach (var info in result.Interfaces)
         {
-            // SDS-CMP-120 — Identification members named in camelCase (ADR-0002)
+            // SDS-CMP-122 — Identification members named in camelCase (ADR-0002)
             var identification = new Dictionary<string, object?>(info.Identification.Count, StringComparer.Ordinal);
             foreach (var (name, value) in info.Identification)
             {

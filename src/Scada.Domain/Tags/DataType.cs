@@ -50,5 +50,23 @@ public enum DataType
     /// Array or structure value published as JSON.
     /// </summary>
     // SDS-OPC-324 — Json appended after String
-    Json
+    Json,
+
+    /// <summary>
+    /// 16-bit unsigned integer.
+    /// </summary>
+    // SDS-OPC-380 — Unsigned types appended after Json
+    UInt16,
+
+    /// <summary>
+    /// 32-bit unsigned integer.
+    /// </summary>
+    // SDS-OPC-380 — Unsigned types appended after Json
+    UInt32,
+
+    /// <summary>
+    /// 64-bit unsigned integer.
+    /// </summary>
+    // SDS-OPC-380 — Unsigned types appended after Json
+    UInt64
 }

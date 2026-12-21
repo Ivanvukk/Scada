@@ -338,6 +338,18 @@ public sealed class InterfaceDiscoveryTests
         Assert.IsAssignableFrom(expected, result);
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.3")]
+    [Trait("Requirement", "SDS-CMP-139")]
+    public void A_UInt64_property_above_long_MaxValue_is_converted_as_UInt64()
+    {
+        const ulong value = (ulong)long.MaxValue + 1;
+
+        Assert.True(InterfaceDiscovery.TryConvertProperty(Variant.From(value), out var result));
+
+        Assert.Equal(value, Assert.IsType<ulong>(result));
+    }
+
     public static TheoryData<Variant, Type> PropertyValues() => new()
     {
         { Variant.From(true), typeof(bool) },

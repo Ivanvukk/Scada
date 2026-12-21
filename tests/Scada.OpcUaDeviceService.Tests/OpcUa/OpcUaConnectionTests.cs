@@ -74,6 +74,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     [Fact]
     [Trait("Requirement", "FDS-OPC-04.5")]
     [Trait("Requirement", "SDS-OPC-62")]
+    [Trait("Requirement", "SDS-OPC-376")]
     public async Task Connect_creates_the_identity_from_the_factory_after_raising_connecting()
     {
         var connection = CreateConnection(_factory.Create());
@@ -186,6 +187,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     [Trait("Requirement", "FDS-OPC-23.7")]
     [Trait("Requirement", "SDS-OPC-166")]
     [Trait("Requirement", "SDS-OPC-173")]
+    [Trait("Requirement", "SDS-OPC-372")]
     public async Task Notifications_keep_alives_and_connected_set_the_last_server_contact()
     {
         var connection = CreateConnection(_factory.Create());
@@ -241,7 +243,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     {
         var connection = CreateConnection(_factory.Create());
         connection.RaiseState(DeviceState.Connected);
-        connection.StartSilenceWatchdog(TimeSpan.FromMilliseconds(2000));
+        StartWatchdog(connection, TimeSpan.FromMilliseconds(2000));
 
         await AdvanceAsync(TimeSpan.FromMilliseconds(1000));
         await connection.OnKeepAliveNotificationAsync(null!, 1, _factory.Now, default);
@@ -260,7 +262,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     {
         var connection = CreateConnection(_factory.Create());
         connection.RaiseState(DeviceState.Connected);
-        connection.StartSilenceWatchdog(TimeSpan.FromMilliseconds(2000));
+        StartWatchdog(connection, TimeSpan.FromMilliseconds(2000));
         connection.RaiseState(DeviceState.Connecting);
 
         await AdvanceAsync(TimeSpan.FromMilliseconds(5000));
@@ -276,7 +278,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     {
         var connection = CreateConnection(_factory.Create());
         connection.RaiseState(DeviceState.Connected);
-        connection.StartSilenceWatchdog(TimeSpan.FromMilliseconds(2000));
+        StartWatchdog(connection, TimeSpan.FromMilliseconds(2000));
 
         await connection.CloseAsync(CancellationToken.None);
         connection.RaiseState(DeviceState.Connected);
@@ -285,13 +287,33 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.False(connection.Completion.IsCompleted);
     }
 
-    private async Task AdvanceAsync(TimeSpan duration)
+    // Without a synchronization context, each watchdog tick runs inline in the fake time advance.
+    private static void StartWatchdog(OpcUaConnection connection, TimeSpan silenceLimit)
+        => WithoutSynchronizationContext(() => connection.StartSilenceWatchdog(silenceLimit));
+
+    private Task AdvanceAsync(TimeSpan duration)
     {
-        for (var elapsed = TimeSpan.Zero; elapsed < duration; elapsed += OpcUaConnection.SilenceCheckPeriod)
+        WithoutSynchronizationContext(() =>
         {
-            _factory.Time.Advance(OpcUaConnection.SilenceCheckPeriod);
-            await Task.Yield();
-            await Task.Delay(1);
+            for (var elapsed = TimeSpan.Zero; elapsed < duration; elapsed += OpcUaConnection.SilenceCheckPeriod)
+            {
+                _factory.Time.Advance(OpcUaConnection.SilenceCheckPeriod);
+            }
+        });
+        return Task.CompletedTask;
+    }
+
+    private static void WithoutSynchronizationContext(Action action)
+    {
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            action();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
         }
     }
 

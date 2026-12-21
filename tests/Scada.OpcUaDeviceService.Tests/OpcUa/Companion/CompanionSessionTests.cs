@@ -265,7 +265,10 @@ public sealed class CompanionSessionTests
         await Start(NewSession());
 
         Assert.Empty(_published);
-        Assert.Equal(LogLevel.Error, Assert.Single(_log.Entries).Level);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("Discovery of the companion interfaces failed", entry.Message);
+        Assert.Contains("IMM_1", entry.Message);
     }
 
     [Fact]
@@ -523,28 +526,46 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-119")]
     public async Task End_called_twice_or_during_a_discovery_throws_nothing()
     {
+        // The session's token reaches each Browse, and its WaitHandle throws once the source is disposed.
+        var idleToken = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _views.BeforeBrowse = token =>
+        {
+            idleToken.TrySetResult(token);
+            return Task.CompletedTask;
+        };
         var idle = NewSession();
         await Start(idle);
+        var idleSessionEnd = await idleToken.Task;
+        Assert.NotNull(idleSessionEnd.WaitHandle);
         idle.End();
         idle.End();
+        Assert.Throws<ObjectDisposedException>(() => idleSessionEnd.WaitHandle);
 
         var busy = NewSession();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _views.BeforeBrowse = async _ =>
+        _views.BeforeBrowse = async token =>
         {
-            entered.TrySetResult();
+            entered.TrySetResult(token);
             await release.Task;
         };
         var discovery = Start(busy);
-        await entered.Task;
+        var busySessionEnd = await entered.Task;
         busy.End();
         busy.End();
+        // The running discovery holds the gate, so End cancels without disposing.
+        Assert.True(busySessionEnd.IsCancellationRequested);
+        Assert.NotNull(busySessionEnd.WaitHandle);
         release.SetResult();
         await discovery;
+        // The discovery that held the gate disposed the resources when it ended.
+        Assert.Throws<ObjectDisposedException>(() => busySessionEnd.WaitHandle);
+        var discoveries = Discoveries;
         await busy.OnDataChange(NodeVersionItem);
         await busy.OnEvent(EventItem, ModelChange(_moulds));
+        await Start(busy);
 
+        Assert.Equal(discoveries, Discoveries);
         Assert.DoesNotContain(_log.Entries, e => e.Level == LogLevel.Error);
     }
 
@@ -611,6 +632,7 @@ public sealed class CompanionSessionTests
     [Fact]
     [Trait("Requirement", "FDS-CMP-06.1")]
     [Trait("Requirement", "SDS-CMP-69")]
+    [Trait("Requirement", "SDS-CMP-136")]
     public async Task Condition_refresh_is_called_once_only_after_the_event_items_are_created()
     {
         _subscription.CreateOnAdd = false;
@@ -651,13 +673,59 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-06.3")]
-    [Trait("Requirement", "SDS-CMP-128")]
+    [Trait("Requirement", "FDS-CMP-05.8")]
+    [Trait("Requirement", "SDS-CMP-127")]
     [Trait("Requirement", "SDS-CMP-131")]
-    public async Task Failed_condition_refresh_logs_an_error_with_its_status_and_ends_the_connection()
+    [Trait("Requirement", "SDS-CMP-138")]
+    public async Task Event_item_the_client_refused_logs_one_error_with_status_Bad_and_ends_the_connection()
+    {
+        _subscription.Refuse = true;
+
+        await Start(NewSession());
+
+        var entry = Assert.Single(_log.Entries, e => e.Message.Contains("cannot monitor the events", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("interface IMM_1", entry.Message);
+        Assert.EndsWith("status Bad [0x80000000]", entry.Message);
+        Assert.Equal(1, Volatile.Read(ref _failures));
+        Assert.Equal(0, _subscription.ConditionRefreshes);
+    }
+
+    public static TheoryData<string> NotSupportedRefreshStatuses =>
+        [nameof(StatusCodes.BadNotSupported), nameof(StatusCodes.BadNotImplemented), nameof(StatusCodes.BadMethodInvalid),
+            nameof(StatusCodes.BadNodeIdUnknown)];
+
+    private static StatusCode StatusCodeNamed(string name) => (StatusCode)typeof(StatusCodes).GetField(name)!.GetValue(null)!;
+
+    [Theory]
+    [MemberData(nameof(NotSupportedRefreshStatuses))]
+    [Trait("Requirement", "FDS-CMP-06.4")]
+    [Trait("Requirement", "SDS-CMP-132")]
+    public async Task Condition_refresh_the_server_does_not_support_logs_a_warning_and_the_session_continues(string status)
     {
         // The SDK reports a Bad result of the ConditionRefresh call as this exception.
-        _subscription.ConditionRefresh = _ => throw new ServiceResultException(StatusCodes.BadMethodInvalid);
+        _subscription.ConditionRefresh = _ => throw new ServiceResultException(StatusCodeNamed(status));
+        var session = NewSession();
+
+        await Start(session);
+        await _log.NextAsync(LogLevel.Warning);
+        await session.OnEvent(InterfaceEventItem, Fields(_logbook));
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Contains("IMM_1", entry.Message);
+        Assert.Contains(status, entry.Message);
+        Assert.Equal(0, Volatile.Read(ref _failures));
+        Assert.Single(_events);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.5")]
+    [Trait("Requirement", "SDS-CMP-133")]
+    [Trait("Requirement", "SDS-CMP-131")]
+    [Trait("Requirement", "SDS-CMP-137")]
+    public async Task Failed_condition_refresh_with_another_status_logs_an_error_with_its_status_and_ends_the_connection()
+    {
+        _subscription.ConditionRefresh = _ => throw new ServiceResultException(StatusCodes.BadInternalError);
 
         await Start(NewSession());
         await _failed.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -665,14 +733,67 @@ public sealed class CompanionSessionTests
         var entry = Assert.Single(_log.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.Contains("IMM_1", entry.Message);
-        Assert.Contains(nameof(StatusCodes.BadMethodInvalid), entry.Message);
+        Assert.Contains(nameof(StatusCodes.BadInternalError), entry.Message);
         Assert.Equal(1, _failures);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.5")]
+    [Trait("Requirement", "SDS-CMP-133")]
+    [Trait("Requirement", "SDS-CMP-131")]
+    public async Task Condition_refresh_that_throws_another_exception_logs_an_error_and_ends_the_connection()
+    {
+        _subscription.ConditionRefresh = _ => throw new InvalidOperationException("refresh broke");
+
+        await Start(NewSession());
+        await _failed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.IsType<InvalidOperationException>(entry.Exception);
+        Assert.Equal(1, _failures);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.11")]
+    [Trait("Requirement", "SDS-CMP-134")]
+    public async Task Events_are_published_in_arrival_order_when_the_first_takes_longer_to_map()
+    {
+        var firstMapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _nodeCache.FirstGetNodeDelay = firstMapped.Task;
+        var session = NewSession();
+        await Start(session);
+
+        var first = session.OnEvent(InterfaceEventItem, Fields(_logbook));
+        var second = session.OnEvent(InterfaceEventItem, Fields(_machineLogbook));
+        Assert.False(second.IsCompleted);
+        firstMapped.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(["LogbookEventType", "MachineLogbookEventType"], _events.Select(e => e.EventTypeName));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.11")]
+    [Trait("Requirement", "SDS-CMP-134")]
+    public async Task End_completes_the_event_reader_and_later_events_are_not_queued()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        session.End();
+        await session.EventReader.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(session.OnEvent(InterfaceEventItem, Fields(_logbook)).IsCompletedSuccessfully);
+        Assert.Empty(_events);
+        Assert.Empty(_log.Entries);
     }
 
     [Fact]
     [Trait("Requirement", "FDS-CMP-05.3")]
     [Trait("Requirement", "FDS-CMP-05.10")]
     [Trait("Requirement", "SDS-CMP-63")]
+    [Trait("Requirement", "SDS-CMP-135")]
     public async Task Event_of_a_subtype_of_a_profile_event_type_is_published_as_one_event_message()
     {
         var session = NewSession();
@@ -692,6 +813,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "FDS-CMP-06.2")]
     [Trait("Requirement", "SDS-CMP-62")]
     [Trait("Requirement", "SDS-CMP-63")]
+    [Trait("Requirement", "SDS-CMP-135")]
     public async Task Condition_is_published_with_the_NodeId_of_its_condition_instance()
     {
         var session = NewSession();

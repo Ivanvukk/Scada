@@ -135,7 +135,9 @@ internal sealed class InterfaceDiscovery(
             : value.TypeInfo.BuiltInType switch
             {
                 BuiltInType.Boolean => DataType.Boolean,
-                >= BuiltInType.SByte and <= BuiltInType.UInt64 => DataType.Int64,
+                // SDS-CMP-139 — UInt64 keeps values above long.MaxValue
+                BuiltInType.UInt64 => DataType.UInt64,
+                >= BuiltInType.SByte and <= BuiltInType.Int64 => DataType.Int64,
                 BuiltInType.Float => DataType.Float,
                 BuiltInType.Double => DataType.Double,
                 _ => DataType.String

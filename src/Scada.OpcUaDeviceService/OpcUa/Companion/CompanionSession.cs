@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Opc.Ua;
 using Opc.Ua.Client;
 using Opc.Ua.Client.Subscriptions;
@@ -27,6 +28,9 @@ internal sealed class CompanionSession
     private readonly ConcurrentDictionary<string, byte> _notifiedItems = new(StringComparer.Ordinal);
     // SDS-CMP-58, SDS-CMP-127 — Interface name of each event item
     private readonly ConcurrentDictionary<string, string> _eventItems = new(StringComparer.Ordinal);
+    // SDS-CMP-134 — Received events in arrival order, one reader
+    private readonly Channel<QueuedEvent> _events = Channel.CreateUnbounded<QueuedEvent>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Task _eventReader;
     private readonly InterfaceDiscovery _discovery;
     private readonly Func<DiscoveryResult, CancellationToken, ValueTask> _publish;
     private readonly Func<EventMessage, CancellationToken, ValueTask> _publishEvent;
@@ -60,7 +64,7 @@ internal sealed class CompanionSession
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="deviceName">Name of the served device.</param>
     /// <param name="onFailed">Ends the connection after an event setup failure.</param>
-    // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130 — Profile, discovery, and publish callbacks fixed at construction
+    // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137 — Profile, discovery, and publish callbacks fixed at construction
     internal CompanionSession(CompanionProfile profile, InterfaceDiscovery discovery, Func<DiscoveryResult, CancellationToken, ValueTask> publish,
         Func<EventMessage, CancellationToken, ValueTask> publishEvent, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger,
         Guid deviceId, string deviceName, Action onFailed)
@@ -76,11 +80,16 @@ internal sealed class CompanionSession
         _deviceName = deviceName;
         _onFailed = onFailed;
         _sessionEndToken = _sessionEnd.Token;
+        // SDS-CMP-134 — The one task that reads the event queue
+        _eventReader = Task.Run(ReadEventsAsync, CancellationToken.None);
     }
 
     /// <summary>The companion profile of the device.</summary>
     // SDS-CMP-04 — Profile the session's discovery uses
     internal CompanionProfile Profile { get; }
+
+    /// <summary>The event reader, which completes once <see cref="End"/> has run and the queued events are drained.</summary>
+    internal Task EventReader => _eventReader;
 
     /// <summary>
     /// Runs the first discovery in the background, adds the items that repeat it, and hands its result to the publish callback.
@@ -95,14 +104,15 @@ internal sealed class CompanionSession
     /// </summary>
     /// <param name="itemName">Name of the monitored item that delivered the event.</param>
     /// <param name="fields">Event fields, the Changes field of GeneralModelChangeEventType first.</param>
-    /// <returns>A task that completes when the discoveries it ran have ended, at once when another discovery takes the rerun. It never faults.</returns>
+    /// <returns>A task that completes when the event of an event item is handled, or when the discoveries it ran have ended,
+    /// at once when another discovery takes the rerun. It never faults.</returns>
     // SDS-CMP-36 — Repeat when a model change names a container node
     internal Task OnEvent(string? itemName, ArrayOf<Variant> fields)
     {
-        // SDS-CMP-63 — Event item events mapped off the SDK thread
+        // SDS-CMP-63, SDS-CMP-134 — Event item events queued, mapped off the SDK thread
         if (itemName is not null && _eventItems.TryGetValue(itemName, out var interfaceName))
         {
-            return Task.Run(() => HandleEventAsync(interfaceName, fields), CancellationToken.None);
+            return QueueEvent(interfaceName, fields);
         }
 
         if (itemName is null || !_watchesByItemName.TryGetValue(itemName, out var watch) || fields.Count == 0
@@ -151,6 +161,8 @@ internal sealed class CompanionSession
         }
 
         _sessionEnd.Cancel();
+        // SDS-CMP-134 — The reader drains the queue and exits
+        _events.Writer.TryComplete();
         if (TryEnterGate())
         {
             DisposeResources();
@@ -287,8 +299,7 @@ internal sealed class CompanionSession
     }
 
     // SDS-CMP-42 — Failed discovery or publish at Error
-    private void LogFailure(Exception exception)
-        => _logger.LogError(exception, "Discovery of the IMM interfaces of device {DeviceName} failed", _deviceName);
+    private void LogFailure(Exception exception) => OpcUaLog.DiscoveryFailed(_logger, exception, _deviceName);
 
     // SDS-CMP-36, SDS-CMP-37, SDS-CMP-130 — Model change, NodeVersion, and event items per Interface
     private void AddItems(ISubscription subscription, DiscoveryResult result)
@@ -328,7 +339,7 @@ internal sealed class CompanionSession
             AddEventItem(subscription, info);
         }
 
-        // SDS-CMP-69 — Items may be applied before the last add
+        // SDS-CMP-69, SDS-CMP-136 — Items may be applied before the last add
         Volatile.Write(ref _eventSubscription, subscription);
         CheckEventItems();
     }
@@ -345,7 +356,7 @@ internal sealed class CompanionSession
         }
         else
         {
-            // SDS-CMP-127 — Item the client refused, without a server status
+            // SDS-CMP-127, SDS-CMP-138 — Item the client refused, without a server status
             RejectEventItem(info.Name, StatusCodes.Bad);
         }
     }
@@ -360,7 +371,7 @@ internal sealed class CompanionSession
         }
     }
 
-    // SDS-CMP-69, SDS-CMP-128, SDS-CMP-131 — ConditionRefresh, a failure ends the connection
+    // SDS-CMP-69, SDS-CMP-132, SDS-CMP-133, SDS-CMP-131 — ConditionRefresh, unsupported continues, other failures end
     private async Task RefreshConditionsAsync(ISubscription subscription)
     {
         var sessionEnd = _sessionEndToken;
@@ -372,7 +383,12 @@ internal sealed class CompanionSession
         {
             // The session ended.
         }
-        // SDS-CMP-128 — A throw or a Bad result arrives as an exception
+        // SDS-CMP-132 — Server without condition refresh, the session continues
+        catch (ServiceResultException ex) when (OpcUaMapper.IsConditionRefreshNotSupported(ex.StatusCode))
+        {
+            OpcUaLog.ConditionRefreshNotSupported(_logger, _deviceName, ex.StatusCode);
+        }
+        // SDS-CMP-133 — A throw or a Bad result arrives as an exception
         catch (Exception ex)
         {
             if (Interlocked.Exchange(ref _failed, 1) == 0)
@@ -381,6 +397,27 @@ internal sealed class CompanionSession
                     (ex as ServiceResultException)?.StatusCode);
                 _onFailed();
             }
+        }
+    }
+
+    // SDS-CMP-134 — Queue in arrival order without blocking the SDK thread
+    private Task QueueEvent(string interfaceName, ArrayOf<Variant> fields)
+    {
+        var handled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return _events.Writer.TryWrite(new QueuedEvent(interfaceName, fields, handled)) ? handled.Task : Task.CompletedTask;
+    }
+
+    // SDS-CMP-134 — One reader handles the events in arrival order
+    private async Task ReadEventsAsync()
+    {
+        await foreach (var queued in _events.Reader.ReadAllAsync(CancellationToken.None))
+        {
+            if (!_sessionEndToken.IsCancellationRequested)
+            {
+                await HandleEventAsync(queued.InterfaceName, queued.Fields);
+            }
+
+            queued.Handled.TrySetResult();
         }
     }
 
@@ -401,6 +438,7 @@ internal sealed class CompanionSession
                 return;
             }
 
+            // SDS-CMP-135 — EventTypeName is the BrowseName from the node cache
             var typeNode = await _nodeCache.GetNodeAsync(eventType, sessionEnd);
             var typeName = typeNode.BrowseName.Name ?? throw new InvalidOperationException("The event type has no BrowseName.");
             var message = CreateEventMessage(_deviceId, interfaceName, fields, typeName, _namespaceUris);
@@ -417,7 +455,7 @@ internal sealed class CompanionSession
         }
     }
 
-    // SDS-CMP-63 — A profile event type or one of its subtypes
+    // SDS-CMP-63, SDS-CMP-135 — A profile event type or one of its subtypes
     private async ValueTask<bool> IsRequestedAsync(NodeId eventType, CancellationToken cancellationToken)
     {
         foreach (var requested in Profile.EventTypes)
@@ -538,6 +576,14 @@ internal sealed class CompanionSession
         _sessionEnd.Dispose();
         _gate.Dispose();
     }
+
+    /// <summary>
+    /// One received event of an event item, waiting for the reader.
+    /// </summary>
+    /// <param name="InterfaceName">BrowseName of the Interface of the event item.</param>
+    /// <param name="Fields">Event fields in the order of the <see cref="EventFilterFactory"/> field indexes.</param>
+    /// <param name="Handled">Completed once the reader handled or skipped the event.</param>
+    private readonly record struct QueuedEvent(string InterfaceName, ArrayOf<Variant> Fields, TaskCompletionSource Handled);
 
     /// <summary>
     /// Repeat discovery state of one Interface.
