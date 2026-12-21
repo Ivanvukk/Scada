@@ -27,6 +27,15 @@ describe("tag enum names", () => {
       6: "Double",
       7: "String",
       8: "Json",
+      9: "UInt16",
+      10: "UInt32",
+      11: "UInt64",
     });
+  });
+});
+
+describe("dataTypeNames", () => {
+  it("FDS-UI-06.1, SDS-UI-112 offers the unsigned data types UInt16, UInt32, and UInt64", () => {
+    expect(Object.values(dataTypeNames)).toEqual(expect.arrayContaining(["UInt16", "UInt32", "UInt64"]));
   });
 });

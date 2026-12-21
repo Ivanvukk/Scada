@@ -281,7 +281,7 @@ describe("TagForm", () => {
     const options: Record<(typeof enumItems)[number], string[]> = {
       tagType: ["Input", "Output", "Calculated", "Virtual"],
       dataAccess: ["ReadOnly", "WriteOnly", "ReadWrite"],
-      dataType: ["Boolean", "Byte", "Int16", "Int32", "Int64", "Float", "Double", "String", "Json"],
+      dataType: ["Boolean", "Byte", "Int16", "Int32", "Int64", "Float", "Double", "String", "Json", "UInt16", "UInt32", "UInt64"],
     };
     for (const item of enumItems) {
       expect(dropdown(labels[item]).closest(".fui-Dropdown")).not.toBeNull();

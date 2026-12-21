@@ -38,4 +38,7 @@ export const dataTypeNames: Readonly<Record<number, string>> = {
   6: "Double",
   7: "String",
   8: "Json",
+  9: "UInt16",
+  10: "UInt32",
+  11: "UInt64",
 };

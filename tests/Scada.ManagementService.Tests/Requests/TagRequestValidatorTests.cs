@@ -80,7 +80,7 @@ public sealed class TagRequestValidatorTests
     [InlineData("tagType", 4)]
     [InlineData("tagType", -1)]
     [InlineData("dataAccess", 3)]
-    [InlineData("dataType", 9)]
+    [InlineData("dataType", 12)]
     public void Undefined_enumeration_value_is_reported(string item, int value)
     {
         var body = JsonNode.Parse(ValidBody)!.AsObject();
@@ -89,6 +89,17 @@ public sealed class TagRequestValidatorTests
         var errors = Check(body.ToJsonString());
 
         Assert.Equal([item], errors.Keys);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.11")]
+    [Trait("Requirement", "SDS-CFG-45")]
+    public void Data_type_UInt64_is_accepted()
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body["dataType"] = 11;
+
+        Assert.Empty(Check(body.ToJsonString()));
     }
 
     [Fact]

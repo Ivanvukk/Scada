@@ -131,7 +131,7 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-37** (FDS-UI-06.6) [PROPOSED] `TagForm` shall show the text that the device does not exist if the create result is `notFound`.
 - **SDS-UI-110** (FDS-UI-06.1) [PROPOSED] Module `api/enums.ts` shall map each value of `TagType` to its name in `tagTypeNames`: 0 Input, 1 Output, 2 Calculated, 3 Virtual.
 - **SDS-UI-111** (FDS-UI-06.1) [PROPOSED] Module `api/enums.ts` shall map each value of `DataAccess` to its name in `dataAccessNames`: 0 ReadOnly, 1 WriteOnly, 2 ReadWrite.
-- **SDS-UI-112** (FDS-UI-06.1) [PROPOSED] Module `api/enums.ts` shall map each value of `DataType` of `Scada.Domain` to its name in `dataTypeNames`, from 0 Boolean to 11 UInt64.
+- **SDS-UI-112** (FDS-UI-06.1) Module `api/enums.ts` shall map each value of `DataType` of `Scada.Domain` to its name in `dataTypeNames`, from 0 Boolean to 11 UInt64.
 - ~~**SDS-UI-113**~~ Struck 2026-12-21: `isEnabled` is a `Switch` and numbers are number inputs, replaced by SDS-UI-133 and SDS-UI-134.
 - **SDS-UI-133** (FDS-UI-06.1, 06.5, 09.1) Component `TagForm` on route `/tags/new` shall offer a `Field` with `Input` for every text item, a device `Dropdown`, and a Fluent `Switch` for `isEnabled`.
 - **SDS-UI-134** (FDS-UI-06.1, 09.1) `TagForm` shall offer raw and scaled minimum and maximum, decimal places, scan rate, and deadband as `Input type="number"`, like the number inputs of `DeviceForm`.
