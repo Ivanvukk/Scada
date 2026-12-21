@@ -1234,4 +1234,361 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Empty(views.Browsed);
         Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
     }
+
+    private static readonly NodeId KindNode = new("Machine.Value", 1);
+    private static readonly NodeId KindProperty = new("Machine.Value.Property", 1);
+
+    private static (FakeViewServices Views, FakeAttributeServices Attributes) KindServices(NodeId? variableType = null)
+    {
+        var views = new FakeViewServices();
+        if (variableType is not null)
+        {
+            views.Children.Add(new ReferenceDescription { NodeId = (ExpandedNodeId)variableType.Value, BrowseName = new QualifiedName("Type") });
+        }
+
+        return (views, new FakeAttributeServices());
+    }
+
+    private static async Task<ValueKind?> ReadKind(FakeViewServices views, FakeAttributeServices attributes)
+        => (await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), Guid.Empty, KindNode, CancellationToken.None)).Kind;
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.5")]
+    [Trait("Requirement", "SDS-EMAP-128")]
+    [Trait("Requirement", "SDS-EMAP-41")]
+    public async Task OptionSetType_variable_gets_the_option_set_converter_with_its_option_set_values()
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.OptionSetType);
+        views.Translation = FakeViewServices.Targets(KindProperty);
+        attributes.Values[KindProperty] = new DataValue(Variant.From((ArrayOf<LocalizedText>)new[] { new LocalizedText("en", "Heating"), new LocalizedText("en", "Cooling") }));
+
+        var kind = await ReadKind(views, attributes);
+
+        Assert.Equal(ValueKindType.OptionSet, kind?.Type);
+        Assert.Equal(new Dictionary<long, string> { [0] = "Heating", [1] = "Cooling" }, kind!.Names);
+        var element = Assert.Single(Assert.Single(views.Translated).RelativePath.Elements.Span.ToArray());
+        Assert.Equal((ReferenceTypeIds.HasProperty, new QualifiedName("OptionSetValues")), (element.ReferenceTypeId, element.TargetName));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.6")]
+    [Trait("Requirement", "SDS-EMAP-131")]
+    [Trait("Requirement", "SDS-EMAP-41")]
+    public async Task MultiStateValueDiscreteType_variable_gets_the_multi_state_converter_with_its_enum_values()
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.MultiStateValueDiscreteType);
+        views.Translation = FakeViewServices.Targets(KindProperty);
+        var entry = new EnumValueType { Value = 3, DisplayName = new LocalizedText("en", "Setup") };
+        attributes.Values[KindProperty] = new DataValue(Variant.From((ArrayOf<ExtensionObject>)new[] { new ExtensionObject(entry, false) }));
+
+        var kind = await ReadKind(views, attributes);
+
+        Assert.Equal(ValueKindType.MultiState, kind?.Type);
+        Assert.Equal(new Dictionary<long, string> { [3] = "Setup" }, kind!.Names);
+        Assert.Equal(new QualifiedName("EnumValues"), Assert.Single(Assert.Single(views.Translated).RelativePath.Elements.Span.ToArray()).TargetName);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-EMAP-04.7")]
+    [Trait("Requirement", "FDS-EMAP-04.8")]
+    [Trait("Requirement", "SDS-EMAP-38")]
+    [Trait("Requirement", "SDS-EMAP-39")]
+    [Trait("Requirement", "SDS-EMAP-41")]
+    [InlineData(290u, (int)ValueKindType.Duration)]
+    [InlineData(30u, (int)ValueKindType.Image)]
+    [InlineData(2003u, (int)ValueKindType.Image)]
+    public async Task Duration_and_image_data_types_get_their_converter(uint dataTypeId, int expected)
+    {
+        var (views, attributes) = KindServices();
+        attributes.Values[KindNode] = new DataValue(Variant.From(new NodeId(dataTypeId)));
+
+        var kind = await ReadKind(views, attributes);
+
+        Assert.Equal((ValueKindType)expected, kind?.Type);
+        Assert.Equal(Attributes.DataType, Assert.Single(attributes.Reads).AttributeId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.4")]
+    [Trait("Requirement", "SDS-EMAP-34")]
+    [Trait("Requirement", "SDS-EMAP-41")]
+    public async Task Enumeration_data_type_gets_the_enumeration_converter_with_its_enum_definition()
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
+        var dataType = new NodeId(3000u, 1);
+        attributes.Values[KindNode] = new DataValue(Variant.From(dataType));
+        var definition = new EnumDefinition { Fields = new[] { new EnumField { Value = 1, Name = "Production" } } };
+        attributes.Values[dataType] = new DataValue(new Variant(new ExtensionObject(definition, false)));
+
+        var kind = await ReadKind(views, attributes);
+
+        Assert.Equal(ValueKindType.Enumeration, kind?.Type);
+        Assert.Equal(new Dictionary<long, string> { [1] = "Production" }, kind!.Names);
+        Assert.Equal((dataType, Attributes.DataTypeDefinition), (attributes.Reads[1].NodeId, attributes.Reads[1].AttributeId));
+    }
+
+    [Fact]
+    [Trait("Requirement", "SDS-EMAP-41")]
+    public async Task Data_type_without_enum_definition_keeps_the_data_type_conversion()
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
+        attributes.Values[KindNode] = new DataValue(Variant.From(DataTypeIds.Double));
+
+        Assert.Null(await ReadKind(views, attributes));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.12")]
+    [Trait("Requirement", "SDS-EMAP-35")]
+    [Trait("Requirement", "SDS-EMAP-41")]
+    public async Task Enumeration_tag_of_a_euromap_device_is_published_as_value_and_name()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var connection = CreateConnection(pipeline);
+        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
+        var dataType = new NodeId(3000u, 1);
+        attributes.Values[KindNode] = new DataValue(Variant.From(dataType));
+        var definition = new EnumDefinition { Fields = new[] { new EnumField { Value = 1, Name = "Production" } } };
+        attributes.Values[dataType] = new DataValue(new Variant(new ExtensionObject(definition, false)));
+        connection.NamespaceUris = NamespacesWith(0);
+        connection.ViewServices = views;
+        connection.AttributeServices = attributes;
+        connection.TypeTree = AnalogTypes;
+        var tag = ValidTag();
+        tag.Address = "ns=1;s=Machine.Value";
+        tag.DataType = DataType.Json;
+        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
+
+        await Notify(connection, Change(tag, PipelineFactory.Good(new Variant(1), _factory.Now)));
+
+        var published = Assert.Single(await _factory.Publisher.NextBatchAsync());
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse("""{ "value": 1, "name": "Production" }"""),
+            Assert.IsType<System.Text.Json.Nodes.JsonObject>(published.Value)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "SDS-EMAP-41")]
+    public async Task Without_attribute_services_no_value_kind_is_read_and_the_data_type_conversion_applies()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var connection = CreateConnection(pipeline);
+        var views = new FakeViewServices();
+        connection.NamespaceUris = NamespacesWith(0);
+        connection.ViewServices = views;
+        var tag = ValidTag();
+        tag.DataType = DataType.Int32;
+        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
+
+        await Notify(connection, Change(tag, PipelineFactory.Good(new Variant(1), _factory.Now)));
+
+        Assert.Equal(1, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
+        Assert.Empty(views.Browsed);
+    }
+
+    // Standard analog VariableType hierarchy: AnalogItemType and AnalogUnitType are subtypes of BaseAnalogType.
+    private static readonly FakeAsyncTypeTable AnalogTypes = CreateAnalogTypes();
+
+    private static FakeAsyncTypeTable CreateAnalogTypes()
+    {
+        var types = new TypeTable(new NamespaceTable());
+        types.AddSubtype(VariableTypeIds.BaseDataVariableType, NodeId.Null);
+        types.AddSubtype(VariableTypeIds.DataItemType, VariableTypeIds.BaseDataVariableType);
+        types.AddSubtype(VariableTypeIds.BaseAnalogType, VariableTypeIds.DataItemType);
+        types.AddSubtype(VariableTypeIds.AnalogItemType, VariableTypeIds.BaseAnalogType);
+        types.AddSubtype(VariableTypeIds.AnalogUnitType, VariableTypeIds.BaseAnalogType);
+        types.AddSubtype(VariableTypeIds.TwoStateDiscreteType, VariableTypeIds.DataItemType);
+        return new FakeAsyncTypeTable(types);
+    }
+
+    private static readonly NodeId UnitsProperty = new("Machine.Value.EngineeringUnits", 1);
+    private static readonly NodeId RangeProperty = new("Machine.Value.EURange", 1);
+
+    // The HasTypeDefinition browse returns the first reference, the property translation walks the rest by BrowseName.
+    private static (FakeViewServices Views, FakeAttributeServices Attributes) AnalogServices(NodeId? variableType = null)
+    {
+        var views = new FakeViewServices();
+        views.ChildrenOf[KindNode] =
+        [
+            new ReferenceDescription { NodeId = (ExpandedNodeId)(variableType ?? VariableTypeIds.AnalogItemType), BrowseName = new QualifiedName("Type") },
+            FakeViewServices.Child("EngineeringUnits", 0, UnitsProperty),
+            FakeViewServices.Child("EURange", 0, RangeProperty)
+        ];
+        return (views, new FakeAttributeServices());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.9")]
+    [Trait("Requirement", "SDS-EMAP-136")]
+    public async Task AnalogItemType_variable_gives_its_engineering_units_and_eu_range_in_one_translate_and_one_read()
+    {
+        var (views, attributes) = AnalogServices();
+        var tagId = Guid.NewGuid();
+        var units = new EUInformation { DisplayName = new LocalizedText("en", "°C"), UnitId = 4408652 };
+        attributes.Values[UnitsProperty] = new DataValue(new Variant(new ExtensionObject(units, false)));
+        attributes.Values[RangeProperty] = new DataValue(new Variant(new ExtensionObject(new Opc.Ua.Range { Low = 0, High = 400 }, false)));
+
+        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
+
+        Assert.Equal(new DiscoveredAnalogItem(tagId, new DiscoveredEngineeringUnits("°C", 4408652), new DiscoveredRange(0, 400)), analogItem);
+        Assert.Equal(2, Assert.Single(views.Translated.GroupBy(p => p.StartingNode)).Count());
+        Assert.Contains(attributes.Reads, r => r.NodeId == UnitsProperty);
+        Assert.Contains(attributes.Reads, r => r.NodeId == RangeProperty);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.9")]
+    [Trait("Requirement", "SDS-EMAP-136")]
+    public async Task Analog_item_without_its_properties_has_null_engineering_units_and_eu_range()
+    {
+        var (views, attributes) = AnalogServices();
+        var tagId = Guid.NewGuid();
+
+        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
+
+        Assert.Equal(new DiscoveredAnalogItem(tagId, null, null), analogItem);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.9")]
+    [Trait("Requirement", "SDS-EMAP-136")]
+    public async Task Variable_of_another_type_is_no_analog_item_and_reads_no_properties()
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
+        attributes.Values[KindNode] = new DataValue(Variant.From(DataTypeIds.Double));
+
+        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), Guid.NewGuid(), KindNode, CancellationToken.None);
+
+        Assert.Null(analogItem);
+        Assert.Empty(views.Translated);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.9")]
+    [Trait("Requirement", "SDS-EMAP-136")]
+    public async Task AnalogUnitType_variable_is_an_analog_item_with_its_engineering_units_and_eu_range()
+    {
+        var (views, attributes) = AnalogServices(VariableTypeIds.AnalogUnitType);
+        var tagId = Guid.NewGuid();
+        var units = new EUInformation { DisplayName = new LocalizedText("en", "bar"), UnitId = 4342098 };
+        attributes.Values[UnitsProperty] = new DataValue(new Variant(new ExtensionObject(units, false)));
+        attributes.Values[RangeProperty] = new DataValue(new Variant(new ExtensionObject(new Opc.Ua.Range { Low = 0, High = 2500 }, false)));
+
+        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
+
+        Assert.Equal(new DiscoveredAnalogItem(tagId, new DiscoveredEngineeringUnits("bar", 4342098), new DiscoveredRange(0, 2500)), analogItem);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.9")]
+    [Trait("Requirement", "SDS-EMAP-136")]
+    public async Task BaseAnalogType_variable_without_its_properties_is_an_analog_item_with_null_properties()
+    {
+        var (views, attributes) = AnalogServices(VariableTypeIds.BaseAnalogType);
+        var tagId = Guid.NewGuid();
+
+        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
+
+        Assert.Equal(new DiscoveredAnalogItem(tagId, null, null), analogItem);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.9")]
+    [Trait("Requirement", "SDS-EMAP-136")]
+    public async Task Data_item_of_a_non_analog_type_is_no_analog_item_and_reads_no_properties()
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.TwoStateDiscreteType);
+        attributes.Values[KindNode] = new DataValue(Variant.From(DataTypeIds.Boolean));
+
+        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), Guid.NewGuid(), KindNode, CancellationToken.None);
+
+        Assert.Null(analogItem);
+        Assert.Empty(views.Translated);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.9")]
+    [Trait("Requirement", "SDS-EMAP-136")]
+    public async Task Analog_items_of_the_session_follow_its_active_tags()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var connection = CreateConnection(pipeline);
+        var (views, attributes) = AnalogServices();
+        connection.NamespaceUris = NamespacesWith(0);
+        connection.ViewServices = views;
+        connection.AttributeServices = attributes;
+        connection.TypeTree = AnalogTypes;
+        var subscription = new RecordingSubscription();
+        var tag = ValidTag();
+        tag.Address = "ns=1;s=Machine.Value";
+        tag.DataType = DataType.Double;
+
+        await connection.ApplyTagsAsync(subscription.Subscription, [tag], CancellationToken.None);
+        Assert.Equal(tag.Id, Assert.Single(connection.AnalogItems).TagId);
+
+        await connection.ApplyTagsAsync(subscription.Subscription, [], CancellationToken.None);
+        Assert.Empty(connection.AnalogItems);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.5")]
+    [Trait("Requirement", "SDS-EMAP-133")]
+    public async Task OptionSet_data_type_gets_the_option_set_converter_with_the_names_of_its_definition()
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
+        var dataType = new NodeId(3001u, 1);
+        attributes.Values[KindNode] = new DataValue(Variant.From(dataType));
+        var definition = new EnumDefinition { IsOptionSet = true, Fields = new[] { new EnumField { Value = 2, Name = "Heating" } } };
+        attributes.Values[dataType] = new DataValue(new Variant(new ExtensionObject(definition, false)));
+
+        var kind = await ReadKind(views, attributes);
+
+        Assert.Equal(ValueKindType.OptionSet, kind?.Type);
+        Assert.Equal(new Dictionary<long, string> { [2] = "Heating" }, kind!.Names);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.4")]
+    [Trait("Requirement", "FDS-EMAP-04.5")]
+    [Trait("Requirement", "FDS-EMAP-04.6")]
+    [Trait("Requirement", "SDS-EMAP-134")]
+    public async Task Failed_value_kind_read_is_logged_at_error_and_the_tag_keeps_the_data_type_conversion()
+    {
+        var pipeline = _factory.Create();
+        await StartAsync(pipeline);
+        var log = new ListLogger<OpcUaConnection>();
+        var connection = CreateConnection(pipeline, logger: log);
+        connection.NamespaceUris = NamespacesWith(0);
+        connection.ViewServices = new FakeViewServices();
+        connection.AttributeServices = new FailingAttributeServices();
+        connection.TypeTree = AnalogTypes;
+        var subscription = new RecordingSubscription();
+        var tag = ValidTag();
+        tag.DataType = DataType.Int32;
+
+        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
+        await Notify(connection, Change(tag, PipelineFactory.Good(new Variant(7), _factory.Now)));
+
+        Assert.Single(subscription.Added);
+        Assert.Equal(1, log.Count(LogLevel.Error));
+        Assert.Equal(7, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
+    }
+
+    private sealed class FailingAttributeServices : IAttributeServiceSetClientMethods
+    {
+        public ValueTask<ReadResponse> ReadAsync(RequestHeader? requestHeader, double maxAge, TimestampsToReturn timestampsToReturn,
+            ArrayOf<ReadValueId> nodesToRead, CancellationToken ct) => throw new ServiceResultException(StatusCodes.BadCommunicationError);
+
+        public ValueTask<HistoryReadResponse> HistoryReadAsync(RequestHeader? requestHeader, ExtensionObject historyReadDetails,
+            TimestampsToReturn timestampsToReturn, bool releaseContinuationPoints, ArrayOf<HistoryReadValueId> nodesToRead,
+            CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<WriteResponse> WriteAsync(RequestHeader? requestHeader, ArrayOf<WriteValue> nodesToWrite, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public ValueTask<HistoryUpdateResponse> HistoryUpdateAsync(RequestHeader? requestHeader, ArrayOf<ExtensionObject> historyUpdateDetails,
+            CancellationToken ct) => throw new NotSupportedException();
+    }
 }

@@ -17,9 +17,10 @@ internal static class TagValueProcessor
     /// <param name="tag">Tag the value belongs to.</param>
     /// <param name="value">Value as received from the server.</param>
     /// <param name="publishTime">Publish time of the notification, used when the value has no source timestamp.</param>
+    /// <param name="kind">EUROMAP 77 converter of the tag, or <c>null</c>.</param>
     /// <returns>The converted and scaled value with its quality and timestamp.</returns>
     // SDS-OPC-362 — Quality, timestamp, conversion, and scaling of one value
-    internal static Evaluation Evaluate(Tag tag, DataValue value, DateTime publishTime)
+    internal static Evaluation Evaluate(Tag tag, DataValue value, DateTime publishTime, ValueKind? kind = null)
     {
         var quality = OpcUaMapper.ToQuality(value.StatusCode);
         // SDS-OPC-79, SDS-OPC-98 — Source timestamp or publish time, in UTC
@@ -27,7 +28,8 @@ internal static class TagValueProcessor
         var structureNotConvertible = false;
 
         // SDS-OPC-90 — Conversion failure becomes Bad with no value
-        if (!TagValueConverter.TryConvert(value.WrappedValue, tag.DataType, out var converted))
+        // SDS-EMAP-41 — EUROMAP 77 converter when the tag has a value kind
+        if (!TagValueConverter.TryConvert(value.WrappedValue, tag.DataType, kind, out var converted))
         {
             converted = null;
             quality = Quality.Bad;

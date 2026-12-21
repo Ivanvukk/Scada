@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.7.0
-last_updated: 2026-12-20
+version: 0.9.0
+last_updated: 2026-12-21
 ---
 
 # EUROMAP 77 machine connection — Software Design
@@ -22,6 +22,8 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **ImmInfo** [PROPOSED]**:** the record of one IMM interface found by discovery, with its `NodeId`, name, MachineInformation, and placeholder instances.
 - **FacetSet** [PROPOSED]**:** the flags Basic, Jobs, and ProductionDatasetManagement that `ImmDiscovery` reads from ServerProfileArray.
 - **EuromapIds** [PROPOSED]**:** the constants class holding the NodeIds, BrowseNames, and facet strings of the three companion namespaces, taken from the official NodeSet files (see Q-01).
+- **ValueKind** [PROPOSED]**:** the per-tag record of which converter (`ValueKindType`) and which names a tag uses, read once per tag by `AddTagAsync`.
+- **ValueKindType** [PROPOSED]**:** the enum of the converter kinds in `Processing/ValueKind.cs`.
 - **Call cutoff** [PROPOSED]**:** 4500 ms after the receipt of a method call request, as the write cutoff of SDS-OPC-117.
 
 ## Design
@@ -79,7 +81,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-29** (FDS-EMAP-03.8) `EuromapSession` shall add one data change monitored item per container (Moulds, InjectionUnits, PowerUnits) on the `Value` attribute of its NodeVersion property and repeat discovery on each change after the first notification.
 - **SDS-EMAP-30** (FDS-EMAP-03.7, 03.8) `EuromapSession` shall run the discoveries of one IMM interface one after the other with one `SemaphoreSlim` per IMM interface.
 - **SDS-EMAP-126** (FDS-EMAP-03.7) When `EuromapSession` builds the phase 2 event item of SDS-EMAP-42 and 46 for an IMM interface, it shall replace the model change event item of SDS-EMAP-28 for that interface.
-- **SDS-EMAP-127** (FDS-EMAP-03.14) If `TryAddMonitoredItem` returns false or the server rejects the model change item or a NodeVersion item, then `OpcUaLog.ModelWatchRejected` [PROPOSED] shall log an Error with `{DeviceName}`.
+- **SDS-EMAP-127** (FDS-EMAP-03.14) If `TryAddMonitoredItem` returns false or the server rejects the model change item or a NodeVersion item, then `OpcUaLog.ModelWatchRejected` [PROPOSED] shall log an Error with `{DeviceName}` once per rejected item per session.
 - **SDS-EMAP-31** (FDS-EMAP-03.10) After each completed `DiscoverAsync`, `DiscoveryResultPublisher` [PROPOSED] shall publish a `DiscoveryResultMessage` to topic exchange `scada.device-discovery` (ADR-0002 amendment 10) with routing key `device.{deviceId}`.
 - **SDS-EMAP-32** (FDS-EMAP-03.10) `DiscoveryResultMessage` shall carry `deviceId`, `timestamp`, `facets` as three booleans, `immInterfaces` with name, `machineInformation`, and the four placeholder lists, and `analogItems`.
 - **SDS-EMAP-124** (FDS-EMAP-03.10) If `DiscoverAsync` fails, then `EuromapSession` shall log the failure at severity Error as SDS-OPC-141 does and publish no `DiscoveryResultMessage`.
@@ -87,15 +89,24 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 
 ### Value kinds [phase 1]
 
-- **SDS-EMAP-33** (FDS-EMAP-04.13) `EuromapSession` shall load the custom types of each session with `ComplexTypeSystem.LoadAsync` [PROPOSED], which takes the DataTypeDefinition attribute where present and the data type dictionary otherwise (see Q-01).
+- ~~**SDS-EMAP-33** (FDS-EMAP-04.13) `EuromapSession` shall load the custom types of each session with `ComplexTypeSystem.LoadAsync` [PROPOSED], which takes the DataTypeDefinition attribute where present and the data type dictionary otherwise (see Q-01).~~ Struck in 0.9.0: the connection already loads the types for every profile, replaced by SDS-EMAP-135.
+- **SDS-EMAP-135** (FDS-EMAP-04.13) The custom types of each session shall be loaded once by `OpcUaConnection.ConnectAsync` as SDS-OPC-321 states, with no second load by `EuromapSession`.
 - **SDS-EMAP-34** (FDS-EMAP-04.4) `EnumerationConverter` [PROPOSED] shall take the name of an Enumeration value from the `EnumDefinition` of its data type.
-- **SDS-EMAP-35** (FDS-EMAP-04.12) `EnumerationConverter` shall publish the value as the JSON object `{ "value": <int>, "name": "<text>" }` in `TagValueChanged.value`.
-- **SDS-EMAP-36** (FDS-EMAP-04.5) `OptionSetConverter` [PROPOSED] shall read the OptionSetValues property of the variable and return the integer and the names of the set bits, as the JSON object `{ "value", "names" }`.
-- **SDS-EMAP-37** (FDS-EMAP-04.6) `MultiStateConverter` [PROPOSED] shall read the EnumValues property of the variable and return the integer and the name of the matching `EnumValueType`, as the JSON object `{ "value", "name" }`.
-- **SDS-EMAP-38** (FDS-EMAP-04.7) The converter of a Duration data type shall publish the `double` as a JSON number in milliseconds without scaling.
-- **SDS-EMAP-39** (FDS-EMAP-04.8) The converter of an image data type shall publish the `ByteString` as a Base64 JSON string, as `System.Text.Json` writes `byte[]`.
-- **SDS-EMAP-40** (FDS-EMAP-04.9) `AddTagAsync` shall read the EngineeringUnits and EURange properties of an AnalogItemType variable with `TranslateBrowsePathsToNodeIdsAsync` and `ReadAsync` and hand them to `DiscoveryResultPublisher` for the `analogItems` field of `DiscoveryResultMessage`.
+- **SDS-EMAP-35** (FDS-EMAP-04.12) `EnumerationConverter` shall publish the value as the JSON object `{ "value": <int>, "name": "<text>" }` in `TagValueChanged.value`, with `"name": null` where no name is defined.
+- ~~**SDS-EMAP-36**~~ Struck: the converter no longer reads the property, replaced by SDS-EMAP-128 to 130, owner decision 2026-12-20.
+- ~~**SDS-EMAP-37**~~ Struck: the converter no longer reads the property, replaced by SDS-EMAP-131 and 132, owner decision 2026-12-20.
+- **SDS-EMAP-128** (FDS-EMAP-04.5) `AddTagAsync` shall read the OptionSetValues property of the variable once per tag with `ReadValueKindAsync` and keep the names in the tag's `ValueKind`.
+- **SDS-EMAP-129** (FDS-EMAP-04.5) `OptionSetConverter.TryConvert` [PROPOSED] shall return `{ "value", "names" }` with the names of the set bits from `ValueKind.Names`, leaving out set bits without a name.
+- **SDS-EMAP-130** (FDS-EMAP-04.5) `OptionSetConverter.TryConvert` shall fail the conversion, giving quality Bad, for a signed, non-integer, or OptionSet-structure value.
+- **SDS-EMAP-131** (FDS-EMAP-04.6) `AddTagAsync` shall read the EnumValues property of the variable once per tag with `ReadValueKindAsync` and keep the names in the tag's `ValueKind`.
+- **SDS-EMAP-132** (FDS-EMAP-04.6, 04.12) `MultiStateConverter.TryConvert` [PROPOSED] shall return `{ "value", "name" }` from `ValueKind.Names`, with `"name": null` where no name is defined.
+- **SDS-EMAP-38** (FDS-EMAP-04.7) The converter of a Duration data type shall publish the `double` as a JSON number in milliseconds without unit conversion, and the configured range scaling applies as for any number.
+- **SDS-EMAP-39** (FDS-EMAP-04.8) For the data types Image, ImageBMP, ImageGIF, ImageJPG, and ImagePNG, matched by exact NodeId, the converter shall publish the `ByteString` as a Base64 JSON string.
+- **SDS-EMAP-133** (FDS-EMAP-04.5) A variable whose data type has an `EnumDefinition` with `IsOptionSet` true shall also go through `OptionSetConverter` [PROPOSED], with the names of that definition.
+- ~~**SDS-EMAP-40** (FDS-EMAP-04.9) `AddTagAsync` shall read the EngineeringUnits and EURange properties of an AnalogItemType variable with `TranslateBrowsePathsToNodeIdsAsync` and `ReadAsync` and hand them to `DiscoveryResultPublisher` for the `analogItems` field of `DiscoveryResultMessage`.~~ Struck in 0.9.0: owner decision, every analog type counts, replaced by SDS-EMAP-136.
+- **SDS-EMAP-136** (FDS-EMAP-04.9) `AddTagAsync` shall read EngineeringUnits and EURange of a variable whose type is `BaseAnalogType` or a subtype in `session.NodeCache.TypeTree`, and hand the present ones to `DiscoveryResultPublisher` for `analogItems`.
 - **SDS-EMAP-41** (FDS-EMAP-04.4, 04.5, 04.6, 04.7, 04.8) `TagValueConverter` shall choose the converter from the DataType and VariableType that `AddTagAsync` reads, as SDS-OPC-114.
+- **SDS-EMAP-134** (FDS-EMAP-04.4, 04.5, 04.6) If `ReadValueKindAsync` fails for a tag, then `AddTagAsync` shall log at Error as SDS-OPC-141 states, keep the data type conversion, and not fail the connection attempt.
 
 ### Events [phase 2]
 
@@ -181,7 +192,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - ~~**SDS-EMAP-98**~~ Struck: split by phase, owner decision 2026-12-16, now SDS-EMAP-101 to 104.
 - **SDS-EMAP-100** (FDS-EMAP-10.6) [phase 4, optional] `MethodCallRejectReason` shall also hold `FacetMissing` 1.
 - **SDS-EMAP-101** (FDS-EMAP-03.10) [phase 1] `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-discovery` and the record `DiscoveryResultMessage`, serialised with `MessageSerializer.Options` (ADR-0002 amendment 10).
-- **SDS-EMAP-125** (FDS-EMAP-03.10) [phase 1] `Messaging/MessageContracts.cs` shall hold the records `DiscoveredAnalogItem`, `DiscoveredEngineeringUnits`, and `DiscoveredRange` in the ADR-0002 shape, with `analogItems` an empty list until SDS-EMAP-40 fills it.
+- **SDS-EMAP-125** (FDS-EMAP-03.10) [phase 1] `Messaging/MessageContracts.cs` shall hold the records `DiscoveredAnalogItem`, `DiscoveredEngineeringUnits`, and `DiscoveredRange` in the ADR-0002 shape, with `analogItems` an empty list until SDS-EMAP-136 fills it.
 - **SDS-EMAP-102** (FDS-EMAP-05.14) [phase 2] `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-events` and the record `EventMessage`, serialised with `MessageSerializer.Options` (see Q-10).
 - **SDS-EMAP-103** (FDS-EMAP-07.10) [phase 3] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.call` and the records `MethodCallRequest` and `MethodCallResponse`, serialised with `MessageSerializer.Options` (see Q-10).
 - **SDS-EMAP-104** (FDS-EMAP-08.1) [on hold] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.file` and the records `FileTransferRequest` and `FileTransferResponse`, serialised with `MessageSerializer.Options` (see Q-10).
@@ -199,6 +210,8 @@ Bodies [PROPOSED], camelCase, enums as integers (ADR-0002):
 ```
 
 Repeated discoveries are serialised per IMM interface only, and interfaces or containers that first appear in a repeated discovery are watched from the next session.
+
+An image byte array is compared by reference, so every image notification is published (accepted risk).
 
 Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.md) for FDS-OPC-14.17 … 14.23. The converters above call that design for them.
 
@@ -225,6 +238,8 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 
 ## Changelog
 
+- 0.9.0 2026-12-21 @ivu — Owner decisions: 33 struck (new 135, types loaded by the connection), 40 struck (new 136, every analog type).
+- 0.8.0 2026-12-20 @ivu — Value kinds per owner decisions: 35, 38, 39 reworded, 36 and 37 struck (new 128 to 132), new 133 OptionSet data types, new 134 read failure, 127 once per item, Terms ValueKind.
 - 0.7.0 2026-12-20 @ivu — For FDS 0.13.0: 28 reworded (phase 1 filter, container or child), new 126 phase 2 item replaces 28's, new 127 for FDS-EMAP-03.14.
 - 0.6.0 2026-12-20 @ivu — For FDS 0.12.0: 23 struck (new 119), 24 reworded (new 120, 121), 25 struck (new 122, 123), new 124 failed discovery, new 125 analog item records. 29 names the three containers of FDS 0.12.0.
 - 0.5.0 2026-12-20 @ivu — For FDS 0.11.0: Q-05, Q-06, Q-13 resolved (new 113 to 118, 97 re-cited, 93 and 94 struck), file transfer on hold, Q-09 and Q-12 resolved, Q-07 and Q-10 notes, 05 to 08 and 104 tagged [on hold], 116 on a Good call only.

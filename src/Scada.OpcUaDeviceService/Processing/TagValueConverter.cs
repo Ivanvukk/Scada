@@ -62,6 +62,45 @@ public static class TagValueConverter
     }
 
     /// <summary>
+    /// Converts a server value with the EUROMAP 77 converter of <paramref name="kind"/>, or as <see cref="TryConvert(Variant, DataType, out object?)"/>
+    /// when <paramref name="kind"/> is <c>null</c>, the value is null, or the value has a shape the converter does not take.
+    /// </summary>
+    /// <param name="value">Value as received from the server.</param>
+    /// <param name="dataType">Data type configured for the tag.</param>
+    /// <param name="kind">EUROMAP 77 converter of the tag, or <c>null</c>.</param>
+    /// <param name="result">Converted value, <c>null</c> for a null value or on failure.</param>
+    /// <returns><c>false</c> on a conversion failure.</returns>
+    // SDS-EMAP-41 — Converter chosen by the tag's value kind
+    internal static bool TryConvert(Variant value, DataType dataType, ValueKind? kind, out object? result)
+    {
+        if (kind is null || value.IsNull || value.TypeInfo.ValueRank != ValueRanks.Scalar)
+        {
+            return TryConvert(value, dataType, out result);
+        }
+
+        var boxed = value.AsBoxedObject();
+        switch (kind.Type)
+        {
+            case ValueKindType.Enumeration:
+                return EnumerationConverter.TryConvert(boxed, kind.Names, out result);
+            case ValueKindType.OptionSet:
+                return OptionSetConverter.TryConvert(boxed, kind.Names, out result);
+            case ValueKindType.MultiState:
+                return MultiStateConverter.TryConvert(boxed, kind.Names, out result);
+            // SDS-EMAP-38 — Duration published as the double in milliseconds
+            case ValueKindType.Duration when boxed is double milliseconds:
+                result = double.IsFinite(milliseconds) ? milliseconds : null;
+                return result is not null;
+            // SDS-EMAP-39 — Image ByteString as byte[], written as Base64
+            case ValueKindType.Image when boxed is ByteString bytes:
+                result = bytes.ToArray();
+                return true;
+            default:
+                return TryConvert(value, dataType, out result);
+        }
+    }
+
+    /// <summary>
     /// Converts a CLR value to the CLR type of <paramref name="dataType"/>.
     /// </summary>
     /// <param name="source">CLR value to convert.</param>

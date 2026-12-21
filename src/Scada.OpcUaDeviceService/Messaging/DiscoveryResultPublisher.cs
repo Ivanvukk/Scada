@@ -26,9 +26,11 @@ public sealed class DiscoveryResultPublisher(
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="timestamp">UTC time at which the discovery completed.</param>
     /// <param name="result">The discovery result.</param>
+    /// <param name="analogItems">Analog items of the active tags of the session.</param>
     /// <returns>The message with the complete result for the device.</returns>
-    // SDS-EMAP-32 — Message from the discovery result, empty analogItems
-    internal static DiscoveryResultMessage CreateMessage(Guid deviceId, DateTime timestamp, ImmDiscoveryResult result)
+    // SDS-EMAP-32, SDS-EMAP-136 — Message from the discovery result and analog items
+    internal static DiscoveryResultMessage CreateMessage(Guid deviceId, DateTime timestamp, ImmDiscoveryResult result,
+        IReadOnlyList<DiscoveredAnalogItem> analogItems)
     {
         var immInterfaces = new List<DiscoveredImmInterface>(result.ImmInterfaces.Count);
         foreach (var imm in result.ImmInterfaces)
@@ -43,8 +45,8 @@ public sealed class DiscoveryResultPublisher(
             immInterfaces.Add(new DiscoveredImmInterface(imm.Name, machineInformation, imm.Moulds, imm.InjectionUnits, imm.PowerUnits, imm.TemperatureZones));
         }
 
-        // SDS-EMAP-125 — analogItems empty until SDS-EMAP-40 fills it
-        return new DiscoveryResultMessage(deviceId, timestamp, result.Facets, immInterfaces, []);
+        // SDS-EMAP-136, SDS-EMAP-125 — analogItems handed over by AddTagAsync
+        return new DiscoveryResultMessage(deviceId, timestamp, result.Facets, immInterfaces, analogItems);
     }
 
     /// <summary>
@@ -52,9 +54,11 @@ public sealed class DiscoveryResultPublisher(
     /// </summary>
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="result">The completed discovery result.</param>
+    /// <param name="analogItems">Analog items of the active tags of the session.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     // SDS-EMAP-31, SDS-EMAP-110 — Transient publish to scada.device-discovery, dropped while down
-    internal async ValueTask PublishAsync(Guid deviceId, ImmDiscoveryResult result, CancellationToken cancellationToken)
+    internal async ValueTask PublishAsync(Guid deviceId, ImmDiscoveryResult result, IReadOnlyList<DiscoveredAnalogItem> analogItems,
+        CancellationToken cancellationToken)
     {
         var channel = Volatile.Read(ref _channel);
         // SDS-EMAP-110 — Drop the message while the broker connection is not open
@@ -64,7 +68,7 @@ public sealed class DiscoveryResultPublisher(
         }
 
         var now = timeProvider.GetUtcNow();
-        var message = CreateMessage(deviceId, now.UtcDateTime, result);
+        var message = CreateMessage(deviceId, now.UtcDateTime, result, analogItems);
         await _channelLock.WaitAsync(cancellationToken);
         try
         {

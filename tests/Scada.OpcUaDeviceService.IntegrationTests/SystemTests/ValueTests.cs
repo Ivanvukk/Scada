@@ -163,6 +163,8 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
     [Trait("Requirement", "FDS-OPC-14.19")]
     [Trait("Requirement", "FDS-OPC-14.20")]
     [Trait("Requirement", "FDS-OPC-14.22")]
+    [Trait("Requirement", "FDS-EMAP-04.13")]
+    [Trait("Requirement", "SDS-EMAP-135")]
     public async Task Server_defined_structure_is_published_as_a_JSON_object_named_by_its_fields()
     {
         await using var client = await rig.ConnectTestClientAsync();

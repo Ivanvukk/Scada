@@ -44,6 +44,10 @@ public sealed class OpcUaConnection(
     private readonly ConcurrentDictionary<string, Tag> _errorTagsByItemName = new();
     // SDS-OPC-114 — Server data types of the Output tags, by tag id
     private readonly ConcurrentDictionary<Guid, BuiltInType> _outputDataTypes = new();
+    // SDS-EMAP-41 — Value kinds of the monitored tags, by item name
+    private readonly ConcurrentDictionary<string, ValueKind> _valueKinds = new();
+    // SDS-EMAP-136 — Analog items of the active tags, by item name
+    private readonly ConcurrentDictionary<string, DiscoveredAnalogItem> _analogItems = new();
     private ManagedSession? _session;
     private ISubscription? _subscription;
     // SDS-OPC-258, SDS-OPC-259 — Device settings applied to every added item
@@ -85,6 +89,12 @@ public sealed class OpcUaConnection(
     internal EuromapSession? EuromapSession => _euromapSession;
 
     /// <summary>
+    /// Snapshot of the analog items of the active tags of the session.
+    /// </summary>
+    // SDS-EMAP-136 — Analog items handed to the discovery result publisher
+    internal IReadOnlyList<DiscoveredAnalogItem> AnalogItems => [.. _analogItems.Values];
+
+    /// <summary>
     /// Namespace table of the current session, set at each connect, settable for the component tests.
     /// </summary>
     internal NamespaceTable? NamespaceUris { get; set; }
@@ -93,6 +103,19 @@ public sealed class OpcUaConnection(
     /// View services of the current session for browse path resolution, set at each connect, settable for the component tests.
     /// </summary>
     internal IViewServiceSetClientMethods? ViewServices { get; set; }
+
+    /// <summary>
+    /// Attribute services of the current session for the EUROMAP 77 value kinds, set at each connect only for profile EUROMAP 77,
+    /// settable for the component tests.
+    /// </summary>
+    internal IAttributeServiceSetClientMethods? AttributeServices { get; set; }
+
+    /// <summary>
+    /// Type tree of the current session for the analog item test, set at each connect only for profile EUROMAP 77,
+    /// settable for the component tests.
+    /// </summary>
+    // SDS-EMAP-136 — Session type tree for the BaseAnalogType subtype test
+    internal IAsyncTypeTable? TypeTree { get; set; }
 
     private string DeviceName => _device?.Name ?? string.Empty;
 
@@ -143,7 +166,8 @@ public sealed class OpcUaConnection(
         _ = euromapSession.StartDiscovery(
             discovery,
             subscription,
-            (result, ct) => discoveryPublisher.PublishAsync(device.Id, result, ct),
+            // SDS-EMAP-136 — Analog items of the active tags go with each result
+            (result, ct) => discoveryPublisher.PublishAsync(device.Id, result, AnalogItems, ct),
             // SDS-EMAP-124 — Failed discovery logged at Error
             ex => logger.LogError(ex, "Discovery of the IMM interfaces of device {DeviceName} failed", device.Name),
             // SDS-EMAP-127 — Refused watch item logged at Error
@@ -199,6 +223,10 @@ public sealed class OpcUaConnection(
         ViewServices = _session;
         // SDS-EMAP-02 — EUROMAP 77 part only for profile Euromap77
         _euromapSession = CreateEuromapSession(settings);
+        // SDS-EMAP-41 — Value kinds are read only for profile Euromap77
+        AttributeServices = _euromapSession is null ? null : _session;
+        // SDS-EMAP-136 — Analog types tested over the session type tree
+        TypeTree = _euromapSession is null ? null : _session.NodeCache.TypeTree;
         await LoadComplexTypesAsync(_session, cancellationToken);
         _session.ConnectionStateChanged += OnConnectionStateChanged;
 
@@ -215,7 +243,7 @@ public sealed class OpcUaConnection(
         logger.LogInformation("Connected to {EndpointUrl}, monitoring {Count} tags", settings.EndpointUrl, _tagsByItemName.Count);
     }
 
-    // SDS-OPC-321, SDS-OPC-322 — Server-defined structures decode without a configured type
+    // SDS-OPC-321, SDS-OPC-322, SDS-EMAP-135 — Custom types of each session loaded
     private async Task LoadComplexTypesAsync(ManagedSession session, CancellationToken cancellationToken)
     {
         using var typeSystem = new ComplexTypeSystemFactory(telemetry).Create(session);
@@ -409,6 +437,10 @@ public sealed class OpcUaConnection(
             _tagsByItemName.TryRemove(name, out _);
             // SDS-OPC-114 — A changed tag reads its data type again
             _outputDataTypes.TryRemove(current.Id, out _);
+            // SDS-EMAP-41 — A changed tag reads its value kind again
+            _valueKinds.TryRemove(name, out _);
+            // SDS-EMAP-136 — A removed or changed tag leaves the analog items
+            _analogItems.TryRemove(name, out _);
             if (removed)
             {
                 removedIds.Add(current.Id);
@@ -426,6 +458,8 @@ public sealed class OpcUaConnection(
             }
 
             _errorTagsByItemName.TryRemove(name, out _);
+            // SDS-EMAP-136 — A removed or changed tag leaves the analog items
+            _analogItems.TryRemove(name, out _);
             if (removed)
             {
                 removedIds.Add(current.Id);
@@ -525,6 +559,7 @@ public sealed class OpcUaConnection(
         }
 
         await ReadOutputDataTypeAsync(tag, nodeId, cancellationToken);
+        await ReadValueKindAsync(tag, nodeId, cancellationToken);
 
         var settings = _settings;
         // SDS-OPC-72 — Monitor the parsed NodeId
@@ -632,6 +667,205 @@ public sealed class OpcUaConnection(
         }
     }
 
+    /// <summary>
+    /// Reads the value kind of a tag on a EUROMAP 77 device and keeps it for the tag's notifications.
+    /// </summary>
+    /// <param name="tag">Tag being added.</param>
+    /// <param name="nodeId">Node the tag monitors.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    // SDS-EMAP-41, SDS-EMAP-128, SDS-EMAP-131 — DataType and VariableType read once per add
+    private async Task ReadValueKindAsync(Tag tag, NodeId nodeId, CancellationToken cancellationToken)
+    {
+        var name = ItemName(tag);
+        _valueKinds.TryRemove(name, out _);
+        _analogItems.TryRemove(name, out _);
+        if (AttributeServices is not { } attributes || ViewServices is not { } views || NamespaceUris is not { } namespaceUris
+            || TypeTree is not { } typeTree)
+        {
+            return;
+        }
+
+        // SDS-EMAP-134 — Failed read logged at Error, data type conversion kept
+        try
+        {
+            var (kind, analogItem) = await ReadValueKindAsync(views, attributes, typeTree, namespaceUris, tag.Id, nodeId, cancellationToken);
+            if (kind is not null)
+            {
+                _valueKinds[name] = kind;
+            }
+
+            // SDS-EMAP-136 — Analog item kept for the discovery result
+            if (analogItem is not null)
+            {
+                _analogItems[name] = analogItem;
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Reading the value kind of device {DeviceName} tag {TagName} ({TagId}) failed", DeviceName, tag.Name, tag.Id);
+        }
+    }
+
+    /// <summary>
+    /// Chooses the EUROMAP 77 converter of a variable from its VariableType and DataType, with the names it needs.
+    /// </summary>
+    /// <param name="views">View services of the session.</param>
+    /// <param name="attributes">Attribute services of the session.</param>
+    /// <param name="typeTree">Type tree of the session.</param>
+    /// <param name="namespaceUris">Namespace table of the session.</param>
+    /// <param name="tagId">Id of the tag that monitors the variable.</param>
+    /// <param name="nodeId">The variable.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The value kind, <c>null</c> when the data type conversion applies, and the analog item, <c>null</c> unless a BaseAnalogType variable or subtype.</returns>
+    // SDS-EMAP-41 — VariableType browsed once for the value kind and analog item
+    internal static async Task<(ValueKind? Kind, DiscoveredAnalogItem? AnalogItem)> ReadValueKindAsync(IViewServiceSetClientMethods views,
+        IAttributeServiceSetClientMethods attributes, IAsyncTypeTable typeTree, NamespaceTable namespaceUris, Guid tagId, NodeId nodeId,
+        CancellationToken cancellationToken)
+    {
+        var browse = new BrowseDescription
+        {
+            NodeId = nodeId,
+            BrowseDirection = BrowseDirection.Forward,
+            ReferenceTypeId = ReferenceTypeIds.HasTypeDefinition,
+            IncludeSubtypes = false,
+            ResultMask = (uint)BrowseResultMask.None
+        };
+        var browseResponse = await views.BrowseAsync(null!, null!, 0, new[] { browse }, cancellationToken);
+        var references = browseResponse.Results[0].References.Span;
+        var variableType = references.Length > 0 ? ExpandedNodeId.ToNodeId(references[0].NodeId, namespaceUris) : NodeId.Null;
+
+        var kind = await ChooseValueKindAsync(views, attributes, namespaceUris, nodeId, variableType, cancellationToken);
+        // SDS-EMAP-136 — EngineeringUnits and EURange of a BaseAnalogType variable or subtype
+        var analogItem = !variableType.IsNull && await typeTree.IsTypeOfAsync(variableType, VariableTypeIds.BaseAnalogType, cancellationToken)
+            ? await ReadAnalogItemAsync(views, attributes, namespaceUris, tagId, nodeId, cancellationToken)
+            : null;
+        return (kind, analogItem);
+    }
+
+    // SDS-EMAP-41 — Converter chosen from VariableType, then DataType
+    private static async Task<ValueKind?> ChooseValueKindAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
+        NamespaceTable namespaceUris, NodeId nodeId, NodeId variableType, CancellationToken cancellationToken)
+    {
+        // SDS-EMAP-128 — OptionSetValues property of an OptionSetType variable
+        if (variableType == VariableTypeIds.OptionSetType)
+        {
+            var optionSetValues = await ReadPropertyAsync(views, attributes, namespaceUris, nodeId, BrowseNames.OptionSetValues, cancellationToken);
+            return optionSetValues.TryGetValue(out ArrayOf<LocalizedText> texts) ? new ValueKind(ValueKindType.OptionSet, OptionSetConverter.Names(texts)) : null;
+        }
+
+        // SDS-EMAP-131 — EnumValues property of a MultiStateValueDiscreteType variable
+        if (variableType == VariableTypeIds.MultiStateValueDiscreteType)
+        {
+            var enumValues = await ReadPropertyAsync(views, attributes, namespaceUris, nodeId, BrowseNames.EnumValues, cancellationToken);
+            return enumValues.TryGetStructure(out ArrayOf<EnumValueType> entries) ? new ValueKind(ValueKindType.MultiState, MultiStateConverter.Names(entries)) : null;
+        }
+
+        var dataType = await ReadAttributeAsync(attributes, nodeId, Attributes.DataType, cancellationToken);
+        if (!dataType.TryGetValue(out NodeId dataTypeId))
+        {
+            return null;
+        }
+
+        // SDS-EMAP-38 — Duration data type
+        if (dataTypeId == DataTypeIds.Duration)
+        {
+            return new ValueKind(ValueKindType.Duration, NoNames);
+        }
+
+        // SDS-EMAP-39 — Image data type or one of its standard subtypes
+        if (dataTypeId == DataTypeIds.Image || dataTypeId == DataTypeIds.ImageBMP || dataTypeId == DataTypeIds.ImageGIF
+            || dataTypeId == DataTypeIds.ImageJPG || dataTypeId == DataTypeIds.ImagePNG)
+        {
+            return new ValueKind(ValueKindType.Image, NoNames);
+        }
+
+        var definition = await ReadAttributeAsync(attributes, dataTypeId, Attributes.DataTypeDefinition, cancellationToken);
+        if (definition.AsBoxedObject() is not ExtensionObject extension || !extension.TryGetValue(out EnumDefinition? enumDefinition) || enumDefinition is null)
+        {
+            return null;
+        }
+
+        // SDS-EMAP-133 — OptionSet data type with the names of its definition
+        if (enumDefinition.IsOptionSet)
+        {
+            return new ValueKind(ValueKindType.OptionSet, OptionSetConverter.Names(enumDefinition));
+        }
+
+        // SDS-EMAP-34 — EnumDefinition of an Enumeration data type
+        return new ValueKind(ValueKindType.Enumeration, EnumerationConverter.Names(enumDefinition));
+    }
+
+    // SDS-EMAP-136 — Both properties in one translate and one read
+    private static async Task<DiscoveredAnalogItem> ReadAnalogItemAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
+        NamespaceTable namespaceUris, Guid tagId, NodeId nodeId, CancellationToken cancellationToken)
+    {
+        var paths = new[] { PropertyPath(nodeId, BrowseNames.EngineeringUnits), PropertyPath(nodeId, BrowseNames.EURange) };
+        var translated = await views.TranslateBrowsePathsToNodeIdsAsync(null!, paths, cancellationToken);
+        var reads = new ReadValueId[paths.Length];
+        for (var i = 0; i < paths.Length; i++)
+        {
+            var result = translated.Results[i];
+            var target = StatusCode.IsBad(result.StatusCode) || result.Targets.Count != 1 ? NodeId.Null : ExpandedNodeId.ToNodeId(result.Targets[0].TargetId, namespaceUris);
+            reads[i] = new ReadValueId { NodeId = target, AttributeId = Attributes.Value };
+        }
+
+        var response = await attributes.ReadAsync(null!, 0, TimestampsToReturn.Neither, reads, cancellationToken);
+        var values = new Variant[paths.Length];
+        for (var i = 0; i < paths.Length; i++)
+        {
+            values[i] = StatusCode.IsGood(response.Results[i].StatusCode) ? response.Results[i].WrappedValue : Variant.Null;
+        }
+
+        // SDS-EMAP-136 — null where the server does not provide a property
+        var engineeringUnits = values[0].AsBoxedObject() is ExtensionObject euExtension && euExtension.TryGetValue(out EUInformation? eu) && eu is not null
+            ? new DiscoveredEngineeringUnits(eu.DisplayName.Text ?? string.Empty, eu.UnitId)
+            : null;
+        var euRange = values[1].AsBoxedObject() is ExtensionObject rangeExtension && rangeExtension.TryGetValue(out Opc.Ua.Range? range) && range is not null
+            ? new DiscoveredRange(range.Low, range.High)
+            : null;
+        return new DiscoveredAnalogItem(tagId, engineeringUnits, euRange);
+    }
+
+    // SDS-EMAP-136, SDS-EMAP-128, SDS-EMAP-131 — Relative path to a property by its standard BrowseName
+    private static BrowsePath PropertyPath(NodeId nodeId, string browseName)
+    {
+        var element = new RelativePathElement
+        {
+            ReferenceTypeId = ReferenceTypeIds.HasProperty,
+            IsInverse = false,
+            IncludeSubtypes = false,
+            TargetName = new QualifiedName(browseName)
+        };
+        return new BrowsePath { StartingNode = nodeId, RelativePath = new RelativePath { Elements = new[] { element } } };
+    }
+
+    private static readonly IReadOnlyDictionary<long, string> NoNames = new Dictionary<long, string>();
+
+    // SDS-EMAP-128, SDS-EMAP-131 — Property of a variable by its standard BrowseName
+    private static async Task<Variant> ReadPropertyAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
+        NamespaceTable namespaceUris, NodeId nodeId, string browseName, CancellationToken cancellationToken)
+    {
+        var path = PropertyPath(nodeId, browseName);
+        var response = await views.TranslateBrowsePathsToNodeIdsAsync(null!, new[] { path }, cancellationToken);
+        var result = response.Results[0];
+        if (StatusCode.IsBad(result.StatusCode) || result.Targets.Count != 1)
+        {
+            return Variant.Null;
+        }
+
+        return await ReadAttributeAsync(attributes, ExpandedNodeId.ToNodeId(result.Targets[0].TargetId, namespaceUris), Attributes.Value, cancellationToken);
+    }
+
+    // SDS-EMAP-41 — One attribute, null unless Good
+    private static async Task<Variant> ReadAttributeAsync(IAttributeServiceSetClientMethods attributes, NodeId nodeId, uint attributeId,
+        CancellationToken cancellationToken)
+    {
+        var read = new ReadValueId { NodeId = nodeId, AttributeId = attributeId };
+        var response = await attributes.ReadAsync(null!, 0, TimestampsToReturn.Neither, new[] { read }, cancellationToken);
+        var result = response.Results[0];
+        return StatusCode.IsGood(result.StatusCode) ? result.WrappedValue : Variant.Null;
+    }
+
     /// <inheritdoc />
     // SDS-OPC-107, SDS-OPC-122 — Exactly one Write service call, no retry
     public async Task<StatusCode> WriteAsync(Tag tag, Variant value, CancellationToken cancellationToken)
@@ -728,7 +962,9 @@ public sealed class OpcUaConnection(
             return;
         }
 
-        var queued = pipeline.Process(tag, value, publishTime, receivedAt);
+        // SDS-EMAP-41 — Value kind read at add time chooses the converter
+        _valueKinds.TryGetValue(itemName!, out var kind);
+        var queued = pipeline.Process(tag, value, publishTime, receivedAt, kind);
         if (queued is not null)
         {
             pipeline.TryWrite(queued);
@@ -1033,6 +1269,7 @@ public sealed class OpcUaConnection(
         _tagsByItemName.Clear();
         _errorTagsByItemName.Clear();
         _outputDataTypes.Clear();
+        _valueKinds.Clear();
         return session;
     }
 
