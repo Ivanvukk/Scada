@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using Scada.Domain.Devices;
+using Scada.Domain.Tags;
 using Scada.ManagementService.Contracts;
 
 namespace Scada.ManagementService.Tests.Contracts;
@@ -116,5 +118,62 @@ public sealed class ConfigurationMapperTests
 
         Assert.Equal(ConfigurationMapper.ToDto(source) with { Id = id }, ConfigurationMapper.ToDto(stored));
         Assert.Equal(createdAt, stored.CreatedAt);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-02.2")]
+    [Trait("Requirement", "SDS-CFG-05")]
+    [Trait("Requirement", "SDS-CFG-30")]
+    public void Tag_dto_carries_id_device_id_and_every_configuration_field()
+    {
+        var tag = new Tag
+        {
+            DeviceId = Guid.NewGuid(),
+            Name = "TANK_01_LEVEL",
+            Description = "Level",
+            TagType = TagType.Output,
+            DataAccess = DataAccess.ReadOnly,
+            DataType = DataType.Double,
+            Address = "ns=2;s=Level",
+            EngineeringUnit = "m",
+            RawMin = 0,
+            RawMax = 4095,
+            ScaledMin = -1.5,
+            ScaledMax = 10,
+            DecimalPlaces = 3,
+            ScanRate = 250,
+            Deadband = 0.5,
+            IsEnabled = false,
+            CurrentValue = "1.0",
+            AlarmEnabled = true,
+        };
+
+        var dto = ConfigurationMapper.ToDto(tag);
+
+        Assert.Equal(
+            new TagDto(tag.Id, tag.DeviceId, "TANK_01_LEVEL", "Level", TagType.Output, DataAccess.ReadOnly, DataType.Double, "ns=2;s=Level", "m",
+                0, 4095, -1.5, 10, 3, 250, 0.5, false),
+            dto);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-02.17")]
+    [Trait("Requirement", "SDS-CFG-58")]
+    public void Tag_dto_of_a_tag_without_a_device_has_a_null_device_id()
+    {
+        Assert.Null(ConfigurationMapper.ToDto(new Tag()).DeviceId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-07.4")]
+    [Trait("Requirement", "SDS-CFG-30")]
+    public void Tag_dto_items_are_named_after_the_tag_properties_in_camel_case()
+    {
+        var json = JsonSerializer.SerializeToNode(ConfigurationMapper.ToDto(new Tag()), new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
+
+        Assert.Equal(
+            ["id", "deviceId", "name", "description", "tagType", "dataAccess", "dataType", "address", "engineeringUnit", "rawMin", "rawMax",
+                "scaledMin", "scaledMax", "decimalPlaces", "scanRate", "deadband", "isEnabled"],
+            json.Select(p => p.Key));
     }
 }

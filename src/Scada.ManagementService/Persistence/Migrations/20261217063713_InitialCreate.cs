@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Scada.ManagementService.Persistence.Migrations
 {
     /// <inheritdoc />
-    // SDS-CFG-10 — Creates the devices table, tags follow in group 2
+    // SDS-CFG-67 — Creates the devices table, tags follow in group 2
     public partial class InitialCreate : Migration
     {
         /// <inheritdoc />

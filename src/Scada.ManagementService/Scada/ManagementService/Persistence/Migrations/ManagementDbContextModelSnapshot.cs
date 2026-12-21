@@ -17,7 +17,7 @@ namespace Scada.ManagementService.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.16")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -71,6 +71,92 @@ namespace Scada.ManagementService.Persistence.Migrations
                         .HasFilter("\"ArchivedAt\" IS NULL");
 
                     b.ToTable("devices", (string)null);
+                });
+
+            modelBuilder.Entity("Scada.Domain.Tags.Tag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DataAccess")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DataType")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("Deadband")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("DecimalPlaces")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EngineeringUnit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double?>("RawMax")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("RawMin")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("ScaledMax")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("ScaledMin")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("ScanRate")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TagType")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId")
+                        .HasDatabaseName("IX_tags_DeviceId");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_tags_Name");
+
+                    b.ToTable("tags", (string)null);
+                });
+
+            modelBuilder.Entity("Scada.Domain.Tags.Tag", b =>
+                {
+                    b.HasOne("Scada.Domain.Devices.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 #pragma warning restore 612, 618
         }

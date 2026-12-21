@@ -35,7 +35,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Requirement", "SDS-CFG-09")]
-    [Trait("Requirement", "SDS-CFG-10")]
+    [Trait("Requirement", "SDS-CFG-67")]
     [Trait("Requirement", "SDS-CFG-11")]
     public async Task Start_migrates_the_devices_table_with_integer_enums_text_settings_and_timestamptz()
     {
@@ -76,6 +76,95 @@ public sealed class SchemaTests(PostgresFixture postgres)
         Assert.Contains("(\"Name\")", index, StringComparison.Ordinal);
         Assert.Contains("WHERE (\"ArchivedAt\" IS NULL)", index, StringComparison.Ordinal);
         Assert.DoesNotContain("lower(", index, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-06.2")]
+    [Trait("Requirement", "FDS-CFG-02.17")]
+    [Trait("Requirement", "SDS-CFG-08")]
+    [Trait("Requirement", "SDS-CFG-09")]
+    [Trait("Requirement", "SDS-CFG-66")]
+    public async Task Start_migrates_the_tags_table_with_a_nullable_device_id_and_no_runtime_columns()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var columns = (await QueryAsync(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tags'"))
+            .ToDictionary(r => r[0], r => (Type: r[1], Nullable: r[2]));
+        var migrations = await QueryAsync("SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\"");
+
+        Assert.Equal(("uuid", "YES"), columns["DeviceId"]);
+        Assert.Equal("integer", columns["TagType"].Type);
+        Assert.Equal("integer", columns["DataAccess"].Type);
+        Assert.Equal("integer", columns["DataType"].Type);
+        Assert.Equal("timestamp with time zone", columns["CreatedAt"].Type);
+        Assert.Equal("timestamp with time zone", columns["UpdatedAt"].Type);
+        Assert.Equal("timestamp with time zone", columns["ArchivedAt"].Type);
+        Assert.DoesNotContain("CurrentValue", columns.Keys);
+        Assert.DoesNotContain("PreviousValue", columns.Keys);
+        Assert.DoesNotContain("Quality", columns.Keys);
+        Assert.DoesNotContain("ValueTimestamp", columns.Keys);
+        Assert.DoesNotContain("AlarmEnabled", columns.Keys);
+        Assert.DoesNotContain("HighAlarmLimit", columns.Keys);
+        Assert.DoesNotContain("LowAlarmLimit", columns.Keys);
+        Assert.Contains(migrations, m => m[0].EndsWith("_AddTags", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-02.9")]
+    [Trait("Requirement", "SDS-CFG-31")]
+    [Trait("Requirement", "SDS-CFG-66")]
+    public async Task Tags_device_id_is_a_restrict_foreign_key_to_devices()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var definition = Assert.Single(await QueryAsync(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'tags'::regclass AND contype = 'f'"))[0];
+
+        Assert.StartsWith("FOREIGN KEY (\"DeviceId\") REFERENCES devices(\"Id\")", definition, StringComparison.Ordinal);
+        Assert.Contains("ON DELETE RESTRICT", definition, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.7")]
+    [Trait("Requirement", "SDS-CFG-32")]
+    [Trait("Requirement", "SDS-CFG-66")]
+    public async Task Tags_name_index_is_unique_and_not_filtered()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var index = Assert.Single(await QueryAsync(
+            "SELECT indexdef FROM pg_indexes WHERE tablename = 'tags' AND indexname = 'IX_tags_Name'"))[0];
+
+        Assert.StartsWith("CREATE UNIQUE INDEX", index, StringComparison.Ordinal);
+        Assert.Contains("(\"Name\")", index, StringComparison.Ordinal);
+        Assert.DoesNotContain("WHERE", index, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-08.1")]
+    [Trait("Requirement", "SDS-CFG-33")]
+    [Trait("Requirement", "SDS-CFG-66")]
+    public async Task Tags_device_id_has_an_index()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var index = Assert.Single(await QueryAsync(
+            "SELECT indexdef FROM pg_indexes WHERE tablename = 'tags' AND indexname = 'IX_tags_DeviceId'"))[0];
+
+        Assert.Contains("(\"DeviceId\")", index, StringComparison.Ordinal);
     }
 
     [Fact]

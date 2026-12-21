@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [device-configuration.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
-last_updated: 2026-12-20
+version: 0.5.0
+last_updated: 2026-12-21
 ---
 
 # Device configuration — Software Design
@@ -30,7 +30,8 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-07** (FDS-CFG-06.1) [PROPOSED] The connection string shall come from the key `ConnectionStrings:ManagementDb`, with its secret part kept out of committed files.
 - **SDS-CFG-08** (FDS-CFG-06.2, 02.2) [PROPOSED] `TagConfiguration` shall `Ignore` `CurrentValue`, `PreviousValue`, `Quality`, `ValueTimestamp`, `AlarmEnabled`, `HighAlarmLimit`, and `LowAlarmLimit`, so they have no column.
 - **SDS-CFG-09** (FDS-CFG-06.1, 06.2) [PROPOSED] Entity configurations shall store enums as integers, `Settings` as `text`, and timestamps as `timestamptz`, so stored items stay unchanged.
-- **SDS-CFG-10** (FDS-CFG-06.1, 06.2) [PROPOSED] Migration `InitialCreate` in `Persistence/Migrations` shall create the tables `devices` and `tags`.
+- ~~**SDS-CFG-10** (FDS-CFG-06.1, 06.2) [PROPOSED] Migration `InitialCreate` in `Persistence/Migrations` shall create the tables `devices` and `tags`.~~ Struck in 0.5.0: `tags` comes from SDS-CFG-66, replaced by SDS-CFG-67.
+- **SDS-CFG-67** (FDS-CFG-06.1, 06.2) [PROPOSED] Migration `InitialCreate` in `Persistence/Migrations` shall create the table `devices`.
 - **SDS-CFG-11** (FDS-CFG-06.1) [PROPOSED] `Program.cs` shall call `Database.MigrateAsync` once at start, before the endpoints accept requests.
 - **SDS-CFG-12** (FDS-CFG-06.3) [PROPOSED] Every create, update, and delete handler shall write with one `SaveChangesAsync` call and send its response only after that call completes.
 - **SDS-CFG-13** (FDS-CFG-01.3, 01.5, 01.6) [PROPOSED] `DeviceConfiguration` shall set a global query filter `ArchivedAt == null` on `Device`, so archived devices are hidden from device reads and lists.
@@ -61,7 +62,8 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-31** (FDS-CFG-02.9) [PROPOSED] `TagConfiguration` shall map `Tag.DeviceId` as a foreign key to `Device` with `OnDelete(DeleteBehavior.Restrict)` and no navigation property.
 - **SDS-CFG-32** (FDS-CFG-05.7) [PROPOSED] The table `tags` shall have a unique index on `Name` that covers the tags of archived devices.
 - **SDS-CFG-33** (FDS-CFG-08.1) [PROPOSED] The table `tags` shall have an index on `DeviceId`.
-- **SDS-CFG-34** (FDS-CFG-06.2) [PROPOSED] Migration `AddTags` shall create the foreign key and the indexes of SDS-CFG-31 to SDS-CFG-33.
+- ~~**SDS-CFG-34** (FDS-CFG-06.2) [PROPOSED] Migration `AddTags` shall create the foreign key and the indexes of SDS-CFG-31 to SDS-CFG-33.~~ Struck in 0.5.0: replaced by SDS-CFG-66, which also makes `DeviceId` nullable.
+- **SDS-CFG-66** (FDS-CFG-06.2, 02.17) [PROPOSED] Migration `AddTags` shall create the table `tags` with a nullable `DeviceId`, and the foreign key and indexes of SDS-CFG-31 to SDS-CFG-33.
 
 #### Tag operations
 - **SDS-CFG-35** (FDS-CFG-02.1, 02.10) [PROPOSED] `POST /api/devices/{deviceId}/tags` shall store a new `Tag`, whose `Entity` constructor sets `Id` with `Guid.CreateVersion7`, and return `201` with the `TagDto`.
@@ -84,7 +86,7 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 
 #### Tag without device
 - **SDS-CFG-58** (FDS-CFG-02.17, 02.18, 02.19, 02.20) [PROPOSED] `Tag.DeviceId` in `src/Scada.Domain/Tags/Tag.cs` shall change from `Guid` to `Guid?`, with `TagDto.DeviceId` following the same type.
-- **SDS-CFG-59** (FDS-CFG-02.17) [PROPOSED] Migration `MakeTagDeviceIdNullable` in `Persistence/Migrations` shall alter the column `DeviceId` of `tags` to allow null, with the foreign key and index of SDS-CFG-31 and 33 kept.
+- ~~**SDS-CFG-59** (FDS-CFG-02.17) [PROPOSED] Migration `MakeTagDeviceIdNullable` in `Persistence/Migrations` shall alter the column `DeviceId` of `tags` to allow null, with the foreign key and index of SDS-CFG-31 and 33 kept.~~ Struck in 0.5.0: owner decision, there is no `tags` table yet, so SDS-CFG-66 creates `DeviceId` nullable from the start.
 - **SDS-CFG-60** (FDS-CFG-02.17) [PROPOSED] `POST /api/tags` shall store a new `Tag` with `DeviceId` null, whose `Entity` constructor sets `Id` with `Guid.CreateVersion7`, and return `201` with the `TagDto`.
 - **SDS-CFG-61** (FDS-CFG-02.17) [PROPOSED] `POST /api/tags` shall read and validate its body with `TagRequestValidator` and `ConfigurationMapper` as SDS-CFG-35 does, and ignore a `deviceId` item in the body.
 - **SDS-CFG-62** (FDS-CFG-02.18, 02.19) [PROPOSED] `PUT /api/tags/{tagId}` shall store `DeviceId` as null, or as the given existing device id, so SDS-CFG-40 sets or removes the device with one copy.
@@ -138,6 +140,7 @@ Test projects [PROPOSED]: `tests/Scada.ManagementService.Tests` (unit, validator
 - ~~**Q-09**~~ Resolved 2026-12-20: only an explicit null removes the device, a missing `deviceId` is a configuration error (FDS-CFG-02.22, SDS-CFG-65).
 
 ## Changelog
+- 0.5.0 2026-12-21 @ivu — Owner decision: `tags` created with nullable `DeviceId` (34 and 59 struck, new 66), 10 struck (new 67, `InitialCreate` creates `devices` only).
 - 0.4.0 2026-12-20 @ivu — Owner decision Q-09: missing `deviceId` on update is an error, explicit null removes the device (new 65).
 - 0.3.0 2026-12-20 @ivu — Owner decision: tag without device, new SDS-CFG-58 to 64 for FDS-CFG-02.17 to 02.21, SDS-CFG-49 amended, Q-08 superseded by Q-09.
 - 0.2.0 2026-12-17 @ivu — Follow FDS 0.4.0: Q-01 to Q-07 resolved, new SDS-CFG-28, 48, 49, defaults in Notes, SDS-CFG-24, 27, 36, 43, 55, 56 reworded to one shall in place.

@@ -1,12 +1,13 @@
 using System.Text.Json.Nodes;
 using Scada.Domain.Devices;
+using Scada.Domain.Tags;
 
 namespace Scada.ManagementService.Contracts;
 
 /// <summary>
 /// Converts between the domain entities and the configuration interface. Runtime fields never cross it.
 /// </summary>
-// SDS-CFG-05 — Converts between Device and DeviceDto
+// SDS-CFG-05 — Converts between Device, Tag, and their DTOs
 internal static class ConfigurationMapper
 {
     /// <summary>The configuration of <paramref name="device"/> with its identifier.</summary>
@@ -21,6 +22,28 @@ internal static class ConfigurationMapper
             device.Authentication,
             device.CredentialId,
             device.Settings);
+
+    /// <summary>The configuration of <paramref name="tag"/> with its identifier and device reference.</summary>
+    // SDS-CFG-05, SDS-CFG-30 — Tag to TagDto, runtime and alarm fields left out
+    public static TagDto ToDto(Tag tag) =>
+        new(
+            tag.Id,
+            tag.DeviceId,
+            tag.Name,
+            tag.Description,
+            tag.TagType,
+            tag.DataAccess,
+            tag.DataType,
+            tag.Address,
+            tag.EngineeringUnit,
+            tag.RawMin,
+            tag.RawMax,
+            tag.ScaledMin,
+            tag.ScaledMax,
+            tag.DecimalPlaces,
+            tag.ScanRate,
+            tag.Deadband,
+            tag.IsEnabled);
 
     /// <summary>
     /// A new <see cref="Device"/> with the items present in a validated request body. Omitted items keep their default value.
