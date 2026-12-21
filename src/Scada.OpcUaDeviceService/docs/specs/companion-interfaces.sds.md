@@ -231,6 +231,8 @@ In `EventMessage`, `eventType` and `conditionId` use `nsu=` for namespace 0 too.
 
 Accepted risks of phase 2: a discovery may still publish once after `End` if the server ignores cancellation, and an event item that never becomes Created means no refresh and no log.
 
+Accepted risk (owner decision 2026-12-21): a `UInt64` value above `long.MaxValue` in a discovery result or tag value is a JSON number that a reader parsing signed 64-bit integers or JavaScript numbers cannot read exactly.
+
 Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.md) for FDS-OPC-14.17 … 14.23. The converters above call that design for them.
 
 ## Out of scope
