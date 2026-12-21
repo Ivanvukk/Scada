@@ -33,6 +33,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         return new OpcUaConnection(applicationFactory, new OpcUaUserIdentityFactory(credentials ?? new FakeCredentialProvider()), telemetry,
             pipeline, _factory.Filter, time ?? _factory.Time,
             (_, _, _, _, _) => ValueTask.CompletedTask,
+            (_, _) => ValueTask.CompletedTask,
             logger ?? NullLogger<OpcUaConnection>.Instance);
     }
 
@@ -384,7 +385,8 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         static CompanionSession? Create(OpcUaSettings settings) => OpcUaConnection.CreateCompanionSession(settings,
             profile => new InterfaceDiscovery(profile, new FakeViewServices(), new FakeAttributeServices(), new FakeAsyncTypeTable(new TypeTable(new NamespaceTable())),
                 new NamespaceTable()),
-            (_, _) => ValueTask.CompletedTask, NullLogger.Instance, "IMM_1");
+            (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask, new FakeNodeCache(new TypeTable(new NamespaceTable())).Cache,
+            new NamespaceTable(), NullLogger.Instance, Guid.Empty, "IMM_1", () => { });
     }
 
     [Fact]

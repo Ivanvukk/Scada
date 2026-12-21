@@ -254,4 +254,28 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 23, Level = LogLevel.Information,
         Message = "Discovery of the interfaces of device {DeviceName} ended with its session")]
     public static partial void DiscoveryEnded(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs an event item of an Interface that the server did not create.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="interfaceName">BrowseName of the Interface.</param>
+    /// <param name="statusCode">Status code of the server.</param>
+    // SDS-CMP-127 — Error for an event item not created
+    [LoggerMessage(EventId = 24, Level = LogLevel.Error,
+        Message = "Device {DeviceName} cannot monitor the events of interface {InterfaceName}, status {StatusCode}")]
+    public static partial void EventItemRejected(ILogger logger, string deviceName, string interfaceName, Opc.Ua.StatusCode statusCode);
+
+    /// <summary>
+    /// Logs a received event that could not be handled and is dropped.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="exception">Failure that stopped the handling.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="interfaceName">BrowseName of the Interface.</param>
+    // SDS-CMP-129 — Error for a dropped event
+    [LoggerMessage(EventId = 25, Level = LogLevel.Error,
+        Message = "Device {DeviceName} dropped an event of interface {InterfaceName} that could not be handled")]
+    public static partial void EventDropped(ILogger logger, Exception exception, string deviceName, string interfaceName);
 }

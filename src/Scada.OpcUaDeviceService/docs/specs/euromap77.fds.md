@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.15.0
+version: 0.16.0
 last_updated: 2026-12-21
 ---
 
@@ -90,15 +90,15 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - ~~**FDS-EMAP-05.2** The service shall request only events of type LogbookEventType, CycleParametersEventType, and their subtypes.~~ Removed in 0.3.0 — replaced by FDS-EMAP-05.10 … 05.13.
 - ~~**FDS-EMAP-05.3** The service shall send each Logbook event of every subtype it receives as an Event message.~~ Moved to FDS-CMP-05.3 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.4** The service shall send each Cycle parameters event it receives as an Event message.~~ Moved to FDS-CMP-05.3 (owner decision 2026-12-21, generic companion interfaces).
-- **FDS-EMAP-05.5** The service shall select the fields of a Cycle parameters event by browse path into the machine-specific subtype.
-- **FDS-EMAP-05.6** When discovery finds a machine-specific subtype of CycleParametersEventType, the service shall request the fields of that subtype.
+- **FDS-EMAP-05.5** [deferred] The service shall select the fields of a Cycle parameters event by browse path into the machine-specific subtype.
+- **FDS-EMAP-05.6** [deferred] When discovery finds a machine-specific subtype of CycleParametersEventType, the service shall request the fields of that subtype.
 - ~~**FDS-EMAP-05.7** The service shall include the event time, the severity, and the event type in each Event message.~~ Moved to FDS-CMP-05.4 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.8** When a session is established, the service shall renew the event subscription of each IMM interface.~~ Moved to FDS-CMP-05.5 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.9** If the server rejects the event subscription of an IMM interface, then the service shall log an entry at severity Error with the server status code.~~ Moved to FDS-CMP-05.6 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.10** The service shall request events of type LogbookEventType, CycleParametersEventType, and their subtypes.~~ Moved to FDS-CMP-05.2 (owner decision 2026-12-21, generic companion interfaces). Names in FDS-EMAP-05.16.
 - **FDS-EMAP-05.11** [phase 4, optional] The service shall request events of type RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType.
 - **FDS-EMAP-05.12** [phase 4, optional] The service shall request events of type RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
-- **FDS-EMAP-05.13** The service shall request events of type GeneralModelChangeEventType.
+- **FDS-EMAP-05.13** [deferred] The service shall request events of type GeneralModelChangeEventType.
 - ~~**FDS-EMAP-05.14** The service shall send each request event it receives as an Event message.~~ Moved to FDS-CMP-05.3 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.15** While the message broker is unavailable, the service shall drop each Event message, as it does for tag values.~~ Moved to FDS-CMP-05.7 (owner decision 2026-12-21, generic companion interfaces).
 - **FDS-EMAP-05.16** Where the interface profile is EUROMAP 77, the event types of the profile shall include LogbookEventType and CycleParametersEventType.
@@ -108,9 +108,9 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - **FDS-EMAP-06.1** The service shall receive Conditions of type MessageConditionType.
 - **FDS-EMAP-06.2** The service shall receive Conditions of type HelpOffNormalAlarmType.
 - **FDS-EMAP-06.3** The service shall receive Conditions of type MonitoredParameterAlarmType.
-- **FDS-EMAP-06.4** The service shall deliver the classification of a MessageConditionType Condition as an Enumeration value.
-- **FDS-EMAP-06.5** The service shall deliver the help text of a HelpOffNormalAlarmType Condition.
-- **FDS-EMAP-06.6** The service shall deliver the status and the input node of a MonitoredParameterAlarmType Condition.
+- **FDS-EMAP-06.4** [deferred] The service shall deliver the classification of a MessageConditionType Condition as an Enumeration value.
+- **FDS-EMAP-06.5** [deferred] The service shall deliver the help text of a HelpOffNormalAlarmType Condition.
+- **FDS-EMAP-06.6** [deferred] The service shall deliver the status and the input node of a MonitoredParameterAlarmType Condition.
 - ~~**FDS-EMAP-06.7** When a session is established, the service shall request a condition refresh so that it knows the active Conditions.~~ Moved to FDS-CMP-06.1 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-06.8** The service shall send each Condition it receives as an Event message.~~ Moved to FDS-CMP-06.2 (owner decision 2026-12-21, generic companion interfaces).
 
@@ -201,6 +201,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - OPC UA PubSub — EUROMAP 77 uses client-server access.
 - Safety signals and direct movement control of the machine — excluded by EUROMAP 77 itself.
 - Profiles other than EUROMAP 77 — not requested yet, each gets its own profile FDS.
+- Machine-specific cycle parameter fields, condition-specific fields, and GeneralModelChange events as Event messages — deferred, owner decision 2026-12-21 (phase 2 minimum).
 
 ## Open questions
 
@@ -224,6 +225,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 
 ## Changelog
 
+- 0.16.0 2026-12-21 @ivu — Owner decision, phase 2 minimum: tagged [deferred] 05.5, 05.6, 05.13, 06.4, 06.5, 06.6, one Out-of-scope item.
 - 0.15.0 2026-12-21 @ivu — Owner decision: Out of scope item for other EUROMAP parts reworded to other profiles.
 - 0.14.0 2026-12-21 @ivu — Owner decision: generic companion interfaces. Generic lines moved to FDS-CMP in companion-interfaces.fds.md and struck here, profile lines added (03.15 … 03.18, 05.16, 07.15, 08.15, 10.7, 11.8, 12.9).
 - 0.13.0 2026-12-20 @ivu — Owner decisions: rejected model change or NodeVersion monitoring logged at Error (03.14), new IMM interfaces and containers not watched until the next session (Out of scope).

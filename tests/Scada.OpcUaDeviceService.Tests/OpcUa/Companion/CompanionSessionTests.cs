@@ -1,5 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
+using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.Tests.Fakes;
@@ -18,11 +21,19 @@ public sealed class CompanionSessionTests
     private readonly RecordingSubscription _subscription = new();
     private readonly ListLogger<CompanionSessionTests> _log = new();
     private readonly List<DiscoveryResult> _published = [];
+    private readonly List<EventMessage> _events = [];
+    private readonly TaskCompletionSource _failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly FakeNodeCache _nodeCache;
+    private readonly NodeId _logbook;
+    private readonly NodeId _machineLogbook;
+    private readonly NodeId _messageCondition;
     private readonly NodeId _deviceSet;
     private readonly NodeId _imm;
     private readonly NodeId _moulds;
     private readonly NodeId _mouldsVersion;
     private readonly ushort _machine;
+    private int _failures;
+    private Func<EventMessage, ValueTask>? _publishEvent;
 
     public CompanionSessionTests()
     {
@@ -34,6 +45,12 @@ public sealed class CompanionSessionTests
         _types.AddSubtype(ObjectTypeIds.BaseObjectType, NodeId.Null);
         var immType = ExpandedNodeId.ToNodeId(EuromapIds.ImmMesInterfaceType, _namespaces);
         _types.AddSubtype(immType, ObjectTypeIds.BaseObjectType);
+        _nodeCache = new FakeNodeCache(_types);
+        _types.AddSubtype(ObjectTypeIds.BaseEventType, NodeId.Null);
+        _types.AddSubtype(ObjectTypeIds.RefreshStartEventType, ObjectTypeIds.BaseEventType);
+        _logbook = EventType(EuromapIds.LogbookEventType, ObjectTypeIds.BaseEventType, "LogbookEventType");
+        _machineLogbook = EventType(new ExpandedNodeId("MachineLogbookEventType", "urn:test:machine"), _logbook, "MachineLogbookEventType");
+        _messageCondition = EventType(EuromapIds.MessageConditionType, ObjectTypeIds.BaseEventType, "MessageConditionType");
         _deviceSet = ExpandedNodeId.ToNodeId(DiIds.DeviceSet, _namespaces);
         _imm = Add(_deviceSet, "IMM_1", new QualifiedName("IMM_1", _machine), immType);
         _moulds = Add(_imm, "IMM_1.Moulds", new QualifiedName(EuromapIds.Moulds.Name, (ushort)_namespaces.GetIndex(EuromapIds.Imm2MesNamespace)),
@@ -45,7 +62,75 @@ public sealed class CompanionSessionTests
 
     private string NodeVersionItem => "companion/NodeVersion/" + _mouldsVersion;
 
+    private string InterfaceEventItem => "companion/Events/" + _imm;
+
+    /// <summary>Names of the added model change and NodeVersion items, without the event items of phase 2.</summary>
+    private IEnumerable<string> WatchItems => _subscription.Added.Select(a => a.Name).Where(n => !n.StartsWith("companion/Events/", StringComparison.Ordinal));
+
     private int Discoveries => _views.Browsed.Count(b => b.NodeId == _deviceSet);
+
+    private static readonly Guid DeviceId = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
+
+    private static readonly byte[] AdrEventId = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+    private static readonly DateTime AdrTime = new(2026, 12, 21, 9, 30, 0, 125, DateTimeKind.Utc);
+
+    // The EventMessage body of ADR-0002 section 3 (amendment 12), with ids for the "…" placeholders.
+    private const string AdrEventExample = """
+        {
+          "deviceId": "0f8fad5b-d9cb-469f-a165-70867728950e",
+          "interfaceName": "IMM_Acme_12345",
+          "eventId": "AAECAwQFBgcICQoLDA0ODw==",
+          "eventType": "nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1011",
+          "eventTypeName": "LogbookEventType",
+          "time": "2026-12-21T09:30:00.125Z",
+          "severity": 500,
+          "message": "Mould changed",
+          "sourceName": "IMM_Acme_12345",
+          "conditionId": null
+        }
+        """;
+
+    private NodeId EventType(ExpandedNodeId id, NodeId superType, string name)
+    {
+        var nodeId = ExpandedNodeId.ToNodeId(id, _namespaces);
+        _types.AddSubtype(nodeId, superType);
+        _nodeCache.Names[nodeId] = new QualifiedName(name, nodeId.NamespaceIndex);
+        return nodeId;
+    }
+
+    /// <summary>Event fields in the order of the event filter, with the values of the ADR example.</summary>
+    private static ArrayOf<Variant> Fields(NodeId eventType, NodeId? condition = null, bool withSeverity = true) => new[]
+    {
+        Variant.From(ByteString.From(AdrEventId)),
+        Variant.From(eventType),
+        Variant.From((DateTimeUtc)AdrTime),
+        withSeverity ? Variant.From((ushort)500) : default,
+        Variant.From(new LocalizedText("Mould changed")),
+        Variant.From("IMM_Acme_12345"),
+        condition is null ? default : Variant.From(condition.Value)
+    };
+
+    private ValueTask PublishEvent(EventMessage message, CancellationToken cancellationToken)
+    {
+        if (_publishEvent is not null)
+        {
+            return _publishEvent(message);
+        }
+
+        lock (_events)
+        {
+            _events.Add(message);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private void OnFailed()
+    {
+        Interlocked.Increment(ref _failures);
+        _failed.TrySetResult();
+    }
 
     private NodeId Add(NodeId parent, string id, QualifiedName browseName, NodeId typeDefinition)
     {
@@ -63,7 +148,8 @@ public sealed class CompanionSessionTests
     private InterfaceDiscovery Discovery() => new(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _namespaces);
 
     private CompanionSession NewSession(Func<DiscoveryResult, ValueTask>? publish = null)
-        => new(Euromap77Profile.Instance, Discovery(), (result, _) => publish?.Invoke(result) ?? Record(result), _log, "IMM_1");
+        => new(Euromap77Profile.Instance, Discovery(), (result, _) => publish?.Invoke(result) ?? Record(result), PublishEvent, _nodeCache.Cache,
+            _namespaces, _log, DeviceId, "IMM_1", OnFailed);
 
     private Task Start(CompanionSession session) => session.StartDiscovery(_subscription.Subscription);
 
@@ -134,7 +220,8 @@ public sealed class CompanionSessionTests
 
         await Start(NewSession());
 
-        Assert.Equal(2, _log.Count(LogLevel.Error));
+        // The refused event item of phase 2 logs its own Error (SDS-CMP-127).
+        Assert.Equal(2, _log.Entries.Count(e => e.Level == LogLevel.Error && e.Message.Contains("model changes", StringComparison.Ordinal)));
         Assert.All(_log.Entries, e => Assert.Contains("IMM_1", e.Message));
         Assert.Single(_published);
     }
@@ -147,8 +234,7 @@ public sealed class CompanionSessionTests
     {
         await Start(NewSession());
 
-        Assert.Equal(["companion/ModelChange/" + _imm, "companion/NodeVersion/" + _mouldsVersion],
-            _subscription.Added.Select(a => a.Name));
+        Assert.Equal(["companion/ModelChange/" + _imm, "companion/NodeVersion/" + _mouldsVersion], WatchItems);
     }
 
     [Fact]
@@ -191,7 +277,7 @@ public sealed class CompanionSessionTests
     {
         await Start(NewSession());
 
-        Assert.Equal([EventItem, NodeVersionItem], _subscription.Added.Select(a => a.Name));
+        Assert.Equal([EventItem, NodeVersionItem], WatchItems);
         var eventOptions = _subscription.Added[0].Options;
         Assert.Equal(_imm, eventOptions.StartNodeId);
         Assert.Equal(Attributes.EventNotifier, eventOptions.AttributeId);
@@ -487,5 +573,192 @@ public sealed class CompanionSessionTests
 
         Assert.Equal(1, Discoveries);
         Assert.Empty(_log.Entries);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.1")]
+    [Trait("Requirement", "FDS-CMP-05.5")]
+    [Trait("Requirement", "SDS-CMP-58")]
+    [Trait("Requirement", "SDS-CMP-67")]
+    [Trait("Requirement", "SDS-CMP-130")]
+    public async Task First_discovery_adds_one_event_item_per_Interface_on_its_EventNotifier_with_the_profile_event_filter()
+    {
+        await Start(NewSession());
+
+        var (name, options) = Assert.Single(_subscription.Added, a => a.Name.StartsWith("companion/Events/", StringComparison.Ordinal));
+        Assert.Equal(InterfaceEventItem, name);
+        Assert.Equal(_imm, options.StartNodeId);
+        Assert.Equal(Attributes.EventNotifier, options.AttributeId);
+        var filter = Assert.IsType<EventFilter>(options.Filter);
+        Assert.Equal(7, filter.SelectClauses.Count);
+        Assert.Equal(FilterOperator.Or, filter.WhereClause.Elements.Span[0].FilterOperator);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.5")]
+    [Trait("Requirement", "SDS-CMP-67")]
+    public async Task Each_new_session_adds_its_own_event_items_on_its_own_subscription()
+    {
+        await Start(NewSession());
+        var next = new RecordingSubscription();
+
+        await NewSession().StartDiscovery(next.Subscription);
+
+        Assert.Contains(InterfaceEventItem, next.Names);
+        Assert.Single(_subscription.Added, a => a.Name == InterfaceEventItem);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.1")]
+    [Trait("Requirement", "SDS-CMP-69")]
+    public async Task Condition_refresh_is_called_once_only_after_the_event_items_are_created()
+    {
+        _subscription.CreateOnAdd = false;
+        var session = NewSession();
+        await Start(session);
+        session.CheckEventItems();
+        Assert.Equal(0, _subscription.ConditionRefreshes);
+
+        _subscription.Create(InterfaceEventItem);
+        session.CheckEventItems();
+        await _subscription.ConditionRefreshCalled.WaitAsync(TimeSpan.FromSeconds(10));
+        session.CheckEventItems();
+
+        Assert.Equal(1, _subscription.ConditionRefreshes);
+        Assert.Equal(0, Volatile.Read(ref _failures));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.8")]
+    [Trait("Requirement", "SDS-CMP-127")]
+    [Trait("Requirement", "SDS-CMP-131")]
+    public async Task Event_item_the_server_did_not_create_logs_an_error_with_its_status_and_ends_the_connection()
+    {
+        _subscription.CreateOnAdd = false;
+        var session = NewSession();
+        await Start(session);
+
+        _subscription.Reject(InterfaceEventItem, StatusCodes.BadEventFilterInvalid);
+        session.CheckEventItems();
+        session.CheckEventItems();
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("IMM_1", entry.Message);
+        Assert.Contains(nameof(StatusCodes.BadEventFilterInvalid), entry.Message);
+        Assert.Equal(1, _failures);
+        Assert.Equal(0, _subscription.ConditionRefreshes);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.3")]
+    [Trait("Requirement", "SDS-CMP-128")]
+    [Trait("Requirement", "SDS-CMP-131")]
+    public async Task Failed_condition_refresh_logs_an_error_with_its_status_and_ends_the_connection()
+    {
+        // The SDK reports a Bad result of the ConditionRefresh call as this exception.
+        _subscription.ConditionRefresh = _ => throw new ServiceResultException(StatusCodes.BadMethodInvalid);
+
+        await Start(NewSession());
+        await _failed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("IMM_1", entry.Message);
+        Assert.Contains(nameof(StatusCodes.BadMethodInvalid), entry.Message);
+        Assert.Equal(1, _failures);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.3")]
+    [Trait("Requirement", "FDS-CMP-05.10")]
+    [Trait("Requirement", "SDS-CMP-63")]
+    public async Task Event_of_a_subtype_of_a_profile_event_type_is_published_as_one_event_message()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_machineLogbook));
+
+        var message = Assert.Single(_events);
+        Assert.Equal(DeviceId, message.DeviceId);
+        Assert.Equal("IMM_1", message.InterfaceName);
+        Assert.Equal("MachineLogbookEventType", message.EventTypeName);
+        Assert.Equal("nsu=urn:test:machine;s=MachineLogbookEventType", message.EventType);
+        Assert.Null(message.ConditionId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.2")]
+    [Trait("Requirement", "SDS-CMP-62")]
+    [Trait("Requirement", "SDS-CMP-63")]
+    public async Task Condition_is_published_with_the_NodeId_of_its_condition_instance()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine)));
+
+        var message = Assert.Single(_events);
+        Assert.Equal("MessageConditionType", message.EventTypeName);
+        Assert.Equal("nsu=urn:test:machine;s=IMM_1.Message_1", message.ConditionId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.3")]
+    [Trait("Requirement", "SDS-CMP-63")]
+    public async Task Events_of_other_types_such_as_RefreshStartEventType_are_ignored()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(ObjectTypeIds.RefreshStartEventType));
+
+        Assert.Empty(_events);
+        Assert.Empty(_log.Entries);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.9")]
+    [Trait("Requirement", "SDS-CMP-129")]
+    public async Task Event_that_cannot_be_mapped_is_logged_at_error_and_dropped_without_throwing()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_logbook, withSeverity: false));
+        await session.OnEvent(InterfaceEventItem, Fields(_logbook));
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("IMM_1", entry.Message);
+        Assert.Single(_events);
+        Assert.Equal(0, _failures);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.9")]
+    [Trait("Requirement", "SDS-CMP-129")]
+    public async Task Event_whose_publish_fails_is_logged_at_error_and_dropped_without_throwing()
+    {
+        _publishEvent = _ => throw new InvalidOperationException("broker channel closed");
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_logbook));
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.IsType<InvalidOperationException>(entry.Exception);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.10")]
+    [Trait("Requirement", "SDS-CMP-125")]
+    public void Event_message_serialises_to_the_ADR_0002_example()
+    {
+        var message = CompanionSession.CreateEventMessage(DeviceId, "IMM_Acme_12345", Fields(_logbook), "LogbookEventType", _namespaces);
+
+        Assert.Equal(JsonNode.Parse(AdrEventExample)!.ToJsonString(), JsonSerializer.Serialize(message, MessageSerializer.Options));
     }
 }

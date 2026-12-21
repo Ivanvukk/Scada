@@ -90,6 +90,26 @@ internal static class EuromapIds
     internal static readonly (string? NamespaceUri, string Name) InjectionUnitTemperatureZones = (Imm2MesNamespace, "TemperatureZones");
 
 
+    /// <summary>LogbookEventType of OPC 40083.</summary>
+    // SDS-EMAP-147 — Event type of the logbook events
+    internal static readonly ExpandedNodeId LogbookEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1011");
+
+    /// <summary>CycleParametersEventType of OPC 40083.</summary>
+    // SDS-EMAP-147 — Event type of the cycle parameters events
+    internal static readonly ExpandedNodeId CycleParametersEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1038");
+
+    /// <summary>MessageConditionType of OPC 40083.</summary>
+    // SDS-EMAP-47 — Condition type of the machine messages
+    internal static readonly ExpandedNodeId MessageConditionType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1004");
+
+    /// <summary>HelpOffNormalAlarmType of OPC 40083.</summary>
+    // SDS-EMAP-47 — Alarm type of the help requests
+    internal static readonly ExpandedNodeId HelpOffNormalAlarmType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1052");
+
+    /// <summary>MonitoredParameterAlarmType of OPC 40083.</summary>
+    // SDS-EMAP-47 — Alarm type of the monitored parameters
+    internal static readonly ExpandedNodeId MonitoredParameterAlarmType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1070");
+
     /// <summary>Profile URI of the OPC 40077 Basic Server Profile.</summary>
     // SDS-CMP-35 — Facet string of Basic
     internal const string BasicFacet = "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/Basic";

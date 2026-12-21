@@ -27,6 +27,8 @@ internal sealed class OpcUaConnection(
     TimeProvider timeProvider,
     // SDS-OPC-376 — Discovery results go to a delegate
     PublishDiscoveryResult publishDiscoveryResult,
+    // SDS-CMP-130 — Event messages go to a delegate
+    PublishEvent publishEvent,
     ILogger<OpcUaConnection> logger) : ISubscriptionNotificationHandler, IOpcUaConnection
 {
     // SDS-OPC-179 — Close budget of DisposeAsync
@@ -127,12 +129,18 @@ internal sealed class OpcUaConnection(
     /// <param name="settings">OPC UA settings of the device.</param>
     /// <param name="createDiscovery">Creates the discovery of the session for the companion profile.</param>
     /// <param name="publish">Publishes a completed discovery result.</param>
+    /// <param name="publishEvent">Publishes one event message.</param>
+    /// <param name="nodeCache">Node cache of the session.</param>
+    /// <param name="namespaceUris">Namespace table of the session.</param>
     /// <param name="logger">Logger of the companion part.</param>
+    /// <param name="deviceId">Id of the served device.</param>
     /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="onFailed">Ends the connection after an event setup failure.</param>
     /// <returns>A new <see cref="Companion.CompanionSession"/>, or <c>null</c>.</returns>
     // SDS-CMP-04, SDS-CMP-05, SDS-CMP-118 — Created only when the profile is not None
     internal static CompanionSession? CreateCompanionSession(OpcUaSettings settings, Func<CompanionProfile, InterfaceDiscovery> createDiscovery,
-        Func<DiscoveryResult, CancellationToken, ValueTask> publish, ILogger logger, string deviceName)
+        Func<DiscoveryResult, CancellationToken, ValueTask> publish, Func<EventMessage, CancellationToken, ValueTask> publishEvent,
+        INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger, Guid deviceId, string deviceName, Action onFailed)
     {
         if (settings.InterfaceProfile == InterfaceProfile.None)
         {
@@ -140,7 +148,8 @@ internal sealed class OpcUaConnection(
         }
 
         var profile = CompanionProfiles.For(settings.InterfaceProfile);
-        return new CompanionSession(profile, createDiscovery(profile), publish, logger, deviceName);
+        return new CompanionSession(profile, createDiscovery(profile), publish, publishEvent, nodeCache, namespaceUris, logger, deviceId,
+            deviceName, onFailed);
     }
 
     private bool LogAttemptFailed(Exception exception)
@@ -188,7 +197,11 @@ internal sealed class OpcUaConnection(
             profile => new InterfaceDiscovery(profile, session, session, session.NodeCache.TypeTree, session.NamespaceUris),
             // SDS-CMP-55, SDS-CMP-121 — Profile and analog items go with each result
             (result, ct) => publishDiscoveryResult(device.Id, settings.InterfaceProfile, result, monitoredTags.AnalogItems, ct),
-            logger, device.Name);
+            // SDS-CMP-130 — Event messages to the publish delegate
+            (message, ct) => publishEvent(message, ct),
+            session.NodeCache, session.NamespaceUris, logger, device.Id, device.Name,
+            // SDS-CMP-131 — Event setup failure ends the connection as lost
+            () => _completion.TrySetResult(ConnectionEndReason.Disconnected));
         await ComplexTypeLoader.LoadComplexTypesAsync(_session, telemetry, logger, DeviceName, cancellationToken);
         _session.ConnectionStateChanged += OnConnectionStateChanged;
 
@@ -245,7 +258,7 @@ internal sealed class OpcUaConnection(
     private void ForwardToCompanion(string? itemName) => _ = _companionSession?.OnDataChange(itemName);
 
     /// <inheritdoc />
-    // SDS-CMP-36 — Events go to the companion part without blocking
+    // SDS-CMP-36, SDS-CMP-63 — Events go to the companion part without blocking
     public ValueTask OnEventDataNotificationAsync(ISubscription subscription, uint sequenceNumber, DateTime publishTime,
         ReadOnlyMemory<EventNotification> notification, PublishState publishStateMask, IReadOnlyList<string> stringTable)
     {
@@ -286,6 +299,8 @@ internal sealed class OpcUaConnection(
             if (ReportsRejectedItems(newState))
             {
                 ReportRejectedItems(subscription.MonitoredItems);
+                // SDS-CMP-69, SDS-CMP-127 — Event items checked after each apply
+                _companionSession?.CheckEventItems();
             }
 
             if (newState == Opc.Ua.Client.Subscriptions.SubscriptionState.Created && _settings is { } settings)

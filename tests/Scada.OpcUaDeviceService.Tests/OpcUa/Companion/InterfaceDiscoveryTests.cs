@@ -137,7 +137,7 @@ public sealed class InterfaceDiscoveryTests
         Value(Add(identification, "Other_1.Vendor", new QualifiedName("Vendor", _machine), VariableTypeIds.PropertyType), Variant.From("Acme"));
         AddImm("IMM_Acme_12345");
         var profile = new CompanionProfile(DiIds.DeviceSet, new ExpandedNodeId(otherType, MachineNamespace), (MachineNamespace, "Identification"),
-            [(MachineNamespace, "Vendor")], [], []);
+            [(MachineNamespace, "Vendor")], [], [], []);
 
         var result = await new InterfaceDiscovery(profile, _views, _attributes, new FakeAsyncTypeTable(_types), _namespaces).DiscoverAsync(CancellationToken.None);
 

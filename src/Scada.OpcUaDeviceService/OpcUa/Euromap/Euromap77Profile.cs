@@ -26,5 +26,14 @@ internal static class Euromap77Profile
             new PlaceholderContainer(EuromapIds.PowerUnits, EuromapIds.PowerUnitType, null, null)
         ],
         // SDS-EMAP-145 — Facet URIs Basic, Jobs, ProductionDatasetManagement
-        [EuromapIds.BasicFacet, EuromapIds.JobsFacet, EuromapIds.ProductionDatasetManagementFacet]);
+        [EuromapIds.BasicFacet, EuromapIds.JobsFacet, EuromapIds.ProductionDatasetManagementFacet],
+        [
+            // SDS-EMAP-147 — LogbookEventType and CycleParametersEventType
+            EuromapIds.LogbookEventType,
+            EuromapIds.CycleParametersEventType,
+            // SDS-EMAP-47 — MessageConditionType, HelpOffNormalAlarmType, MonitoredParameterAlarmType
+            EuromapIds.MessageConditionType,
+            EuromapIds.HelpOffNormalAlarmType,
+            EuromapIds.MonitoredParameterAlarmType
+        ]);
 }

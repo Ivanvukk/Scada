@@ -70,6 +70,15 @@ Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3
 - Reader: ManagementService.
 - Delivery: transient (delivery mode 1). A message is dropped while the broker is unavailable (FDS-CMP-03.9). The next discovery, at the next session or model change, sends a new one.
 
+**`scada.device-events`**: events and conditions from device services with an interface profile other than None (amendment 12)
+
+- Kind: topic exchange, durable.
+- Declared by: the publishing device service.
+- Routing key: `device.{deviceId}`.
+- Messages: `EventMessage`.
+- Reader: none yet. A separate listener stores events later (FDS-EMAP Q-07).
+- Delivery: transient (delivery mode 1). A message is dropped while the broker is unavailable (FDS-CMP-05.7), as tag values are.
+
 A write is never repeated (FDS-OPC-16.12, ADR-0001): the device service acknowledges a write request on receipt, before it writes, so the broker never redelivers it.
 
 Why tag values and device state are transient: only the current value matters, and nothing is buffered while the broker is down (FDS-OPC-15.8). A value kept on disk across a broker restart would be stale when it arrives. Writing about 10,000 messages per second to disk (FDS-OPC-22.6) would also make the broker's disk the bottleneck and endanger the 100 ms publish limit (FDS-OPC-22.4). The exchanges stay durable: that keeps only their definition and bindings across a restart and costs nothing per message.
@@ -137,6 +146,29 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 - `nestedPlaceholders` has one key per container whose instances hold a nested container, holding each nested instance as the instance BrowseName and the nested BrowseName joined by `/` (owner decision 2026-12-20). For EUROMAP 77 these are the temperature zones.
 - `analogItems` lists each active tag whose node is an analog item, with its EngineeringUnits and EURange. `engineeringUnits` or `euRange` is `null` when the server does not provide it.
 
+**`EventMessage`** on `scada.device-events`: one event or condition received from an Interface (FDS-CMP-05.3, 05.4, 06.2, amendment 12).
+
+```json
+{
+  "deviceId": "…",
+  "interfaceName": "IMM_Acme_12345",
+  "eventId": "AAECAwQFBgcICQoLDA0ODw==",
+  "eventType": "nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=…",
+  "eventTypeName": "LogbookEventType",
+  "time": "2026-12-21T09:30:00.125Z",
+  "severity": 500,
+  "message": "Mould changed",
+  "sourceName": "IMM_Acme_12345",
+  "conditionId": null
+}
+```
+
+- `eventId` is the OPC UA EventId as base64.
+- `eventType` is the NodeId of the event type in `nsu=` form, and `eventTypeName` its BrowseName.
+- `time` is ISO 8601 UTC, and `severity` is the OPC UA severity from 1 to 1000.
+- `message` is the text of the event message, and `sourceName` the SourceName field. Either is `null` when the server sends none.
+- `conditionId` is the NodeId of the condition instance in `nsu=` form for a Condition, and `null` for any other event.
+
 **`WriteValueRequest`** on `scada.device.{deviceId}.write`, from TagService:
 
 ```json
@@ -190,6 +222,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 10. **Amendment 2026-12-20, owner decision:** exchange `scada.device-discovery` and the `DiscoveryResultMessage` body above, for EUROMAP 77 discovery (euromap77 SDS Q-10, discovery part only). Facets are booleans, not an enum, so rule 1.3 does not apply. Every message carries the complete result for the device. Event, method call, and file transfer messages come in their own amendments with their phases.
 
 11. **Amendment 2026-12-21, owner decision:** the `DiscoveryResultMessage` body is generic for every companion profile, replacing the body of amendment 10 before any reader existed (architecture review A1): `profile` as `InterfaceProfile`, `facets` as a list of facet profile URIs, `interfaces` with `identification`, `placeholders`, and `nestedPlaceholders` keyed by container BrowseName. Container keys are data, so they keep the server's spelling and are not camelCased.
+
+12. **Amendment 2026-12-21, owner decision:** exchange `scada.device-events` and the `EventMessage` body above, the minimum for phase 2 (euromap77 SDS Q-10, event part). Routing key `device.{deviceId}` as on the other device exchanges. Event-type-specific fields and condition states are not in the body yet and come in a later amendment.
 
 ## Consequences
 

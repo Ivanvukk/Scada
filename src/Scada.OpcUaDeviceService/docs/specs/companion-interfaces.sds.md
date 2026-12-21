@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
+version: 0.4.0
 last_updated: 2026-12-21
 ---
 
@@ -92,7 +92,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-113** (FDS-CMP-03.6, 03.7) `CompanionSession` shall name each monitored item it adds with the prefix `companion/`, replacing `euromap77/`.
 - **SDS-CMP-118** (FDS-CMP-03.6, 03.8) `CompanionSession` shall receive the `InterfaceDiscovery` instance and its publish callback as constructor arguments and hold no mutable field that `StartDiscovery` sets.
 - **SDS-CMP-119** (FDS-CMP-03.6, 03.7) `CompanionSession.End` shall dispose its `CancellationTokenSource` and its gate `SemaphoreSlim` once no discovery holds it.
-- **SDS-CMP-39** (FDS-CMP-03.6) [phase 2] When `CompanionSession` builds the event item of SDS-CMP-58 for an Interface, it shall replace the model change event item of SDS-CMP-36 for that interface.
+- **SDS-CMP-39** (FDS-CMP-03.6) [deferred] When `CompanionSession` builds the event item of SDS-CMP-58 for an Interface, it shall replace the model change event item of SDS-CMP-36 for that interface.
 - **SDS-CMP-40** (FDS-CMP-03.11) If `TryAddMonitoredItem` returns false or the server rejects the model change item or a NodeVersion item, then `OpcUaLog.ModelWatchRejected` [PROPOSED] shall log an Error with `{DeviceName}` once per rejected item per session.
 - **SDS-CMP-41** (FDS-CMP-03.8) After each completed `DiscoverAsync`, `DiscoveryResultPublisher` [PROPOSED] shall publish a `DiscoveryResultMessage` to topic exchange `scada.device-discovery` (ADR-0002 amendment 11) with routing key `device.{deviceId}`.
 - **SDS-CMP-42** (FDS-CMP-03.8) If `DiscoverAsync` fails while its session is open, then `CompanionSession` shall log the failure at severity Error as SDS-OPC-141 does and publish no `DiscoveryResultMessage`.
@@ -128,16 +128,23 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 
 - **SDS-CMP-58** (FDS-CMP-05.1) `CompanionSession` shall add one monitored item per Interface on the EventNotifier attribute, with an `EventFilter`, to the `ISubscription` of SDS-OPC-66.
 - **SDS-CMP-59** (FDS-CMP-05.2) `EventFilterFactory` [PROPOSED] shall add one `FilterOperator.OfType` element per event type of `CompanionProfile.EventTypes`, combined with `FilterOperator.Or`.
-- **SDS-CMP-60** (FDS-CMP-05.4) `EventFilterFactory` shall add a `SimpleAttributeOperand` select clause for each of EventId, EventType, Time, Severity, Message, and SourceName of BaseEventType.
-- **SDS-CMP-61** (FDS-CMP-05.3) `EventFilterFactory` shall add select clauses for the fields of each event type of the profile and of each subtype found by discovery.
+- **SDS-CMP-60** (FDS-CMP-05.10) `EventFilterFactory` shall add a `SimpleAttributeOperand` select clause for each of EventId, EventType, Time, Severity, Message, and SourceName of BaseEventType.
+- **SDS-CMP-61** (FDS-CMP-05.3) [deferred] `EventFilterFactory` shall add select clauses for the fields of each event type of the profile and of each subtype found by discovery.
 - **SDS-CMP-62** (FDS-CMP-06.1) `EventFilterFactory` shall select the `NodeId` attribute of the condition instance, so a condition refresh and later updates name the same Condition.
 - **SDS-CMP-63** (FDS-CMP-05.3, 06.2) `OnEventDataNotificationAsync` shall map each event of a requested type to one `EventMessage` [PROPOSED] and ignore every other event type, such as RefreshStartEventType.
-- **SDS-CMP-64** (FDS-CMP-05.4) `EventMessage` shall carry `eventType`, `time`, and `severity`, plus `deviceId`, `immName`, `eventId`, `message`, and `fields` as in the Notes of euromap77.sds.md.
-- **SDS-CMP-65** (FDS-CMP-05.3, 06.2) `EventMessagePublisher` [PROPOSED] shall publish each `EventMessage` to topic exchange `scada.device-events` [PROPOSED] with routing key `event.{deviceId}`.
+- ~~**SDS-CMP-64**~~ Replaced by SDS-CMP-125 (owner decision 2026-12-21, phase 2 minimum).
+- ~~**SDS-CMP-65**~~ Replaced by SDS-CMP-126 (owner decision 2026-12-21, phase 2 minimum).
 - **SDS-CMP-66** (FDS-CMP-05.7) `EventMessagePublisher` shall publish with delivery mode 1 and drop the message while the broker connection is down, as the tag value publisher does.
 - **SDS-CMP-67** (FDS-CMP-05.5) `CompanionSession` shall add the event items again in each `ConnectAsync` on the new session and keep none across sessions.
-- **SDS-CMP-68** (FDS-CMP-05.6) When `OnSubscriptionStateChangedAsync` finds an event item that is not `Created`, `OpcUaLog.EventItemRejected` [PROPOSED] shall log an Error with `{DeviceName}`, the Interface name, and `{StatusCode}`.
+- ~~**SDS-CMP-68**~~ Replaced by SDS-CMP-127 (owner decision 2026-12-21, phase 2 minimum).
 - **SDS-CMP-69** (FDS-CMP-06.1) After the event items of a session are `Created`, `CompanionSession` shall call method ConditionRefresh of ConditionType with the `SubscriptionId` through `ISession.CallAsync`.
+- **SDS-CMP-125** (FDS-CMP-05.10, 06.2) `EventMessage` [PROPOSED] in `Messaging/MessageContracts.cs` shall have the fields `DeviceId`, `InterfaceName`, `EventId` (Base64), `EventType` (`nsu=` string), `EventTypeName`, `Time`, `Severity`, `Message`, `SourceName`, and `ConditionId` of ADR-0002 amendment 12.
+- **SDS-CMP-126** (FDS-CMP-05.3, 06.2) `EventMessagePublisher` [PROPOSED] in `Messaging/` shall use `BrokerConnection` to publish each `EventMessage` to topic exchange `scada.device-events` with routing key `device.{deviceId}`.
+- **SDS-CMP-127** (FDS-CMP-05.8) If an event item is not `Created` after `CompanionSession` adds it, then `OpcUaLog.EventItemRejected` [PROPOSED] shall log an Error with `{DeviceName}`, Interface name, and `{StatusCode}` before the connection ends as SDS-CMP-131 states.
+- **SDS-CMP-128** (FDS-CMP-06.3) If ConditionRefresh of SDS-CMP-69 throws or returns a Bad status, then `CompanionSession` shall log an Error with `{DeviceName}` and `{StatusCode}` before the connection ends as SDS-CMP-131 states.
+- **SDS-CMP-131** (FDS-CMP-05.8, 06.3) Because event items are added after the first discovery, outside `ConnectAsync`, a failure of SDS-CMP-127 or 128 shall complete `OpcUaConnection.Completion` as a lost connection does (SDS-OPC-42).
+- **SDS-CMP-129** (FDS-CMP-05.9) `OnEventDataNotificationAsync` shall wrap the mapping and publishing of each event in try/catch, log an Error with `OpcUaLog.EventDropped` [PROPOSED], and drop that event without throwing.
+- **SDS-CMP-130** (FDS-CMP-05.1, 05.3) `CompanionSession` shall add the event items where it adds the model change items, on the existing `ISubscription`, and receive the `EventMessagePublisher` as a delegate like the discovery publish callback of SDS-OPC-376.
 
 ### Method calls [phase 3]
 
@@ -200,8 +207,8 @@ internal sealed record CompanionProfile(
     (string? NamespaceUri, string Name) Identification,
     IReadOnlyList<(string? NamespaceUri, string Name)> IdentificationProperties,
     IReadOnlyList<PlaceholderContainer> Containers, IReadOnlyList<string> Facets
-    /* phase 2: IReadOnlyList<ExpandedNodeId> EventTypes
-       on hold: IReadOnlyList<(string?, string)> ProfileFileObject
+    IReadOnlyList<ExpandedNodeId> EventTypes
+    /* on hold: IReadOnlyList<(string?, string)> ProfileFileObject
        phase 4: (string?, string) WatchdogSetMethod, WatchdogResetMethod */);
 internal sealed record PlaceholderContainer(Name, ExpandedNodeId PlaceholderType, IsPresent?, NestedContainer? Nested);
 internal sealed record NestedContainer(Name, ExpandedNodeId Type);
@@ -228,3 +235,4 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 - 0.1.0 2026-12-21 @ivu — Created from euromap77.sds.md 0.11.0 (owner decision: generic companion interfaces), SDS-EMAP lines moved to SDS-CMP-01 … 108 and renamed classes.
 - 0.2.0 2026-12-21 @ivu — Owner decisions, architecture review: discovery wire group per ADR-0002 amendment 11 (120 … 124), stored NodeId (15, 16 replaced by 109, 110), DiIds (111, 112), one gate (38 replaced by 114, 115), session end and resolution failure (116, 117, 42), session lifecycle (118, 119), facet URIs (35, Notes), leftovers.
 - 0.3.0 2026-12-21 @ivu — Implementation details from the architecture-review runs, owner decision 2026-12-21 (Connection-loss failure term, 05, 116, 117, 118, 119, 122, `[PROPOSED]` dropped on built items).
+- 0.4.0 2026-12-21 @ivu — Owner decision, phase 2 minimum (log and throw): 64, 65, 68 replaced by 125 … 127, new 128 … 130, 39 and 61 deferred, `EventTypes` in the Notes.

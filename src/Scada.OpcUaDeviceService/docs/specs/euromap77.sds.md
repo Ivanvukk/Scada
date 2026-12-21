@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md, companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.13.0
+version: 0.14.0
 last_updated: 2026-12-21
 ---
 
@@ -33,7 +33,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 - **SDS-EMAP-144** (FDS-EMAP-03.18) `Euromap77Profile` shall name the IsPresent property of the Moulds container and of the InjectionUnits container, and none for the PowerUnits container.
 - **SDS-EMAP-145** (FDS-EMAP-10.7, 10.8) `Euromap77Profile` shall list the URIs `EuromapIds.BasicFacet`, `JobsFacet`, and `ProductionDatasetManagementFacet` in `CompanionProfile.Facets`, with Basic mandatory by documentation only.
 - ~~**SDS-EMAP-146**~~ Replaced by SDS-EMAP-145 (owner decision 2026-12-21, architecture review A10).
-- **SDS-EMAP-147** (FDS-EMAP-05.16) [phase 2] `Euromap77Profile` shall list LogbookEventType and CycleParametersEventType in `CompanionProfile.EventTypes` [PROPOSED].
+- **SDS-EMAP-147** (FDS-EMAP-05.16) `Euromap77Profile` shall list LogbookEventType and CycleParametersEventType in `CompanionProfile.EventTypes`.
 - **SDS-EMAP-148** (FDS-EMAP-07.15) [phase 4, optional] `Euromap77Profile` shall name the Jobs object and the ProductionDatasetManagement object as the `ObjectName` [PROPOSED] of the facets Jobs and ProductionDatasetManagement.
 - **SDS-EMAP-149** (FDS-EMAP-08.15) [on hold] `Euromap77Profile` shall set `CompanionProfile.ProfileFileObject` [PROPOSED] to the TemporaryFileTransfer object of ProductionDatasetManagement.
 - **SDS-EMAP-150** (FDS-EMAP-12.9) [phase 4, optional] `Euromap77Profile` shall set `CompanionProfile.WatchdogSetMethod` [PROPOSED] to SetWatchDogTime.
@@ -127,15 +127,15 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 - ~~**SDS-EMAP-43**~~ Moved to SDS-CMP-59 (owner decision 2026-12-21, generic companion interfaces).
 - **SDS-EMAP-44** (FDS-EMAP-05.11) [phase 4, optional] `Euromap77Profile` shall assign RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType to the facet ProductionDatasetManagement.
 - **SDS-EMAP-45** (FDS-EMAP-05.12) [phase 4, optional] `Euromap77Profile` shall assign RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType to the facet Jobs.
-- **SDS-EMAP-46** (FDS-EMAP-05.13) [phase 2] `Euromap77Profile` shall list GeneralModelChangeEventType in `CompanionProfile.EventTypes`.
-- **SDS-EMAP-47** (FDS-EMAP-06.1, 06.2, 06.3) [phase 2] `Euromap77Profile` shall list MessageConditionType, HelpOffNormalAlarmType, and MonitoredParameterAlarmType in `CompanionProfile.EventTypes`.
+- **SDS-EMAP-46** (FDS-EMAP-05.13) [deferred] `Euromap77Profile` shall list GeneralModelChangeEventType in `CompanionProfile.EventTypes`.
+- **SDS-EMAP-47** (FDS-EMAP-06.1, 06.2, 06.3) `Euromap77Profile` shall list MessageConditionType, HelpOffNormalAlarmType, and MonitoredParameterAlarmType in `CompanionProfile.EventTypes`.
 - ~~**SDS-EMAP-48**~~ Moved to SDS-CMP-60 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-49**~~ Moved to SDS-CMP-61 (owner decision 2026-12-21, generic companion interfaces).
-- **SDS-EMAP-50** (FDS-EMAP-05.5, 05.6) `EventFilterFactory` shall add one select clause per field of each machine-specific CycleParametersEventType subtype, with the subtype as `TypeDefinitionId` and the field as `BrowsePath`.
-- **SDS-EMAP-51** (FDS-EMAP-05.6) When repeated discovery finds a new cycle parameters subtype, `CompanionSession` shall modify the filter of the Interface item with `EventFilterFactory`.
-- **SDS-EMAP-52** (FDS-EMAP-06.4) `EventFilterFactory` shall select the classification of MessageConditionType, converted by `EnumerationConverter` as SDS-CMP-46 states.
-- **SDS-EMAP-53** (FDS-EMAP-06.5) `EventFilterFactory` shall select the help text field of HelpOffNormalAlarmType.
-- **SDS-EMAP-54** (FDS-EMAP-06.6) `EventFilterFactory` shall select the status and the input node fields of MonitoredParameterAlarmType.
+- **SDS-EMAP-50** (FDS-EMAP-05.5, 05.6) [deferred] `EventFilterFactory` shall add one select clause per field of each machine-specific CycleParametersEventType subtype, with the subtype as `TypeDefinitionId` and the field as `BrowsePath`.
+- **SDS-EMAP-51** (FDS-EMAP-05.6) [deferred] When repeated discovery finds a new cycle parameters subtype, `CompanionSession` shall modify the filter of the Interface item with `EventFilterFactory`.
+- **SDS-EMAP-52** (FDS-EMAP-06.4) [deferred] `EventFilterFactory` shall select the classification of MessageConditionType, converted by `EnumerationConverter` as SDS-CMP-46 states.
+- **SDS-EMAP-53** (FDS-EMAP-06.5) [deferred] `EventFilterFactory` shall select the help text field of HelpOffNormalAlarmType.
+- **SDS-EMAP-54** (FDS-EMAP-06.6) [deferred] `EventFilterFactory` shall select the status and the input node fields of MonitoredParameterAlarmType.
 - ~~**SDS-EMAP-55**~~ Moved to SDS-CMP-62 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-56**~~ Moved to SDS-CMP-63 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-57**~~ Moved to SDS-CMP-64 (owner decision 2026-12-21, generic companion interfaces).
@@ -249,6 +249,7 @@ The `DiscoveryResultMessage` body is generic and designed in SDS-CMP-120 to 124.
 
 ## Changelog
 
+- 0.14.0 2026-12-21 @ivu — Owner decision, phase 2 minimum: 46, 50 … 54 deferred, 147 and 47 lose the phase 2 tag, 126 stays struck (its successor SDS-CMP-39 is deferred).
 - 0.13.0 2026-12-21 @ivu — Owner decisions, architecture review: discovery wire lines 101, 32, 125 moved to SDS-CMP-120 … 124, 153 struck, 145 lists facet URIs (146 replaced), Terms drop [PROPOSED] on built items.
 - 0.12.0 2026-12-21 @ivu — Owner decision: generic companion interfaces. Generic lines moved to SDS-CMP in companion-interfaces.sds.md and struck, new 139 … 153 for `Euromap77Profile` and the facet wire mapping, 09, 123, 44 … 47, 50 … 54 reworded, wire group re-cited to FDS-CMP, Q-07 moved.
 - 0.11.0 2026-12-21 @ivu — Owner decision: OpcUaConnection split, node reading moves to `NodeReader` (new 138, 18 reworded).

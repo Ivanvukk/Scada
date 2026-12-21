@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.2.0
+version: 0.3.0
 last_updated: 2026-12-21
 ---
 
@@ -92,15 +92,19 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-05.1** While the device is Connected, the service shall subscribe to events of each Interface found.
 - **FDS-CMP-05.2** The service shall request events of the event types of the profile and their subtypes.
 - **FDS-CMP-05.3** The service shall send each event of an event type of the profile, or of a subtype, as an Event message.
-- **FDS-CMP-05.4** The service shall include the event time, the severity, and the event type in each Event message.
+- ~~**FDS-CMP-05.4** The service shall include the event time, the severity, and the event type in each Event message.~~ Replaced by FDS-CMP-05.10 (owner decision 2026-12-21, content as in ADR 0002).
+- **FDS-CMP-05.10** The service shall include the event id, event type, event time, severity, message, and source name in each Event message, and the condition id for a Condition.
 - **FDS-CMP-05.5** When a session is established, the service shall renew the event subscription of each Interface.
-- **FDS-CMP-05.6** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code.
+- ~~**FDS-CMP-05.6** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code.~~ Replaced by FDS-CMP-05.8 (owner decision 2026-12-21, log and throw).
 - **FDS-CMP-05.7** While the message broker is unavailable, the service shall drop each Event message, as it does for tag values.
+- **FDS-CMP-05.8** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.
+- **FDS-CMP-05.9** If the service cannot handle one received event, then the service shall log an entry at severity Error and drop that event.
 
 ### FDS-CMP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12
 
 - **FDS-CMP-06.1** When a session is established, the service shall request a condition refresh so that it knows the active Conditions.
 - **FDS-CMP-06.2** The service shall send each Condition it receives as an Event message.
+- **FDS-CMP-06.3** If the condition refresh fails, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.
 
 ### FDS-CMP-07 Method calls [phase 3] · from URS-DAQ-12, URS-SYS-06, URS-SYS-18
 
@@ -175,6 +179,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - User confirmation and the audit trail record of a method call — done on the requester's side as for writes (URS-SYS-08, SYS-18).
 - Events and method calls in opc-ua-device.fds.md Out of scope — this FDS lifts them for devices whose Interface profile is not None.
 - Watching an Interface or Container that first appears in a repeated discovery — owner decision 2026-12-20, it is picked up at the next session.
+- Condition states, event-type-specific fields in the Event message, and a limit on the event rate — deferred, owner decision 2026-12-21 (phase 2 minimum).
 
 ## Open questions
 
@@ -184,5 +189,6 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.3.0 2026-12-21 @ivu — Owner decision, phase 2 minimum (log and throw): 05.6 replaced by 05.8, 05.4 by 05.10, added 05.9, 06.3, one Out-of-scope item.
 - 0.2.0 2026-12-21 @ivu — Owner decisions: browse path failure is a tag error (02.8), ended discovery logged at Information (03.12), Q-01 … Q-03 resolved.
 - 0.1.0 2026-12-21 @ivu — created from euromap77.fds.md 0.13.0 (owner decision: generic companion interfaces).

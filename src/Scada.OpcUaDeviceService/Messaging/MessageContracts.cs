@@ -153,6 +153,31 @@ public static class MessageContracts
     public static string DeviceDiscoveryRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
 
     /// <summary>
+    /// Exchange that receives every event message (ADR-0002 amendment 12).
+    /// </summary>
+    // SDS-CMP-126 — Topic exchange scada.device-events
+    public const string DeviceEventsExchange = "scada.device-events";
+
+    /// <summary>
+    /// Exchange type of <see cref="DeviceEventsExchange"/>.
+    /// </summary>
+    // SDS-CMP-126 — Exchange type topic
+    public const string DeviceEventsExchangeType = "topic";
+
+    /// <summary>
+    /// Whether <see cref="DeviceEventsExchange"/> is declared durable.
+    /// </summary>
+    // SDS-CMP-126 — Durable exchange
+    public const bool DeviceEventsExchangeDurable = true;
+
+    /// <summary>
+    /// Returns the routing key of an event message for one device.
+    /// </summary>
+    /// <param name="deviceId">Id of the served device.</param>
+    // SDS-CMP-126 — Routing key device.{deviceId}
+    public static string DeviceEventsRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
+
+    /// <summary>
     /// Content type of every message body.
     /// </summary>
     // SDS-OPC-97 — UTF-8 JSON bodies
@@ -260,6 +285,32 @@ public sealed record DiscoveredEngineeringUnits(string DisplayName, int UnitId);
 /// <param name="High">High limit.</param>
 // SDS-CMP-123 — Range low, high
 public sealed record DiscoveredRange(double Low, double High);
+
+/// <summary>
+/// Event message, sent for each event or condition received from an Interface (ADR-0002 amendment 12).
+/// </summary>
+/// <param name="DeviceId">Id of the served device.</param>
+/// <param name="InterfaceName">BrowseName of the Interface whose event item received the event.</param>
+/// <param name="EventId">OPC UA EventId as base64.</param>
+/// <param name="EventType">NodeId of the event type in <c>nsu=</c> form.</param>
+/// <param name="EventTypeName">BrowseName of the event type.</param>
+/// <param name="Time">UTC time of the event.</param>
+/// <param name="Severity">OPC UA severity from 1 to 1000.</param>
+/// <param name="Message">Text of the event message, or <c>null</c> when the server sends none.</param>
+/// <param name="SourceName">SourceName field, or <c>null</c> when the server sends none.</param>
+/// <param name="ConditionId">NodeId of the condition instance in <c>nsu=</c> form, or <c>null</c> for an event that is no Condition.</param>
+// SDS-CMP-125 — Body of ADR-0002 amendment 12
+public sealed record EventMessage(
+    Guid DeviceId,
+    string InterfaceName,
+    string EventId,
+    string EventType,
+    string EventTypeName,
+    DateTime Time,
+    ushort Severity,
+    string? Message,
+    string? SourceName,
+    string? ConditionId);
 
 /// <summary>
 /// Write request from TagService on the write queue of the device.

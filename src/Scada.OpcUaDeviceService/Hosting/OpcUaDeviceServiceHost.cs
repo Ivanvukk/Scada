@@ -90,6 +90,12 @@ public static class OpcUaDeviceServiceHost
         // SDS-OPC-376 — Connections get the publish delegate, not the publisher
         builder.Services.AddSingleton<PublishDiscoveryResult>(sp => sp.GetRequiredService<DiscoveryResultPublisher>().PublishAsync);
 
+        // SDS-CMP-126 — Event message publisher for the companion sessions
+        builder.Services.AddSingleton<EventMessagePublisher>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<EventMessagePublisher>());
+        // SDS-CMP-130 — Connections get the event publish delegate, not the publisher
+        builder.Services.AddSingleton<PublishEvent>(sp => sp.GetRequiredService<EventMessagePublisher>().PublishAsync);
+
         // SDS-OPC-91 — Pipeline with its value and Bad readers
         builder.Services.AddSingleton<TagValuePipeline>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TagValuePipeline>());

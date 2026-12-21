@@ -100,4 +100,26 @@ public sealed class Euromap77ProfileTests
             ],
             Profile.Facets);
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-05.16")]
+    [Trait("Requirement", "SDS-EMAP-147")]
+    public void The_profile_event_types_include_LogbookEventType_and_CycleParametersEventType_of_OPC_40083()
+    {
+        Assert.Contains(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1011"), Profile.EventTypes);
+        Assert.Contains(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1038"), Profile.EventTypes);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-06.1")]
+    [Trait("Requirement", "FDS-EMAP-06.2")]
+    [Trait("Requirement", "FDS-EMAP-06.3")]
+    [Trait("Requirement", "SDS-EMAP-47")]
+    public void The_profile_event_types_include_the_three_condition_types_of_OPC_40083()
+    {
+        Assert.Contains(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1004"), Profile.EventTypes);
+        Assert.Contains(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1052"), Profile.EventTypes);
+        Assert.Contains(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1070"), Profile.EventTypes);
+        Assert.Equal(5, Profile.EventTypes.Count);
+    }
 }
