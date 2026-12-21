@@ -252,4 +252,42 @@ public sealed class ConfigurationMapperTests
         Assert.NotEqual(requestId, tag.Id);
         Assert.Equal(7, tag.Id.Version);
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.18")]
+    [Trait("Requirement", "FDS-CFG-01.9")]
+    [Trait("Requirement", "SDS-CFG-76")]
+    public void Null_optional_device_items_hold_the_defaults_of_a_new_device()
+    {
+        var device = ConfigurationMapper.ToDevice(JsonNode.Parse(
+            """{ "name": "PLC_01", "deviceType": 1, "settings": "{}", "description": null, "isEnabled": null, "reconnectPeriod": null, "authentication": null, "credentialId": null }""")!.AsObject());
+
+        Assert.Equal(string.Empty, device.Description);
+        Assert.True(device.IsEnabled);
+        Assert.Equal(5000, device.ReconnectPeriod);
+        Assert.Equal(DeviceAuthentication.None, device.Authentication);
+        Assert.Null(device.CredentialId);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.18")]
+    [Trait("Requirement", "FDS-CFG-02.13")]
+    [Trait("Requirement", "SDS-CFG-76")]
+    public void Null_optional_tag_items_hold_the_defaults_of_a_new_tag()
+    {
+        var tag = ConfigurationMapper.ToTag(JsonNode.Parse(
+            """
+            { "name": "T1", "tagType": 0, "dataType": 0, "address": "a", "description": null, "dataAccess": null, "engineeringUnit": null,
+              "decimalPlaces": null, "scanRate": null, "deadband": null, "isEnabled": null, "scaledMax": null }
+            """)!.AsObject());
+
+        Assert.Equal(string.Empty, tag.Description);
+        Assert.Equal(DataAccess.ReadWrite, tag.DataAccess);
+        Assert.Equal(string.Empty, tag.EngineeringUnit);
+        Assert.Equal(2, tag.DecimalPlaces);
+        Assert.Equal(1000, tag.ScanRate);
+        Assert.Equal(0.0, tag.Deadband);
+        Assert.True(tag.IsEnabled);
+        Assert.Null(tag.ScaledMax);
+    }
 }

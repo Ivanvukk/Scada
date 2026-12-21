@@ -139,9 +139,9 @@ describe("DeviceForm", () => {
 
     save();
 
-    expect(await screen.findByText(texts.configurationError("name", "Another device has this name."))).toBeTruthy();
-    expect(screen.getByText(texts.configurationError("settings", "The item is required."))).toBeTruthy();
-    expect(screen.getByText(texts.configurationError("settings", "Second message."))).toBeTruthy();
+    expect(await screen.findByText(texts.configurationError(texts.deviceItems.name, "Another device has this name."))).toBeTruthy();
+    expect(screen.getByText(texts.configurationError(texts.deviceItems.settings, "The item is required."))).toBeTruthy();
+    expect(screen.getByText(texts.configurationError(texts.deviceItems.settings, "Second message."))).toBeTruthy();
   });
 
   it("FDS-UI-10.2, SDS-UI-42 shows each reported error at the field of the item it names", async () => {
@@ -208,7 +208,7 @@ describe("DeviceForm", () => {
 
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.deviceItems.name, "The item is required."));
     expect(calls).toHaveLength(1);
     expect(calls[0].body).toEqual({
       name: "",
@@ -225,8 +225,8 @@ describe("DeviceForm", () => {
     response = () => json(422, { errors: { settings: ["The item must be a JSON string."] } });
     save();
 
-    await screen.findByText(texts.configurationError("settings", "The item must be a JSON string."));
-    expect(screen.queryByText(texts.configurationError("name", "The item is required."))).toBeNull();
+    await screen.findByText(texts.configurationError(texts.deviceItems.settings, "The item must be a JSON string."));
+    expect(screen.queryByText(texts.configurationError(texts.deviceItems.name, "The item is required."))).toBeNull();
     expect(input(labels.name).getAttribute("aria-invalid")).not.toBe("true");
   });
 
@@ -272,7 +272,7 @@ describe("DeviceForm", () => {
     expect(input(labels.deviceType).textContent).toContain("Modbus");
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.deviceItems.name, "The item is required."));
     expect(calls[0].body).toMatchObject({ deviceType: 2 });
   });
 
@@ -313,7 +313,7 @@ describe("DeviceForm", () => {
       expect(screen.getByRole("button", { name: texts.choose })).toBeTruthy();
       save();
 
-      await screen.findByText(texts.configurationError("deviceType", "The item is required."));
+      await screen.findByText(texts.configurationError(texts.deviceItems.deviceType, "The item is required."));
       expect(calls).toHaveLength(1);
       expect(calls[0].body).toMatchObject({ deviceType: null });
       expect(input(labels.deviceType).getAttribute("aria-invalid")).toBe("true");
@@ -360,7 +360,7 @@ describe("DeviceForm", () => {
     expect(screen.getByRole("combobox", { name: labels.authentication }).textContent).toBe("Certificate");
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.deviceItems.name, "The item is required."));
     expect(calls[0].body).toMatchObject({ authentication: 2 });
   });
 
@@ -426,7 +426,7 @@ describe("DeviceForm", () => {
     expect(setting(opcUaLabels.publishingInterval).value).toBe("500");
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.deviceItems.name, "The item is required."));
     expect(calls[0].body).toMatchObject({ settings: defaultSettingsText(1) });
   });
 
@@ -441,7 +441,7 @@ describe("DeviceForm", () => {
     expect(screen.getByRole("combobox", { name: opcUaLabels.securityMode }).textContent).toBe("SignAndEncrypt");
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.deviceItems.name, "The item is required."));
     expect(calls[0].body).toMatchObject({ deviceType: 1, settings: defaultSettingsText(1) });
   });
 

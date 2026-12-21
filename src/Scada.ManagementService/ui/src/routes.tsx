@@ -25,7 +25,7 @@ export const routes: RouteObject[] = [
       { path: "/devices/:deviceId/edit", element: <DeviceForm /> },
       // SDS-UI-26 — Tag list route
       { path: "/tags", element: <TagListPage /> },
-      // SDS-UI-113 — New tag form route
+      // SDS-UI-133 — New tag form route
       { path: "/tags/new", element: <TagForm /> },
       // SDS-UI-32 — Tag detail route
       { path: "/tags/:tagId", element: <TagDetailPage /> },

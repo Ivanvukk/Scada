@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-CFG-09, URS-SYS-23]
 status: Draft
 owner: "@ivu"
-version: 0.6.0
-last_updated: 2026-12-20
+version: 0.8.0
+last_updated: 2026-12-21
 ---
 
 # Device configuration — Functional Design
@@ -78,15 +78,20 @@ Device, Tag, Settings, Tag address, Scan rate, Deadband, Raw and scaled ranges, 
 - **FDS-CFG-05.2** If a create or update request contains configuration errors, then the ManagementService shall reject it and leave the stored configuration unchanged.
 - **FDS-CFG-05.3** The ManagementService shall name, for each reported configuration error, the configuration item that contains it.
 - **FDS-CFG-05.4** If a create or update request cannot be read as a configuration, then the ManagementService shall report that the request is invalid and store nothing.
-- **FDS-CFG-05.5** The ManagementService shall check in a create or update request only that the required items are present, items have the right type, and enumeration items hold a defined value.
+- ~~**FDS-CFG-05.5** The ManagementService shall check in a create or update request only that the required items are present, items have the right type, and enumeration items hold a defined value.~~ Replaced by FDS-CFG-05.16 (owner decision 2026-12-21, UI check).
 - **FDS-CFG-05.6** If a create or update request gives a device a name that another device has, then the ManagementService shall report a configuration error.
 - **FDS-CFG-05.7** If a create or update request gives a tag a name that another tag has, then the ManagementService shall report a configuration error.
 - **FDS-CFG-05.8** The ManagementService shall require a device configuration to contain a name, a device type, and Settings.
 - **FDS-CFG-05.9** The ManagementService shall require a tag configuration to contain a name, a tag type, a data type, and a Tag address.
-- **FDS-CFG-05.10** If a create or update request leaves out a required item, then the ManagementService shall report a configuration error.
+- ~~**FDS-CFG-05.10** If a create or update request leaves out a required item, then the ManagementService shall report a configuration error.~~ Replaced by FDS-CFG-05.17 (owner decision 2026-12-21, UI check).
 - **FDS-CFG-05.11** If a create or update request gives an enumeration item a value that is not a defined value, then the ManagementService shall report a configuration error.
 - **FDS-CFG-05.12** The ManagementService shall compare names case-sensitively when it checks name uniqueness.
 - **FDS-CFG-05.13** When a device configuration is deleted, the ManagementService shall allow a new device configuration to use the name of the deleted device.
+- **FDS-CFG-05.14** If a create or update request gives a device an empty name, then the ManagementService shall report a configuration error for the name.
+- **FDS-CFG-05.15** If a create or update request gives a tag an empty name, then the ManagementService shall report a configuration error for the name.
+- **FDS-CFG-05.16** The ManagementService shall check a create or update request only for present required items, non-empty names, right item types, and defined enumeration values.
+- **FDS-CFG-05.17** If a create or update request leaves out a required item or gives it no value, then the ManagementService shall report a configuration error that a value is required.
+- **FDS-CFG-05.18** If a create or update request gives an optional item no value, then the ManagementService shall store the default value for that item.
 
 ### FDS-CFG-06 Kept across a restart · from URS-CFG-09
 - **FDS-CFG-06.1** When the ManagementService restarts, it shall return every device configuration stored before the restart with unchanged items.
@@ -122,6 +127,8 @@ Device, Tag, Settings, Tag address, Scan rate, Deadband, Raw and scaled ranges, 
 - Resolved 2026-12-16 by @ivu: Q-01 only required items and types are checked (05.5). Q-02 tags of a deleted device are kept (02.9). Q-03 invalid configuration is rejected (05.2). Q-04 device names unique among devices, tag names unique among all tags (05.6, 05.7). Q-05 identifier assigned at creation, never changes, error is "not found" (01.7, 02.10). Q-06 no time limit. Q-07 HTTPS with JSON, paths in the SDS.
 
 ## Changelog
+- 0.8.0 2026-12-21 @ivu — Owner decision (UI check): an optional item with no value gets its default (05.18).
+- 0.7.0 2026-12-21 @ivu — Owner decision (UI check): empty names are errors (05.14, 05.15), 05.5 replaced by 05.16, 05.10 replaced by 05.17 (a value is required).
 - 0.6.0 2026-12-20 @ivu — Owner decision (SDS Q-09): only an explicit empty device removes it, a missing device item is an error (02.22).
 - 0.5.0 2026-12-20 @ivu — Owner decision: tags without a device, new 02.17 to 02.21.
 - 0.4.0 2026-12-16 @ivu — Owner answers to SDS questions: 01.5 reworded, new 01.8, 01.9, 02.12 to 02.16, 05.8 to 05.13.

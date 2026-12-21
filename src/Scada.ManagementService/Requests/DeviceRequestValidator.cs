@@ -36,6 +36,8 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
     internal static void CheckItems(JsonObject body, ConfigurationErrors errors)
     {
         CheckString(body, DeviceItems.Name, required: true, errors);
+        // SDS-CFG-72 — Empty name is an error, no trimming
+        CheckNotEmpty(body, DeviceItems.Name, errors);
         CheckString(body, DeviceItems.Description, required: false, errors);
         CheckEnum<DeviceType>(body, DeviceItems.DeviceType, required: true, errors);
         CheckBoolean(body, DeviceItems.IsEnabled, errors);

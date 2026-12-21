@@ -45,6 +45,8 @@ internal sealed class TagRequestValidator(ManagementDbContext db)
     internal static void CheckItems(JsonObject body, ConfigurationErrors errors)
     {
         CheckString(body, TagItems.Name, required: true, errors);
+        // SDS-CFG-73 — Empty name is an error, no trimming
+        CheckNotEmpty(body, TagItems.Name, errors);
         CheckString(body, TagItems.Description, required: false, errors);
         CheckEnum<TagType>(body, TagItems.TagType, required: true, errors);
         CheckEnum<DataAccess>(body, TagItems.DataAccess, required: false, errors);
@@ -95,7 +97,8 @@ internal sealed class TagRequestValidator(ManagementDbContext db)
 
     private static void CheckNumber(JsonObject body, string item, ConfigurationErrors errors)
     {
-        if (Present(body, item, required: false, errors, out var node) && !TryGetDouble(node, out _))
+        // SDS-CFG-75 — Null optional number passes without a type check
+        if (HasValue(body, item, required: false, errors, out var node) && !TryGetDouble(node, out _))
         {
             errors.Add(item, "The item must be a number.");
         }

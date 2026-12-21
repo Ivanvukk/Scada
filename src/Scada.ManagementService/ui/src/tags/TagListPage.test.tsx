@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, stubRoutes } from "../api/fetchDouble";
 import { device, tag } from "../api/testData";
@@ -51,7 +51,7 @@ describe("TagListPage", () => {
     expect(calls.map((call) => `${call.method} ${call.url}`).sort()).toEqual(["GET /api/devices", "GET /api/tags"]);
   });
 
-  it("FDS-UI-05.5, FDS-UI-05.6, SDS-UI-27 shows the device name of each tag, or device deleted", async () => {
+  it("FDS-UI-05.5, FDS-UI-05.14, SDS-UI-27 shows the device name of each tag, or device deleted", async () => {
     stubRoutes({
       "GET /api/devices": () => json(200, [device]),
       "GET /api/tags": () => json(200, [tag, { ...named("ORPHAN", 1), deviceId: "0193a2b4-0000-7000-8000-0000000000ff" }]),
@@ -62,10 +62,10 @@ describe("TagListPage", () => {
     await screen.findByRole("grid");
     await waitFor(() => expect(rowOf("PRESS_1_TEMP")).toContain("Press 1"));
     expect(rowOf("ORPHAN")).toContain(texts.deviceDeleted);
-    expect(texts.deviceDeleted).toBe("device deleted");
+    expect(texts.deviceDeleted).toBe("Device deleted");
   });
 
-  it("FDS-UI-05.11, FDS-UI-05.5, SDS-UI-122, SDS-UI-27 shows no device for a tag without device, distinct from device deleted", async () => {
+  it("FDS-UI-05.15, FDS-UI-05.5, SDS-UI-122, SDS-UI-27 shows no device for a tag without device, distinct from device deleted", async () => {
     stubRoutes({
       "GET /api/devices": () => json(200, [device]),
       "GET /api/tags": () =>
@@ -83,10 +83,10 @@ describe("TagListPage", () => {
     expect(rowOf("LOOSE")).toContain(texts.noDevice);
     expect(rowOf("LOOSE")).not.toContain(texts.deviceDeleted);
     expect(rowOf("ORPHAN")).toContain(texts.deviceDeleted);
-    expect(texts.noDevice).toBe("no device");
+    expect(texts.noDevice).toBe("No device");
   });
 
-  it("FDS-UI-05.7, SDS-UI-28 starts with All devices from GET /api/tags, a selected device lists only its tags from GET /api/devices/{deviceId}/tags", async () => {
+  it("FDS-UI-05.7, SDS-UI-131, SDS-UI-132, SDS-UI-128 starts with All devices from GET /api/tags, a selected device lists only its tags from GET /api/devices/{deviceId}/tags", async () => {
     const otherTag = { ...named("PRESS_2_TEMP", 2), deviceId: otherDevice.id };
     const calls = stubRoutes({
       "GET /api/devices": () => json(200, [device, otherDevice]),
@@ -104,6 +104,30 @@ describe("TagListPage", () => {
 
     await waitFor(async () => expect(await shownNames()).toEqual(["PRESS_2_TEMP"]));
     expect(calls.at(-1)).toMatchObject({ method: "GET", url: `/api/devices/${otherDevice.id}/tags` });
+  });
+
+  it("FDS-UI-05.13, FDS-UI-05.15, SDS-UI-131, SDS-UI-132, SDS-UI-128, SDS-UI-135 No device filter shows only device-less tags", async () => {
+    const loose = { ...named("LOOSE", 1), deviceId: null };
+    const calls = stubRoutes({
+      "GET /api/devices": () => json(200, [device, otherDevice]),
+      "GET /api/tags": () => json(200, [tag, loose]),
+    });
+    renderAt("/tags");
+    expect(await shownNames()).toEqual(["LOOSE", "PRESS_1_TEMP"]);
+
+    fireEvent.click(screen.getByRole("combobox", { name: texts.tagDevice }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+      texts.allDevices,
+      "No device",
+      "Press 1",
+      "Press 2",
+    ]);
+    fireEvent.click(await screen.findByRole("option", { name: texts.noDevice }));
+
+    await waitFor(async () => expect(await shownNames()).toEqual(["LOOSE"]));
+    expect(rowOf("LOOSE")).toContain("No device");
+    expect(screen.getByRole("combobox", { name: texts.tagDevice }).textContent).toBe(texts.noDevice);
+    expect(calls.filter((call) => call.url.includes("tags")).map((call) => call.url)).toEqual(["/api/tags", "/api/tags"]);
   });
 
   it("FDS-UI-05.1, SDS-UI-103 shows the title Tags with the primary action New tag that opens /tags/new", async () => {
@@ -289,8 +313,10 @@ describe("TagListPage device change", () => {
     fireEvent.click(await screen.findByRole("option", { name: "Press 2" }));
     expect(await shownNames()).toEqual(["PRESS_2_TEMP"]);
 
-    answerAll(json(200, [tag, otherTag]));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The late body is a resolved promise, so act drains the whole late answer before it returns.
+    const late = json(200, [tag, otherTag]);
+    const body = await late.clone().text();
+    await act(async () => answerAll(Object.assign(late, { text: () => Promise.resolve(body) })));
 
     expect(await shownNames()).toEqual(["PRESS_2_TEMP"]);
   });

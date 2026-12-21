@@ -19,15 +19,17 @@ describe("DeviceDetailPage", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Press 1" })).toBeTruthy();
     expect(screen.getAllByText("Press 1")).toHaveLength(2);
-    for (const label of Object.values(texts.deviceItems)) {
-      expect(screen.getByText(label)).toBeTruthy();
+    for (const [item, label] of Object.entries(texts.deviceItems)) {
+      if (item !== "settings") {
+        expect(screen.getByText(label)).toBeTruthy();
+      }
     }
     expect(screen.getByText("Injection press")).toBeTruthy();
     expect(screen.getByText("OpcUa")).toBeTruthy();
     expect(screen.getByText(texts.yes)).toBeTruthy();
     expect(screen.getByText("5000")).toBeTruthy();
     expect(screen.getByText("UserName")).toBeTruthy();
-    expect(screen.getByText(device.settings)).toBeTruthy();
+    expect(screen.getByText("opc.tcp://press-1:4840")).toBeTruthy();
     expect(calls).toMatchObject([{ method: "GET", url: `/api/devices/${deviceId}` }]);
   });
 
@@ -98,8 +100,9 @@ describe("DeviceDetailPage", () => {
     await screen.findByRole("heading", { level: 1, name: device.name });
     const label = screen.getByText(texts.deviceItems.description);
     const list = label.closest("dl")!;
+    const rows = Object.keys(texts.deviceItems).length - 1 + Object.keys(texts.settingsItems).length;
     expect(Array.from(list.children).map((child) => child.tagName)).toEqual(
-      Object.keys(texts.deviceItems).flatMap(() => ["DT", "DD"]),
+      Array.from({ length: rows }).flatMap(() => ["DT", "DD"]),
     );
     expect(cssOf(list)).toContain("display: grid");
     expect(cssOf(list)).toContain("grid-template-columns: max-content 1fr");
@@ -107,8 +110,26 @@ describe("DeviceDetailPage", () => {
     expect(cssOf(label)).toContain("var(--fontWeightSemibold)");
   });
 
-  it("FDS-UI-02.2, SDS-UI-90 shows the settings in a monospace block that keeps line breaks", async () => {
-    const settings = '{\n  "endpointUrl": "opc.tcp://press-1:4840"\n}';
+  it("FDS-UI-02.8, SDS-UI-136, SDS-UI-139 shows each settings item with its label, and Default (<value>) for a missing item", async () => {
+    const settings = JSON.stringify({ endpointUrl: "opc.tcp://press-1:4840", securityMode: "Sign", discardOldest: true });
+    stubRoutes({ [`GET /api/devices/${deviceId}`]: () => json(200, { ...device, settings }) });
+
+    renderAt(`/devices/${deviceId}`);
+
+    await screen.findByRole("heading", { level: 1, name: device.name });
+    const value = (label: string) => screen.getByText(label).closest("dt")!.nextElementSibling!.textContent;
+    expect(value(texts.settingsItems.endpointUrl)).toBe("opc.tcp://press-1:4840");
+    expect(value(texts.settingsItems.securityMode)).toBe("Sign");
+    expect(value(texts.settingsItems.discardOldest)).toBe(texts.yes);
+    expect(value(texts.settingsItems.publishingInterval)).toBe("Default (500)");
+    expect(value(texts.settingsItems.securityPolicy)).toBe(texts.settingsDefault(texts.settingsNotSet));
+    expect(value(texts.settingsItems.autoAcceptUntrustedCertificates)).toBe(texts.settingsDefault(texts.switchOff));
+    expect(screen.queryByText(texts.deviceItems.settings)).toBeNull();
+    expect(document.querySelector("pre")).toBeNull();
+  });
+
+  it("FDS-UI-02.2, FDS-UI-03.11, SDS-UI-90 falls back to the raw settings text in a monospace block for unreadable settings", async () => {
+    const settings = "endpointUrl =\n  opc.tcp://press-1:4840";
     stubRoutes({ [`GET /api/devices/${deviceId}`]: () => json(200, { ...device, settings }) });
 
     renderAt(`/devices/${deviceId}`);
@@ -117,5 +138,22 @@ describe("DeviceDetailPage", () => {
     const block = screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === settings);
     expect(cssOf(block)).toContain("font-family: var(--fontFamilyMonospace)");
     expect(cssOf(block)).toContain("white-space: pre-wrap");
+    expect(screen.getByText(texts.deviceItems.settings)).toBeTruthy();
+    expect(screen.queryByText(texts.settingsItems.endpointUrl)).toBeNull();
+  });
+
+  it("FDS-UI-02.2, FDS-UI-03.11, SDS-UI-90 shows the raw settings text of a non-OpcUa device even when it is a JSON object", async () => {
+    const settings = JSON.stringify({ endpointUrl: "opc.tcp://press-1:4840", securityMode: "Sign" }, null, 2);
+    stubRoutes({ [`GET /api/devices/${deviceId}`]: () => json(200, { ...device, deviceType: 2, settings }) });
+
+    renderAt(`/devices/${deviceId}`);
+
+    await screen.findByRole("heading", { level: 1, name: device.name });
+    const block = screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === settings);
+    expect(cssOf(block)).toContain("font-family: var(--fontFamilyMonospace)");
+    expect(screen.getByText(texts.deviceItems.settings)).toBeTruthy();
+    for (const label of Object.values(texts.settingsItems)) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
   });
 });

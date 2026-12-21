@@ -52,9 +52,9 @@ public sealed class ConfigurationErrorTests(PostgresFixture postgres)
     [Trait("Requirement", "FDS-CFG-05.1")]
     [Trait("Requirement", "FDS-CFG-05.2")]
     [Trait("Requirement", "FDS-CFG-05.3")]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "FDS-CFG-05.8")]
-    [Trait("Requirement", "FDS-CFG-05.10")]
+    [Trait("Requirement", "FDS-CFG-05.17")]
     [Trait("Requirement", "FDS-CFG-05.11")]
     [Trait("Requirement", "SDS-CFG-23")]
     [Trait("Requirement", "SDS-CFG-24")]
@@ -75,7 +75,7 @@ public sealed class ConfigurationErrorTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Requirement", "FDS-CFG-05.2")]
-    [Trait("Requirement", "FDS-CFG-05.10")]
+    [Trait("Requirement", "FDS-CFG-05.17")]
     [Trait("Requirement", "SDS-CFG-25")]
     public async Task Update_with_errors_is_rejected_with_422_and_leaves_the_stored_configuration_unchanged()
     {
@@ -192,5 +192,37 @@ public sealed class ConfigurationErrorTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, text.StatusCode);
         Assert.True(JsonNode.DeepEquals(body, DeviceApi.Items((await DeviceApi.GetAsync(client, id))!)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.14")]
+    [Trait("Requirement", "SDS-CFG-72")]
+    public async Task Create_with_an_empty_name_is_a_configuration_error_on_name()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+
+        using var response = await DeviceApi.PostAsync(client, DeviceApi.NewDevice(""));
+
+        var errors = await DeviceApi.AssertConfigurationErrorsAsync(response);
+        Assert.Equal(["name"], errors.Select(e => e.Key));
+        Assert.Equal(["The name must not be empty."], errors["name"]!.AsArray().Select(m => m!.GetValue<string>()));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.17")]
+    [Trait("Requirement", "SDS-CFG-74")]
+    public async Task Create_with_a_required_item_set_to_null_reports_that_a_value_is_required()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+        var body = DeviceApi.NewDevice();
+        body["settings"] = null;
+
+        using var response = await DeviceApi.PostAsync(client, body);
+
+        var errors = await DeviceApi.AssertConfigurationErrorsAsync(response);
+        Assert.Equal(["settings"], errors.Select(e => e.Key));
+        Assert.Equal(["A value is required."], errors["settings"]!.AsArray().Select(m => m!.GetValue<string>()));
     }
 }

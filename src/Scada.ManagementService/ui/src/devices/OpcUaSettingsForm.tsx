@@ -56,7 +56,8 @@ const choices: Record<ChoiceItem, [value: unknown, name: string][]> = {
 const defaultOption = "default";
 
 /** Shown name of a settings value. */
-function nameOf(item: OpcUaSettingsItem, value: unknown): string {
+// SDS-UI-136 — Exported for DeviceDetailPage value texts
+export function nameOf(item: OpcUaSettingsItem, value: unknown): string {
   if (item in choices) {
     const choice = choices[item as ChoiceItem].find(([candidate]) => candidate === value);
     if (choice !== undefined) {
@@ -67,6 +68,12 @@ function nameOf(item: OpcUaSettingsItem, value: unknown): string {
     return value ? texts.switchOn : texts.switchOff;
   }
   return value === null || value === undefined || value === "" ? texts.settingsNotSet : String(value);
+}
+
+/** "Default (<value>)" text of a settings item missing from the stored JSON. */
+// SDS-UI-99, SDS-UI-139 — Default text shared with DeviceDetailPage
+export function defaultTextOf(item: OpcUaSettingsItem, defaults: SettingsObject): string {
+  return texts.settingsDefault(nameOf(item, defaults[item]));
 }
 
 /** Copy of the settings with the item set, or without it when value is undefined. */
@@ -87,7 +94,7 @@ export function OpcUaSettingsForm({ value, stored, defaults, onChange }: OpcUaSe
   const set = (item: OpcUaSettingsItem, itemValue: unknown) => onChange(withItem(value, item, itemValue));
   const missing = (item: OpcUaSettingsItem) => !(item in value);
   // SDS-UI-99 — Default (<value>) text of a missing item
-  const defaultText = (item: OpcUaSettingsItem) => texts.settingsDefault(nameOf(item, defaults[item]));
+  const defaultText = (item: OpcUaSettingsItem) => defaultTextOf(item, defaults);
 
   // SDS-UI-97 — InfoLabel with the help popup of the item
   const field = (item: OpcUaSettingsItem, control: ReactNode, hint?: string) => (

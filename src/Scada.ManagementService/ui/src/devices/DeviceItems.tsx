@@ -1,7 +1,11 @@
 import { makeStyles, Text, tokens } from "@fluentui/react-components";
+import type { ReactNode } from "react";
+import { defaultSettings } from "../api/defaultSettings";
 import { deviceAuthenticationNames, deviceTypeNames } from "../api/enums";
 import type { DeviceDto } from "../api/types";
 import { texts } from "../texts";
+import { opcUa, parseObject } from "./DeviceForm";
+import { defaultTextOf, nameOf, type OpcUaSettingsItem, type SettingsObject } from "./OpcUaSettingsForm";
 
 const useStyles = makeStyles({
   // SDS-UI-89 — Two-column grid of label and value
@@ -45,20 +49,39 @@ function shownValue(device: DeviceDto, item: keyof typeof texts.deviceItems): st
 export function DeviceItems({ device }: { device: DeviceDto }) {
   const styles = useStyles();
   const items = Object.keys(texts.deviceItems) as (keyof typeof texts.deviceItems)[];
+  // SDS-UI-136, SDS-UI-90 — Settings read as items only for OpcUa JSON objects
+  const settings = device.deviceType === opcUa ? parseObject(device.settings) : null;
+  const settingsItems = Object.keys(texts.settingsItems) as OpcUaSettingsItem[];
+  const row = (key: string, label: string, value: ReactNode) => [
+    <dt key={`${key}-label`}>
+      <Text weight="semibold">{label}</Text>
+    </dt>,
+    <dd key={`${key}-value`} className={styles.value}>
+      {value}
+    </dd>,
+  ];
   return (
     <dl className={styles.grid}>
-      {items.map((item) => [
-        <dt key={`${item}-label`}>
-          <Text weight="semibold">{texts.deviceItems[item]}</Text>
-        </dt>,
-        <dd key={`${item}-value`} className={styles.value}>
-          {item === "settings" ? (
-            <pre className={styles.settings}>{device.settings}</pre>
-          ) : (
-            <Text>{shownValue(device, item)}</Text>
-          )}
-        </dd>,
-      ])}
+      {items.map((item) =>
+        item !== "settings"
+          ? row(item, texts.deviceItems[item], <Text>{shownValue(device, item)}</Text>)
+          : settings === null
+            ? // SDS-UI-90 — Raw settings text when not readable as items
+              row(item, texts.deviceItems[item], <pre className={styles.settings}>{device.settings}</pre>)
+            : // SDS-UI-136 — Each settings item with its label and value text
+              settingsItems.map((settingsItem) =>
+                row(
+                  settingsItem,
+                  texts.settingsItems[settingsItem],
+                  <Text>
+                    {settingsItem in settings
+                      ? nameOf(settingsItem, settings[settingsItem])
+                      : // SDS-UI-139 — Missing item shows the form's Default text
+                        defaultTextOf(settingsItem, defaultSettings[opcUa] as SettingsObject)}
+                  </Text>,
+                ),
+              ),
+      )}
     </dl>
   );
 }

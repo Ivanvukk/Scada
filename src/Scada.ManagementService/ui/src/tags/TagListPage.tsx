@@ -29,14 +29,18 @@ import { PageHeader, PageStack } from "../PageHeader";
 import { lastPage, pageOf, Pager } from "../Pager";
 import { texts } from "../texts";
 
-/** List of all stored tags, or of the tags of one device. */
+/** Selector values of "All devices" and "No device", which no device ID can equal. */
+const allDevicesOption = "";
+const noDeviceOption = "none";
+
+/** List of all stored tags, of the tags without device, or of the tags of one device. */
 // SDS-UI-26 — Tag list in a Fluent DataGrid
 export function TagListPage() {
   const navigate = useNavigate();
   const { unreachable, report } = useResultFeedback();
   const [tags, setTags] = useState<TagDto[] | undefined>(undefined);
   const [devices, setDevices] = useState<DeviceDto[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [selectedDeviceId, setSelectedDeviceId] = useState(allDevicesOption);
   const [page, setPage] = useState(0);
   const [toDelete, setToDelete] = useState<TagDto | undefined>(undefined);
   const [tagNotFound, setTagNotFound] = useState(false);
@@ -53,11 +57,19 @@ export function TagListPage() {
     }
   }, [devicesResult, report]);
 
-  // SDS-UI-26, SDS-UI-28, SDS-UI-128 — Load GET /api/tags or the tags of the selected device
-  const { result: tagsResult, reload } = useApiLoad(
-    () => (selectedDeviceId === "" ? getTags() : getDeviceTags(selectedDeviceId)),
-    [selectedDeviceId],
-  );
+  // SDS-UI-26, SDS-UI-132, SDS-UI-128 — Load GET /api/tags or the tags of the selected device
+  const { result: tagsResult, reload } = useApiLoad(() => {
+    if (selectedDeviceId === allDevicesOption) {
+      return getTags();
+    }
+    if (selectedDeviceId === noDeviceOption) {
+      // SDS-UI-132 — "No device" keeps only the tags with deviceId null
+      return getTags().then((result) =>
+        result.kind === "ok" ? { ...result, value: result.value.filter((tag) => tag.deviceId === null) } : result,
+      );
+    }
+    return getDeviceTags(selectedDeviceId);
+  }, [selectedDeviceId]);
   useEffect(() => {
     if (tagsResult === undefined) {
       return;
@@ -110,10 +122,10 @@ export function TagListPage() {
         columnId: "device",
         renderHeaderCell: () => texts.tagDevice,
         renderCell: (tag) =>
-          // SDS-UI-122 — "no device" for a tag without device
+          // SDS-UI-122 — "No device" for a tag without device
           tag.deviceId === null
             ? texts.noDevice
-            : // SDS-UI-27 — Device name, or "device deleted"
+            : // SDS-UI-27 — Device name, or "Device deleted"
               (deviceNames.get(tag.deviceId) ?? texts.deviceDeleted),
       }),
       createTableColumn<TagDto>({
@@ -131,7 +143,12 @@ export function TagListPage() {
   }, [devices, navigate]);
 
   const shownPage = Math.min(page, lastPage(tags?.length ?? 0));
-  const selectedDevice = devices.find((device) => device.id === selectedDeviceId);
+  const selectedName =
+    selectedDeviceId === allDevicesOption
+      ? texts.allDevices
+      : selectedDeviceId === noDeviceOption
+        ? texts.noDevice
+        : (devices.find((device) => device.id === selectedDeviceId)?.name ?? "");
 
   return (
     <PageStack>
@@ -153,17 +170,18 @@ export function TagListPage() {
         </MessageBar>
       )}
       {
-        // SDS-UI-28 — Device selector, "All devices" first and default
+        // SDS-UI-131 — Device selector: "All devices", "No device", then devices
         <Dropdown
           aria-label={texts.tagDevice}
-          value={selectedDevice?.name ?? texts.allDevices}
+          value={selectedName}
           selectedOptions={[selectedDeviceId]}
           onOptionSelect={(_, data) => {
-            setSelectedDeviceId(data.optionValue ?? "");
+            setSelectedDeviceId(data.optionValue ?? allDevicesOption);
             setPage(0);
           }}
         >
-          <Option value="">{texts.allDevices}</Option>
+          <Option value={allDevicesOption}>{texts.allDevices}</Option>
+          <Option value={noDeviceOption}>{texts.noDevice}</Option>
           {devices.map((device) => (
             <Option key={device.id} value={device.id}>
               {device.name}

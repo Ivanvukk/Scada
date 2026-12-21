@@ -188,7 +188,7 @@ public sealed class TagRequestValidatorTests(PostgresFixture postgres) : IAsyncL
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "SDS-CFG-45")]
     public async Task Update_with_a_device_id_that_is_not_a_guid_is_an_error_on_device_id()
     {

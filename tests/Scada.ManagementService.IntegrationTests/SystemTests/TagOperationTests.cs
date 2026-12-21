@@ -226,6 +226,31 @@ public sealed class TagOperationTests(PostgresFixture postgres)
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CFG-05.18")]
+    [Trait("Requirement", "SDS-CFG-75")]
+    [Trait("Requirement", "SDS-CFG-76")]
+    public async Task Create_with_null_optional_items_stores_their_default_values()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+        var device = DeviceApi.NewDevice();
+        device["reconnectPeriod"] = null;
+        var tag = TagApi.NewTag();
+        tag["decimalPlaces"] = null;
+        tag["scanRate"] = null;
+        tag["deadband"] = null;
+
+        var deviceId = await DeviceApi.CreateAsync(client, device);
+        var tagId = await TagApi.CreateAsync(client, tag);
+
+        Assert.Equal(5000, (await DeviceApi.GetAsync(client, deviceId))!["reconnectPeriod"]!.GetValue<int>());
+        var stored = (await TagApi.GetAsync(client, tagId))!;
+        Assert.Equal(2, stored["decimalPlaces"]!.GetValue<int>());
+        Assert.Equal(1000, stored["scanRate"]!.GetValue<int>());
+        Assert.Equal(0.0, stored["deadband"]!.GetValue<double>());
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-CFG-02.15")]
     [Trait("Requirement", "SDS-CFG-40")]
     [Trait("Requirement", "SDS-CFG-62")]
@@ -511,5 +536,37 @@ public sealed class TagOperationTests(PostgresFixture postgres)
                 response.Dispose();
             }
         }
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.15")]
+    [Trait("Requirement", "SDS-CFG-73")]
+    public async Task Create_with_an_empty_name_is_a_configuration_error_on_name()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+
+        using var response = await TagApi.PostAsync(client, TagApi.NewTag(""));
+
+        var errors = await DeviceApi.AssertConfigurationErrorsAsync(response);
+        Assert.Equal(["name"], errors.Select(e => e.Key));
+        Assert.Equal(["The name must not be empty."], errors["name"]!.AsArray().Select(m => m!.GetValue<string>()));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.17")]
+    [Trait("Requirement", "SDS-CFG-74")]
+    public async Task Create_with_a_required_item_set_to_null_reports_that_a_value_is_required()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+        var body = TagApi.NewTag();
+        body["address"] = null;
+
+        using var response = await TagApi.PostAsync(client, body);
+
+        var errors = await DeviceApi.AssertConfigurationErrorsAsync(response);
+        Assert.Equal(["address"], errors.Select(e => e.Key));
+        Assert.Equal(["A value is required."], errors["address"]!.AsArray().Select(m => m!.GetValue<string>()));
     }
 }

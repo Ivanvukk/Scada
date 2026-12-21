@@ -52,7 +52,7 @@ async function fillNewForm() {
 }
 
 describe("TagForm", () => {
-  it("FDS-UI-06.1, FDS-UI-09.1, SDS-UI-113 offers an input for every other tag item, a device selector, and a checkbox for the enabled flag", async () => {
+  it("FDS-UI-06.1, FDS-UI-09.1, SDS-UI-133, SDS-UI-134 offers inputs, number inputs for numbers, a device selector, and an enabled switch", async () => {
     stubRoutes({ "GET /api/devices": () => json(200, [device, otherDevice]) });
 
     renderAt("/tags/new");
@@ -65,8 +65,14 @@ describe("TagForm", () => {
         expect(control.closest(".fui-Input")).not.toBeNull();
       }
     }
-    expect(input(labels.isEnabled).type).toBe("checkbox");
-    expect(input(labels.isEnabled).closest(".fui-Checkbox")).not.toBeNull();
+    expect(input(labels.isEnabled).getAttribute("role")).toBe("switch");
+    expect(input(labels.isEnabled).closest(".fui-Switch")).not.toBeNull();
+    for (const item of ["rawMin", "rawMax", "scaledMin", "scaledMax", "decimalPlaces", "scanRate", "deadband"] as const) {
+      expect(input(labels[item]).type).toBe("number");
+    }
+    for (const item of ["name", "description", "address", "engineeringUnit"] as const) {
+      expect(input(labels[item]).type).toBe("text");
+    }
     fireEvent.click(deviceSelector());
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
       texts.noDevice,
@@ -198,7 +204,7 @@ describe("TagForm", () => {
     type(labels.scanRate, "0");
     save();
 
-    expect(await screen.findByText(texts.configurationError("scanRate", "The item must be greater than 0."))).toBeTruthy();
+    expect(await screen.findByText(texts.configurationError(texts.tagItems.scanRate, "The item must be greater than 0."))).toBeTruthy();
     expect(input(labels.scanRate).getAttribute("aria-invalid")).toBe("true");
     expect(input(labels.scanRate).value).toBe("0");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(texts.tagEdit);
@@ -214,7 +220,7 @@ describe("TagForm", () => {
 
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.tagItems.name, "The item is required."));
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({
       name: "",
       description: "",
@@ -290,7 +296,7 @@ describe("TagForm", () => {
     expect(dropdown(labels.dataType).textContent).toBe("Json");
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.tagItems.name, "The item is required."));
     expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ tagType: 3, dataAccess: 2, dataType: 8 });
   });
 
@@ -327,7 +333,7 @@ describe("TagForm", () => {
 
     save();
 
-    await screen.findByText(texts.configurationError("name", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.tagItems.name, "The item is required."));
     expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual(["/api/tags"]);
   });
 
@@ -345,7 +351,7 @@ describe("TagForm", () => {
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual([texts.noDevice, "Press 1", "Press 2"]);
     expect(options[0].getAttribute("aria-selected")).toBe("true");
-    expect(texts.noDevice).toBe("no device");
+    expect(texts.noDevice).toBe("No device");
   });
 
   it("FDS-UI-06.10, FDS-UI-06.5, SDS-UI-124 puts deviceId null when no device is selected on edit", async () => {
@@ -465,7 +471,7 @@ describe("TagForm", () => {
     type(labels.deadband, "");
     save();
 
-    await screen.findByText(texts.configurationError("scanRate", "The item is required."));
+    await screen.findByText(texts.configurationError(texts.tagItems.scanRate, "The item is required."));
     expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ scanRate: null, deadband: null });
   });
 });

@@ -1,12 +1,12 @@
 import {
   Button,
-  Checkbox,
   Dropdown,
   Input,
   makeStyles,
   MessageBar,
   MessageBarBody,
   Option,
+  Switch,
   tokens,
 } from "@fluentui/react-components";
 import { useEffect, useState, type FormEvent } from "react";
@@ -107,7 +107,7 @@ const emptyValues: TagFormValues = {
 
 // SDS-UI-35 — Fill every input from the stored tag
 function toValues(tag: TagDto): TagFormValues {
-  // SDS-UI-125 — A stored deviceId of null selects "no device"
+  // SDS-UI-125 — A stored deviceId of null selects "No device"
   const values = { ...emptyValues, deviceId: tag.deviceId ?? "", isEnabled: tag.isEnabled };
   for (const item of inputItems) {
     const value = tag[item];
@@ -118,7 +118,7 @@ function toValues(tag: TagDto): TagFormValues {
 
 // SDS-UI-120 — Empty or unreadable numbers are sent as null
 function toBody(values: TagFormValues): TagBody {
-  // SDS-UI-124 — "no device" is sent as deviceId null
+  // SDS-UI-124 — "No device" is sent as deviceId null
   const deviceId = values.deviceId === "" ? null : values.deviceId;
   const body = { deviceId, isEnabled: values.isEnabled } as Record<string, unknown>;
   for (const item of inputItems) {
@@ -129,7 +129,7 @@ function toBody(values: TagFormValues): TagBody {
 }
 
 /** Form to create a tag, or to edit a stored tag when the route has a tagId. */
-// SDS-UI-113, SDS-UI-35 — Tag form for new and edit routes
+// SDS-UI-133, SDS-UI-35 — Tag form for new and edit routes
 export function TagForm() {
   const styles = useStyles();
   const { tagId } = useParams();
@@ -143,7 +143,7 @@ export function TagForm() {
   const [deviceNotFound, setDeviceNotFound] = useState(false);
   const [tagNotFound, setTagNotFound] = useState(false);
 
-  // SDS-UI-113, SDS-UI-129 — Load GET /api/devices for the device selector
+  // SDS-UI-133, SDS-UI-129 — Load GET /api/devices for the device selector
   const { result: devicesResult } = useApiLoad(getDevices, []);
   useEffect(() => {
     if (devicesResult === undefined) {
@@ -234,7 +234,7 @@ export function TagForm() {
         // SDS-UI-45 — No own validation, the browser's is switched off
         <form className={styles.form} noValidate onSubmit={(event) => void save(event)}>
           {
-            // SDS-UI-113, SDS-UI-35 — Device selector Dropdown, set to the stored device
+            // SDS-UI-133, SDS-UI-35 — Device selector Dropdown, set to the stored device
             <FieldError name="deviceId" label={texts.tagItems.deviceId} errors={errors}>
               <Dropdown
                 value={deviceName}
@@ -242,7 +242,7 @@ export function TagForm() {
                 onOptionSelect={(_, data) => setItem("deviceId", data.optionValue ?? "")}
               >
                 {
-                  // SDS-UI-125 — "no device" as first option
+                  // SDS-UI-125 — "No device" as first option
                   <Option value="">{texts.noDevice}</Option>
                 }
                 {devices.map((device) => (
@@ -256,9 +256,14 @@ export function TagForm() {
           {inputItems.map((item) => {
             const names = enumNames[item as NumberItem];
             return names === undefined ? (
-              // SDS-UI-113 — Field with Input for every other tag item
               <FieldError key={item} name={item} label={texts.tagItems[item]} errors={errors}>
-                <Input value={values[item]} onChange={(_, data) => setItem(item, data.value)} />
+                {textItems.has(item) ? (
+                  // SDS-UI-133 — Input for every text item
+                  <Input value={values[item]} onChange={(_, data) => setItem(item, data.value)} />
+                ) : (
+                  // SDS-UI-134 — Number input for the number items
+                  <Input type="number" value={values[item]} onChange={(_, data) => setItem(item, data.value)} />
+                )}
               </FieldError>
             ) : (
               // SDS-UI-114 — Dropdown of enum names, sends the number
@@ -278,9 +283,9 @@ export function TagForm() {
             );
           })}
           {
-            // SDS-UI-113 — Checkbox for isEnabled
+            // SDS-UI-133 — Switch for isEnabled
             <FieldError name="isEnabled" label={texts.tagItems.isEnabled} errors={errors}>
-              <Checkbox checked={values.isEnabled} onChange={(_, data) => setItem("isEnabled", data.checked === true)} />
+              <Switch checked={values.isEnabled} onChange={(_, data) => setItem("isEnabled", data.checked)} />
             </FieldError>
           }
           {

@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [device-configuration.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.7.0
+version: 0.9.0
 last_updated: 2026-12-21
 ---
 
@@ -50,12 +50,17 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 #### Configuration errors
 - **SDS-CFG-22** (FDS-CFG-05.4) [PROPOSED] `ConfigurationRequestReader` shall read the request body as a `JsonObject` and return `400` with a `ProblemDetails` body if it is not a JSON object.
 - **SDS-CFG-23** (FDS-CFG-05.1, 05.3) [PROPOSED] `ConfigurationErrors` shall collect every error as an item name and a message, for the response to list in the `errors` member of `ValidationProblemDetails`.
-- **SDS-CFG-24** (FDS-CFG-05.1, 05.5, 05.8, 05.10, 05.11) [PROPOSED] `DeviceRequestValidator` shall check only that `name`, `deviceType`, and `settings` are present, each item has its JSON type, and each enumeration item passes `Enum.IsDefined`.
+- **SDS-CFG-24** (FDS-CFG-05.1, 05.8, 05.11, 05.16, 05.17) [PROPOSED] `DeviceRequestValidator` shall check only that `name`, `deviceType`, and `settings` are present, each item has its JSON type, and each enumeration item passes `Enum.IsDefined`.
 - **SDS-CFG-25** (FDS-CFG-05.2) [PROPOSED] A create or update handler shall return `422` before it changes any entity if `ConfigurationErrors` is not empty.
 - **SDS-CFG-26** (FDS-CFG-05.6, 05.12, 05.13) [PROPOSED] `DeviceRequestValidator` shall add an error on item `name` if a non-archived `Device` with another `Id` has a name that is equal by ordinal comparison.
 - **SDS-CFG-27** (FDS-CFG-05.6, 05.12, 05.13) [PROPOSED] The table `devices` shall have a case-sensitive unique index on `Name` filtered by `"ArchivedAt" IS NULL`, so a violation is reported as the error of SDS-CFG-26.
 - **SDS-CFG-28** (FDS-CFG-01.9) [PROPOSED] `ConfigurationMapper` shall build a `Device` from a new instance and copy only the items present in the request, so omitted items hold the defaults of the Notes.
-- **SDS-CFG-70** (FDS-CFG-05.1, 05.5, 05.10, 05.11) The JSON item checks for presence, JSON type, and `Enum.IsDefined` shall be internal static methods of `Requests/JsonItemChecks.cs`, used by `DeviceRequestValidator` and `TagRequestValidator`.
+- **SDS-CFG-70** (FDS-CFG-05.1, 05.11, 05.16, 05.17) The JSON item checks for presence, JSON type, and `Enum.IsDefined` shall be internal static methods of `Requests/JsonItemChecks.cs`, used by `DeviceRequestValidator` and `TagRequestValidator`.
+- **SDS-CFG-72** (FDS-CFG-05.14, 05.16) `DeviceRequestValidator` shall add the error "The name must not be empty." on item `name` if `name` is "", without trimming.
+- **SDS-CFG-73** (FDS-CFG-05.15, 05.16) `TagRequestValidator` shall add the error "The name must not be empty." on item `name` if `name` is "", without trimming.
+- **SDS-CFG-74** (FDS-CFG-05.17) `JsonItemChecks` shall report "A value is required." for a required item that is missing or JSON null, before any type check.
+- **SDS-CFG-75** (FDS-CFG-05.18) `JsonItemChecks` shall accept JSON null for an optional item without a type check.
+- **SDS-CFG-76** (FDS-CFG-05.18, 01.9, 02.13) `ConfigurationMapper` shall treat a JSON null optional item as left out, so it holds the default of the Notes.
 - **SDS-CFG-71** (FDS-CFG-01.6, 02.6, 05.2, 05.6, 05.7, 05.12, 07.5) The results `Unprocessable`, `DeviceNotFound`, and the name-conflict mapping shall be internal static members of `Endpoints/ConfigurationResults.cs`, used by the device, tag, and configuration endpoints.
 
 ### Group 2 — Tag CRUD
@@ -82,7 +87,7 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-44** (FDS-CFG-04.2) [PROPOSED] The tag enabled handler shall change only `IsEnabled` and `UpdatedAt`.
 
 #### Tag configuration errors
-- **SDS-CFG-45** (FDS-CFG-05.1, 05.5, 05.9, 05.10, 05.11) `TagRequestValidator` shall check only that `name`, `tagType`, `dataType`, and `address` are present, each item has its JSON type, each enumeration item passes `Enum.IsDefined`, and `deviceId` is validated on update only.
+- **SDS-CFG-45** (FDS-CFG-05.1, 05.9, 05.11, 05.16, 05.17) `TagRequestValidator` shall check only that `name`, `tagType`, `dataType`, and `address` are present, each item has its JSON type, each enumeration item passes `Enum.IsDefined`, and `deviceId` is validated on update only.
 - **SDS-CFG-46** (FDS-CFG-05.7, 05.12) [PROPOSED] `TagRequestValidator` shall add an error on item `name` if any `Tag` with another `Id` has a name that is equal by ordinal comparison, whatever the state of its device.
 - **SDS-CFG-47** (FDS-CFG-05.7, 05.12) [PROPOSED] A unique-index violation of SDS-CFG-32 shall give the error of SDS-CFG-46.
 - **SDS-CFG-48** (FDS-CFG-02.13) [PROPOSED] `ConfigurationMapper` shall build a `Tag` from a new instance and copy only the items present in the request, so omitted items hold the defaults of the Notes.
@@ -96,7 +101,7 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-62** (FDS-CFG-02.18, 02.19) [PROPOSED] `PUT /api/tags/{tagId}` shall store `DeviceId` as null, or as the given existing device id, so SDS-CFG-40 sets or removes the device with one copy.
 - **SDS-CFG-63** (FDS-CFG-02.20) [PROPOSED] `GET /api/tags` of SDS-CFG-39 shall return tags with `DeviceId` null, because it filters on nothing and joins no `Device`.
 - **SDS-CFG-64** (FDS-CFG-02.21, 07.2) The query of SDS-CFG-51 shall compare `Tag.DeviceId == deviceId`, so a tag with `DeviceId` null never enters any configuration document.
-- **SDS-CFG-65** (FDS-CFG-02.19, 02.22) [PROPOSED] `TagRequestValidator` shall add an error on item `deviceId` if an update request has no `deviceId` property, while an explicit null passes.
+- **SDS-CFG-65** (FDS-CFG-02.19, 02.22) [PROPOSED] `TagRequestValidator` shall add the error "A value is required." on item `deviceId` if an update request has no `deviceId` property, while an explicit null passes.
 
 ### Group 3 — Configuration endpoint and scale
 
@@ -144,6 +149,8 @@ Test projects [PROPOSED]: `tests/Scada.ManagementService.Tests` (unit, validator
 - ~~**Q-09**~~ Resolved 2026-12-20: only an explicit null removes the device, a missing `deviceId` is a configuration error (FDS-CFG-02.22, SDS-CFG-65).
 
 ## Changelog
+- 0.9.0 2026-12-21 @ivu — Owner decision (UI check): FDS 05.18 in new SDS-CFG-75, 76, SDS-CFG-65 names the message "A value is required.", SDS-CFG-74 leaves optional items to 75.
+- 0.8.0 2026-12-21 @ivu — Owner decision (UI check): FDS 05.5, 05.10 replaced by 05.16, 05.17 in SDS-CFG-24, 45, 70, new SDS-CFG-72 to 74 (empty name, required value).
 - 0.7.0 2026-12-21 @ivu — Owner decision 2026-12-21, architecture review: new SDS-CFG-70, 71 (shared checks and results), SDS-CFG-45 states `deviceId` on update only, `[PROPOSED]` dropped on 50 to 57 and 64.
 - 0.6.0 2026-12-21 @ivu — Owner decision: device and tag updates return `200` with the stored DTO, as the UI expects (new 68, 69).
 - 0.5.0 2026-12-21 @ivu — Owner decision: `tags` created with nullable `DeviceId` (34 and 59 struck, new 66), 10 struck (new 67, `InitialCreate` creates `devices` only).

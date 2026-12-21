@@ -52,32 +52,32 @@ internal static class ConfigurationMapper
     public static Device ToDevice(JsonObject body)
     {
         var device = new Device();
-        if (body.TryGetPropertyValue(DeviceItems.Name, out var name))
+        if (TryGetValue(body, DeviceItems.Name, out var name))
         {
             device.Name = name!.GetValue<string>();
         }
 
-        if (body.TryGetPropertyValue(DeviceItems.Description, out var description))
+        if (TryGetValue(body, DeviceItems.Description, out var description))
         {
             device.Description = description!.GetValue<string>();
         }
 
-        if (body.TryGetPropertyValue(DeviceItems.DeviceType, out var deviceType))
+        if (TryGetValue(body, DeviceItems.DeviceType, out var deviceType))
         {
             device.DeviceType = (DeviceType)deviceType!.GetValue<int>();
         }
 
-        if (body.TryGetPropertyValue(DeviceItems.IsEnabled, out var isEnabled))
+        if (TryGetValue(body, DeviceItems.IsEnabled, out var isEnabled))
         {
             device.IsEnabled = isEnabled!.GetValue<bool>();
         }
 
-        if (body.TryGetPropertyValue(DeviceItems.ReconnectPeriod, out var reconnectPeriod))
+        if (TryGetValue(body, DeviceItems.ReconnectPeriod, out var reconnectPeriod))
         {
             device.ReconnectPeriod = reconnectPeriod!.GetValue<int>();
         }
 
-        if (body.TryGetPropertyValue(DeviceItems.Authentication, out var authentication))
+        if (TryGetValue(body, DeviceItems.Authentication, out var authentication))
         {
             device.Authentication = (DeviceAuthentication)authentication!.GetValue<int>();
         }
@@ -87,7 +87,7 @@ internal static class ConfigurationMapper
             device.CredentialId = credentialId is null ? null : Guid.Parse(credentialId.GetValue<string>());
         }
 
-        if (body.TryGetPropertyValue(DeviceItems.Settings, out var settings))
+        if (TryGetValue(body, DeviceItems.Settings, out var settings))
         {
             device.Settings = settings!.GetValue<string>();
         }
@@ -107,37 +107,37 @@ internal static class ConfigurationMapper
             tag.DeviceId = deviceId is null ? null : Guid.Parse(deviceId.GetValue<string>());
         }
 
-        if (body.TryGetPropertyValue(TagItems.Name, out var name))
+        if (TryGetValue(body, TagItems.Name, out var name))
         {
             tag.Name = name!.GetValue<string>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.Description, out var description))
+        if (TryGetValue(body, TagItems.Description, out var description))
         {
             tag.Description = description!.GetValue<string>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.TagType, out var tagType))
+        if (TryGetValue(body, TagItems.TagType, out var tagType))
         {
             tag.TagType = (TagType)tagType!.GetValue<int>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.DataAccess, out var dataAccess))
+        if (TryGetValue(body, TagItems.DataAccess, out var dataAccess))
         {
             tag.DataAccess = (DataAccess)dataAccess!.GetValue<int>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.DataType, out var dataType))
+        if (TryGetValue(body, TagItems.DataType, out var dataType))
         {
             tag.DataType = (DataType)dataType!.GetValue<int>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.Address, out var address))
+        if (TryGetValue(body, TagItems.Address, out var address))
         {
             tag.Address = address!.GetValue<string>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.EngineeringUnit, out var engineeringUnit))
+        if (TryGetValue(body, TagItems.EngineeringUnit, out var engineeringUnit))
         {
             tag.EngineeringUnit = engineeringUnit!.GetValue<string>();
         }
@@ -162,28 +162,33 @@ internal static class ConfigurationMapper
             tag.ScaledMax = scaledMax?.GetValue<double>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.DecimalPlaces, out var decimalPlaces))
+        if (TryGetValue(body, TagItems.DecimalPlaces, out var decimalPlaces))
         {
             tag.DecimalPlaces = decimalPlaces!.GetValue<int>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.ScanRate, out var scanRate))
+        if (TryGetValue(body, TagItems.ScanRate, out var scanRate))
         {
             tag.ScanRate = scanRate!.GetValue<int>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.Deadband, out var deadband))
+        if (TryGetValue(body, TagItems.Deadband, out var deadband))
         {
             tag.Deadband = deadband!.GetValue<double>();
         }
 
-        if (body.TryGetPropertyValue(TagItems.IsEnabled, out var isEnabled))
+        if (TryGetValue(body, TagItems.IsEnabled, out var isEnabled))
         {
             tag.IsEnabled = isEnabled!.GetValue<bool>();
         }
 
         return tag;
     }
+
+    /// <summary>True if <paramref name="item"/> is present and not JSON null.</summary>
+    // SDS-CFG-76 — JSON null optional item counts as left out
+    private static bool TryGetValue(JsonObject body, string item, out JsonNode? node) =>
+        body.TryGetPropertyValue(item, out node) && node is not null;
 
     /// <summary>Copies every configuration field of <paramref name="source"/> onto <paramref name="target"/>. Entity fields stay.</summary>
     // SDS-CFG-17 — Copy every configuration field onto the stored Device

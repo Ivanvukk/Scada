@@ -105,10 +105,10 @@ function toValues(device: DeviceDto): DeviceFormValues {
 }
 
 /** DeviceType number of OpcUa, the type with a settings form. */
-const opcUa = 1;
+export const opcUa = 1;
 
 // SDS-UI-101 — Settings text as JSON object, else null
-function parseObject(text: string | undefined): SettingsObject | null {
+export function parseObject(text: string | undefined): SettingsObject | null {
   try {
     const parsed: unknown = JSON.parse(text ?? "");
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as SettingsObject) : null;

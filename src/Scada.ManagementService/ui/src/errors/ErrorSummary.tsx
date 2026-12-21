@@ -1,6 +1,9 @@
 import { MessageBar, MessageBarBody } from "@fluentui/react-components";
 import { texts } from "../texts";
 
+// SDS-UI-138 — Form field labels by item name
+const labels: Readonly<Record<string, string>> = { ...texts.settingsItems, ...texts.deviceItems, ...texts.tagItems };
+
 /** Lists every message of a configurationErrors result above a form. */
 // SDS-UI-41 — Every reported message in an error MessageBar
 export function ErrorSummary({ errors }: { errors: Record<string, string[]> | undefined }) {
@@ -13,7 +16,8 @@ export function ErrorSummary({ errors }: { errors: Record<string, string[]> | un
       <MessageBarBody>
         <ul>
           {entries.map(([item, message], index) => (
-            <li key={index}>{texts.configurationError(item, message)}</li>
+            // SDS-UI-138 — Field label, or the item name without a label
+            <li key={index}>{texts.configurationError(Object.hasOwn(labels, item) ? labels[item] : item, message)}</li>
           ))}
         </ul>
       </MessageBarBody>

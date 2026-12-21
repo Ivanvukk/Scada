@@ -107,8 +107,9 @@ export const texts = {
   },
   tagDevice: "Device",
   allDevices: "All devices",
-  deviceDeleted: "device deleted",
-  noDevice: "no device",
+  // SDS-UI-135 — Device texts of the tag list, detail, and form
+  deviceDeleted: "Device deleted",
+  noDevice: "No device",
   noTagStored: "No tag is stored.",
   tagNotFound: "The tag does not exist.",
   deleteTagTitle: "Delete tag",

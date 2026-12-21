@@ -71,7 +71,7 @@ describe("TagDetailPage", () => {
     expect(value(texts.tagItems.isEnabled)).toBe(texts.no);
   });
 
-  it("FDS-UI-05.5, FDS-UI-05.6, SDS-UI-107 shows the device name in place of the device ID, or device deleted", async () => {
+  it("FDS-UI-05.5, FDS-UI-05.14, SDS-UI-107 shows the device name in place of the device ID, or device deleted", async () => {
     stubRoutes({
       "GET /api/devices": () => json(200, [device]),
       [`GET /api/tags/${tagId}`]: () => json(200, tag),
@@ -86,7 +86,7 @@ describe("TagDetailPage", () => {
     await waitFor(() => expect(value(texts.tagItems.deviceId)).toBe(texts.deviceDeleted));
   });
 
-  it("FDS-UI-05.12, SDS-UI-121 shows no device for a tag without device, without a device lookup", async () => {
+  it("FDS-UI-05.16, SDS-UI-121 shows no device for a tag without device, without a device lookup", async () => {
     stubRoutes({
       "GET /api/devices": () => json(200, []),
       [`GET /api/tags/${tagId}`]: () => json(200, { ...tag, deviceId: null }),

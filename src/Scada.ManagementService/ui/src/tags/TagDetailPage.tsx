@@ -33,9 +33,9 @@ const useStyles = makeStyles({
 /** Shown text of one tag item. */
 function shownValue(tag: TagDto, item: keyof typeof texts.tagItems, devices: DeviceDto[] | undefined): string {
   switch (item) {
-    // SDS-UI-107 — Device name, or "device deleted"
+    // SDS-UI-107 — Device name, or "Device deleted"
     case "deviceId":
-      // SDS-UI-121 — "no device" without a device lookup
+      // SDS-UI-121 — "No device" without a device lookup
       if (tag.deviceId === null) {
         return texts.noDevice;
       }

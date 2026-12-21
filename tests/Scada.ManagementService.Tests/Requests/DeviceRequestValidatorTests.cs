@@ -18,7 +18,7 @@ public sealed class DeviceRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "SDS-CFG-24")]
     public void Valid_body_has_no_errors()
     {
@@ -26,7 +26,7 @@ public sealed class DeviceRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "FDS-CFG-05.8")]
     [Trait("Requirement", "SDS-CFG-24")]
     public void Body_with_only_name_device_type_and_settings_has_no_errors()
@@ -38,7 +38,7 @@ public sealed class DeviceRequestValidatorTests
     [Trait("Requirement", "FDS-CFG-05.1")]
     [Trait("Requirement", "FDS-CFG-05.3")]
     [Trait("Requirement", "FDS-CFG-05.8")]
-    [Trait("Requirement", "FDS-CFG-05.10")]
+    [Trait("Requirement", "FDS-CFG-05.17")]
     [Trait("Requirement", "SDS-CFG-23")]
     [Trait("Requirement", "SDS-CFG-24")]
     public void Every_missing_required_item_is_reported_by_name()
@@ -51,10 +51,9 @@ public sealed class DeviceRequestValidatorTests
 
     [Theory]
     [Trait("Requirement", "FDS-CFG-05.3")]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "SDS-CFG-24")]
     [InlineData("name", "1")]
-    [InlineData("name", "null")]
     [InlineData("description", "true")]
     [InlineData("deviceType", "\"1\"")]
     [InlineData("deviceType", "1.5")]
@@ -62,7 +61,6 @@ public sealed class DeviceRequestValidatorTests
     [InlineData("isEnabled", "1")]
     [InlineData("reconnectPeriod", "\"5000\"")]
     [InlineData("reconnectPeriod", "5000000000")]
-    [InlineData("authentication", "null")]
     [InlineData("credentialId", "\"not-a-guid\"")]
     [InlineData("credentialId", "42")]
     [InlineData("settings", "{}")]
@@ -93,7 +91,7 @@ public sealed class DeviceRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "SDS-CFG-24")]
     public void Credential_id_as_guid_string_and_unknown_items_are_accepted()
     {
@@ -114,5 +112,68 @@ public sealed class DeviceRequestValidatorTests
         var errors = Check("""{ "name": 1, "deviceType": 9, "reconnectPeriod": "x" }""");
 
         Assert.Equal(["deviceType", "name", "reconnectPeriod", "settings"], errors.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.14")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "SDS-CFG-72")]
+    public void Empty_name_is_reported_on_name()
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body["name"] = "";
+
+        var errors = Check(body.ToJsonString());
+
+        Assert.Equal(["name"], errors.Keys);
+        Assert.Equal([JsonItemChecks.NameEmpty], errors["name"]);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.14")]
+    [Trait("Requirement", "SDS-CFG-72")]
+    [InlineData(" ")]
+    [InlineData("a")]
+    public void Name_that_is_not_empty_is_not_trimmed_and_passes(string name)
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body["name"] = name;
+
+        Assert.Empty(Check(body.ToJsonString()));
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.17")]
+    [Trait("Requirement", "SDS-CFG-74")]
+    [Trait("Requirement", "SDS-CFG-24")]
+    [InlineData("name")]
+    [InlineData("deviceType")]
+    [InlineData("settings")]
+    public void Required_item_with_null_reports_that_a_value_is_required(string item)
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body[item] = null;
+
+        var errors = Check(body.ToJsonString());
+
+        Assert.Equal([item], errors.Keys);
+        Assert.Equal([JsonItemChecks.Required], errors[item]);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.18")]
+    [Trait("Requirement", "SDS-CFG-75")]
+    [InlineData("description")]
+    [InlineData("isEnabled")]
+    [InlineData("reconnectPeriod")]
+    [InlineData("authentication")]
+    public void Optional_item_with_null_is_accepted(string item)
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body[item] = null;
+
+        var errors = Check(body.ToJsonString());
+
+        Assert.Empty(errors);
     }
 }

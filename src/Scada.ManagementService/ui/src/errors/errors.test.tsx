@@ -17,11 +17,27 @@ describe("error components", () => {
     const { container } = renderInProvider(<ErrorSummary errors={{ name: ["A.", "B."], settings: ["C."] }} />);
 
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      texts.configurationError("name", "A."),
-      texts.configurationError("name", "B."),
-      texts.configurationError("settings", "C."),
+      texts.configurationError(texts.deviceItems.name, "A."),
+      texts.configurationError(texts.deviceItems.name, "B."),
+      texts.configurationError(texts.deviceItems.settings, "C."),
     ]);
     expect(container.querySelector(".fui-MessageBar")).not.toBeNull();
+  });
+
+  it("FDS-UI-10.7, SDS-UI-138 ErrorSummary names each error by its field label, and by the item name without a label", () => {
+    renderInProvider(
+      <ErrorSummary
+        errors={{ reconnectPeriod: ["A."], scanRate: ["B."], endpointUrl: ["C."], deviceId: ["D."], unknownItem: ["E."] }}
+      />,
+    );
+
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Reconnect period (ms): A.",
+      "Scan rate (ms): B.",
+      "Endpoint URL: C.",
+      "Device: D.",
+      "unknownItem: E.",
+    ]);
   });
 
   it("FDS-UI-10.6, SDS-UI-41 ErrorSummary shows nothing without a configurationErrors result", () => {

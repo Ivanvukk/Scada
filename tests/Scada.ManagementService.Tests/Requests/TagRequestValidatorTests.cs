@@ -19,7 +19,7 @@ public sealed class TagRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "SDS-CFG-45")]
     public void Valid_body_has_no_errors()
     {
@@ -27,7 +27,7 @@ public sealed class TagRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "FDS-CFG-05.9")]
     [Trait("Requirement", "SDS-CFG-45")]
     public void Body_with_only_name_tag_type_data_type_and_address_has_no_errors()
@@ -38,7 +38,7 @@ public sealed class TagRequestValidatorTests
     [Fact]
     [Trait("Requirement", "FDS-CFG-05.1")]
     [Trait("Requirement", "FDS-CFG-05.9")]
-    [Trait("Requirement", "FDS-CFG-05.10")]
+    [Trait("Requirement", "FDS-CFG-05.17")]
     [Trait("Requirement", "SDS-CFG-45")]
     public void Every_missing_required_item_is_reported_by_name()
     {
@@ -49,23 +49,19 @@ public sealed class TagRequestValidatorTests
     }
 
     [Theory]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "SDS-CFG-45")]
     [InlineData("name", "1")]
-    [InlineData("name", "null")]
     [InlineData("description", "true")]
     [InlineData("tagType", "\"0\"")]
-    [InlineData("dataAccess", "null")]
     [InlineData("dataType", "6.5")]
     [InlineData("address", "40001")]
-    [InlineData("engineeringUnit", "null")]
     [InlineData("rawMin", "\"0\"")]
     [InlineData("rawMax", "true")]
     [InlineData("scaledMin", "{}")]
     [InlineData("scaledMax", "[]")]
     [InlineData("decimalPlaces", "2.5")]
     [InlineData("scanRate", "5000000000")]
-    [InlineData("deadband", "null")]
     [InlineData("deadband", "\"0.5\"")]
     [InlineData("isEnabled", "1")]
     public void Item_with_wrong_json_type_is_reported_on_that_item(string item, string value)
@@ -96,7 +92,7 @@ public sealed class TagRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.5")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
     [Trait("Requirement", "SDS-CFG-45")]
     public void Null_ranges_and_unknown_items_are_accepted()
     {
@@ -118,5 +114,72 @@ public sealed class TagRequestValidatorTests
         var errors = Check("""{ "name": 1, "tagType": 9, "dataType": 0, "scanRate": "x" }""");
 
         Assert.Equal(["address", "name", "scanRate", "tagType"], errors.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.15")]
+    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "SDS-CFG-73")]
+    public void Empty_name_is_reported_on_name()
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body["name"] = "";
+
+        var errors = Check(body.ToJsonString());
+
+        Assert.Equal(["name"], errors.Keys);
+        Assert.Equal([JsonItemChecks.NameEmpty], errors["name"]);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.15")]
+    [Trait("Requirement", "SDS-CFG-73")]
+    [InlineData(" ")]
+    [InlineData("a")]
+    public void Name_that_is_not_empty_is_not_trimmed_and_passes(string name)
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body["name"] = name;
+
+        Assert.Empty(Check(body.ToJsonString()));
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.17")]
+    [Trait("Requirement", "SDS-CFG-74")]
+    [Trait("Requirement", "SDS-CFG-45")]
+    [InlineData("name")]
+    [InlineData("tagType")]
+    [InlineData("dataType")]
+    [InlineData("address")]
+    public void Required_item_with_null_reports_that_a_value_is_required(string item)
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body[item] = null;
+
+        var errors = Check(body.ToJsonString());
+
+        Assert.Equal([item], errors.Keys);
+        Assert.Equal([JsonItemChecks.Required], errors[item]);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.18")]
+    [Trait("Requirement", "SDS-CFG-75")]
+    [InlineData("description")]
+    [InlineData("dataAccess")]
+    [InlineData("engineeringUnit")]
+    [InlineData("decimalPlaces")]
+    [InlineData("scanRate")]
+    [InlineData("deadband")]
+    [InlineData("isEnabled")]
+    public void Optional_item_with_null_is_accepted(string item)
+    {
+        var body = JsonNode.Parse(ValidBody)!.AsObject();
+        body[item] = null;
+
+        var errors = Check(body.ToJsonString());
+
+        Assert.Empty(errors);
     }
 }

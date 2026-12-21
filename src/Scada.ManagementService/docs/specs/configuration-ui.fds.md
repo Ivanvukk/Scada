@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
 status: Draft
 owner: "@ivu"
-version: 0.10.0
-last_updated: 2026-12-20
+version: 0.11.0
+last_updated: 2026-12-21
 ---
 
 # Configuration UI — Functional Design
@@ -41,6 +41,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-02.5** When the Process engineer opens the device list, the configuration UI shall sort the devices by name.
 - **FDS-UI-02.6** The configuration UI shall show at most 100 devices per page of the device list.
 - **FDS-UI-02.7** If no device configuration is stored, then the configuration UI shall show that no device is stored.
+- **FDS-UI-02.8** When the Process engineer opens a device, the configuration UI shall show each settings item with the label and value that the device form uses.
 
 ### FDS-UI-03 Device form · from URS-DAQ-01
 - **FDS-UI-03.1** The configuration UI shall offer a form to create a device configuration with every item of the device configuration.
@@ -66,13 +67,17 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-05.3** When the Process engineer opens one tag from the list, the configuration UI shall show all items of its tag configuration.
 - **FDS-UI-05.4** If the configuration interface reports that an opened tag does not exist, then the configuration UI shall show that the tag does not exist.
 - **FDS-UI-05.5** When the Process engineer opens the tag list, the configuration UI shall show the device name of every listed tag that has a device.
-- **FDS-UI-05.6** If the device of a listed tag was deleted, then the configuration UI shall show "device deleted" in place of the device name.
+- ~~**FDS-UI-05.6** If the device of a listed tag was deleted, then the configuration UI shall show "device deleted" in place of the device name.~~ Replaced by FDS-UI-05.14 (owner decision 2026-12-21, UI check).
 - **FDS-UI-05.7** Where the Process engineer selects a device in the tag list, the configuration UI shall list only the tags of that device.
 - **FDS-UI-05.8** When the Process engineer opens the tag list, the configuration UI shall sort the tags by name.
 - **FDS-UI-05.9** The configuration UI shall show at most 100 tags per page of the tag list.
 - **FDS-UI-05.10** If no tag configuration is stored, then the configuration UI shall show that no tag is stored.
-- **FDS-UI-05.11** If a listed tag has no device, then the configuration UI shall show "no device" in place of the device name.
-- **FDS-UI-05.12** If an opened tag has no device, then the configuration UI shall show "no device" in place of the device name.
+- ~~**FDS-UI-05.11** If a listed tag has no device, then the configuration UI shall show "no device" in place of the device name.~~ Replaced by FDS-UI-05.15 (owner decision 2026-12-21, UI check).
+- ~~**FDS-UI-05.12** If an opened tag has no device, then the configuration UI shall show "no device" in place of the device name.~~ Replaced by FDS-UI-05.16 (owner decision 2026-12-21, UI check).
+- **FDS-UI-05.13** Where the Process engineer selects "No device" in the tag list, the configuration UI shall list only the tags without a device.
+- **FDS-UI-05.14** If the device of a listed tag was deleted, then the configuration UI shall show "Device deleted" in place of the device name.
+- **FDS-UI-05.15** If a listed tag has no device, then the configuration UI shall show "No device" in place of the device name.
+- **FDS-UI-05.16** If an opened tag has no device, then the configuration UI shall show "No device" in place of the device name.
 
 ### FDS-UI-06 Tag form · from URS-DAQ-02
 - **FDS-UI-06.1** The configuration UI shall offer a form to create a tag configuration with every item of the tag configuration, including its device.
@@ -107,6 +112,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - ~~**FDS-UI-10.4** If the configuration interface reports errors for a save, then the configuration UI shall show the stored configuration as unchanged.~~ Struck: owner 2026-12-17: the form keeps the entered values instead (FDS-UI-10.5).
 - **FDS-UI-10.5** If the configuration interface reports errors for a save, then the configuration UI shall keep the values entered in the form.
 - **FDS-UI-10.6** The configuration UI shall show only the configuration errors that the configuration interface reports.
+- **FDS-UI-10.7** The configuration UI shall name each reported configuration error by the label of its form field, not by the item name.
 
 ### FDS-UI-11 Interface not reachable or failing · from URS-DAQ-05
 - **FDS-UI-11.1** If the configuration interface cannot be reached, then the configuration UI shall show a message that the configuration cannot be reached.
@@ -121,7 +127,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - Import and export, start and stop commands, concurrent change rejection, audit trail, alarm configuration — out of scope in [device-configuration.fds.md](device-configuration.fds.md).
 - New configuration operations — a screen that needs one first gets it in the device-configuration FDS and SDS (ADR-0003).
 
-- No filter in the lists, and no unsaved-changes warning when leaving a form (owner 2026-12-17).
+- No free-text filter in the lists, and no unsaved-changes warning when leaving a form (owner 2026-12-17).
 - No response-time limit for a screen (owner 2026-12-17).
 
 ## Open questions
@@ -135,6 +141,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - ~~**Q-08**~~ Resolved 2026-12-17: current Chrome, Edge, Firefox, English, no time limit (FDS-UI-01.3, 01.4).
 
 ## Changelog
+- 0.11.0 2026-12-21 @ivu — Owner decision (UI check): new 02.8, 05.13, 10.7, capitalised texts 05.6/05.11/05.12 replaced by 05.14 to 05.16, Out of scope reworded to "No free-text filter".
 - 0.10.0 2026-12-20 @ivu — Owner decision: tags without a device, new 05.11, 05.12, 06.9, 06.10.
 - 0.2.0 2026-12-17 @ivu — Owner answers Q-01 to Q-08, 10.4 struck, new lines 01.3-01.4, 02.4-02.6, 04.3, 05.5-05.9, 07.4, 10.5, 11.1.
 - 0.3.0 2026-12-17 @ivu — Owner accepted suggestions: empty lists (02.7, 05.10), only reported errors shown (10.6).
