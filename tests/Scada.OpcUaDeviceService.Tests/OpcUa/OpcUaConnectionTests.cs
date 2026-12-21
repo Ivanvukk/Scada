@@ -10,9 +10,9 @@ using Opc.Ua.Client.Subscriptions.MonitoredItems;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Configuration;
-using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 using SubscriptionState = Opc.Ua.Client.Subscriptions.SubscriptionState;
@@ -23,7 +23,6 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 {
     private readonly PipelineFactory _factory = new();
     private readonly ServiceProvider _services = new ServiceCollection().AddLogging().BuildServiceProvider();
-    private TagValuePipeline? _started;
 
     private OpcUaConnection CreateConnection(TagValuePipeline pipeline, ICredentialProvider? credentials = null,
         ILogger<OpcUaConnection>? logger = null, TimeProvider? time = null)
@@ -33,160 +32,14 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         var applicationFactory = new OpcUaApplicationFactory(environment, Options.Create(new OpcUaOptions()), telemetry, _factory.Time);
         return new OpcUaConnection(applicationFactory, new OpcUaUserIdentityFactory(credentials ?? new FakeCredentialProvider()), telemetry,
             pipeline, _factory.Filter, time ?? _factory.Time,
-            new DiscoveryResultPublisher(Options.Create(new RabbitMqOptions()), _factory.Time, NullLogger<DiscoveryResultPublisher>.Instance),
+            (_, _, _, _, _) => ValueTask.CompletedTask,
             logger ?? NullLogger<OpcUaConnection>.Instance);
     }
 
-    private async Task StartAsync(TagValuePipeline pipeline)
-    {
-        await pipeline.StartAsync(CancellationToken.None);
-        _started = pipeline;
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_started is not null)
-        {
-            await _started.StopAsync(CancellationToken.None);
-            _started.Dispose();
-        }
-
-        await _services.DisposeAsync();
-    }
-
-    private static DataValueChange Change(Tag tag, DataValue value, Exception? nameFailure = null)
-        => new(new FakeMonitoredItem(tag.Id.ToString(), nameFailure), value, null!);
+    public ValueTask DisposeAsync() => _services.DisposeAsync();
 
     private ValueTask Notify(OpcUaConnection connection, params DataValueChange[] changes)
         => connection.OnDataChangeNotificationAsync(null!, 1, _factory.Now, changes, default, []);
-
-    private static MonitoredItemOptions ItemOptions(OpcUaSettings? settings)
-        => OpcUaConnection.ItemOptions(new MonitoredItemOptions { StartNodeId = NodeId.Parse("ns=2;s=Level") },
-            new Tag { ScanRate = 250 }, settings);
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-10.8")]
-    [Trait("Requirement", "FDS-OPC-10.9")]
-    [Trait("Requirement", "SDS-OPC-258")]
-    [Trait("Requirement", "SDS-OPC-259")]
-    public void Configured_queue_size_and_overflow_policy_are_requested_for_the_monitored_item()
-    {
-        var discardOldest = ItemOptions(new OpcUaSettings { QueueSize = 10, DiscardOldest = true });
-        var discardNewest = ItemOptions(new OpcUaSettings { QueueSize = 1, DiscardOldest = false });
-
-        Assert.Equal((10u, true), (discardOldest.QueueSize, discardOldest.DiscardOldest));
-        Assert.Equal((1u, false), (discardNewest.QueueSize, discardNewest.DiscardOldest));
-        Assert.Equal(TimeSpan.FromMilliseconds(250), discardOldest.SamplingInterval);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-10.10")]
-    [Trait("Requirement", "FDS-OPC-10.11")]
-    [Trait("Requirement", "SDS-OPC-258")]
-    [Trait("Requirement", "SDS-OPC-259")]
-    public void Unconfigured_queue_size_and_overflow_policy_keep_the_sdk_defaults()
-    {
-        var defaults = new MonitoredItemOptions { StartNodeId = NodeId.Parse("ns=2;s=Level") };
-
-        var options = ItemOptions(new OpcUaSettings());
-
-        Assert.Equal((defaults.QueueSize, defaults.DiscardOldest), (options.QueueSize, options.DiscardOldest));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-10.1")]
-    [Trait("Requirement", "FDS-OPC-22.9")]
-    [Trait("Requirement", "SDS-OPC-66")]
-    [Trait("Requirement", "SDS-OPC-260")]
-    public async Task One_thousand_active_tags_are_all_added_as_monitored_items()
-    {
-        var connection = CreateConnection(_factory.Create());
-        var subscription = new RecordingSubscription();
-        var tags = Enumerable.Range(0, 1000).Select(i => new Tag { Id = Guid.NewGuid(), Address = $"ns=2;i={i + 1}", ScanRate = 1000 }).ToList();
-
-        foreach (var tag in tags)
-        {
-            await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-        }
-
-        Assert.Equal(tags.Select(t => t.Id.ToString()), subscription.Added.Select(a => a.Name));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-15.4")]
-    [Trait("Requirement", "FDS-OPC-22.4")]
-    [Trait("Requirement", "SDS-OPC-197")]
-    [Trait("Requirement", "SDS-OPC-99")]
-    public async Task Notification_callback_returns_synchronously_while_the_broker_never_confirms()
-    {
-        _factory.Publisher.Gate = _ => new TaskCompletionSource().Task;
-        var pipeline = _factory.Create(queueCapacity: 2, maxBatchSize: 1);
-        await StartAsync(pipeline);
-        var connection = CreateConnection(pipeline);
-        var tags = Enumerable.Range(0, 5).Select(_ => PipelineFactory.NewTag()).ToList();
-        tags.ForEach(connection.TrackTag);
-
-        for (var round = 0; round < 3; round++)
-        {
-            var changes = tags.Select(t => Change(t, PipelineFactory.Good(new Variant(round * 10.0), _factory.Now))).ToArray();
-
-            var result = Notify(connection, changes);
-
-            Assert.True(result.IsCompletedSuccessfully);
-        }
-
-        await _factory.Publisher.NextBatchAsync();
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-19.6")]
-    [Trait("Requirement", "SDS-OPC-138")]
-    public async Task Failure_processing_one_value_does_not_stop_the_other_values_of_the_notification()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var connection = CreateConnection(pipeline);
-        var first = PipelineFactory.NewTag();
-        var broken = PipelineFactory.NewTag();
-        var last = PipelineFactory.NewTag();
-        connection.TrackTag(first);
-        connection.TrackTag(broken);
-        connection.TrackTag(last);
-
-        var result = Notify(connection,
-            Change(first, PipelineFactory.Good(new Variant(1.0), _factory.Now)),
-            Change(broken, PipelineFactory.Good(new Variant(2.0), _factory.Now), new InvalidOperationException("broken item")),
-            Change(last, PipelineFactory.Good(new Variant(3.0), _factory.Now)));
-
-        Assert.True(result.IsCompletedSuccessfully);
-        var published = new List<Guid>();
-        while (published.Count < 2)
-        {
-            published.AddRange((await _factory.Publisher.NextBatchAsync()).Select(m => m.TagId));
-        }
-
-        Assert.Equal(new[] { first.Id, last.Id }.Order(), published.Order());
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-15.1")]
-    [Trait("Requirement", "FDS-OPC-22.4")]
-    [Trait("Requirement", "SDS-OPC-91")]
-    [Trait("Requirement", "SDS-OPC-99")]
-    [Trait("Requirement", "SDS-OPC-157")]
-    public async Task Notification_value_is_processed_and_published_by_the_value_reader()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var connection = CreateConnection(pipeline);
-        var tag = PipelineFactory.NewTag(DataType.Int32);
-        connection.TrackTag(tag);
-
-        await Notify(connection, Change(tag, PipelineFactory.Good(new Variant(41.5), _factory.Now)));
-
-        var batch = await _factory.Publisher.NextBatchAsync();
-        Assert.Equal(42, Assert.Single(batch).Value);
-    }
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-17.14")]
@@ -314,181 +167,6 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
         Assert.Equal(warnings, log.Count(LogLevel.Warning));
     }
-
-    private async Task<TagValueChanged> NextBadAsync()
-    {
-        var batch = await _factory.Publisher.NextBatchAsync();
-        return Assert.Single(batch);
-    }
-
-    private static Tag ValidTag() => new() { Id = Guid.NewGuid(), Name = "T", Address = "ns=2;s=Level", ScanRate = 250 };
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-10.4")]
-    [Trait("Requirement", "SDS-OPC-69")]
-    [Trait("Requirement", "SDS-OPC-328")]
-    public async Task First_value_on_a_new_connection_is_published_regardless_of_deadband()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var tag = PipelineFactory.NewTag(DataType.Double, deadband: 100);
-        var first = CreateConnection(pipeline);
-        first.TrackTag(tag);
-        await Notify(first, Change(tag, PipelineFactory.Good(new Variant(5.0), _factory.Now)));
-        Assert.Equal(5.0, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
-        // The next attempt resets the filter before it adds new monitored items to its new subscription.
-        _factory.Filter.Reset();
-        var next = CreateConnection(pipeline);
-        next.TrackTag(tag);
-
-        await Notify(next, Change(tag, PipelineFactory.Good(new Variant(5.0), _factory.Now)));
-
-        Assert.Equal(5.0, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-10.3")]
-    [Trait("Requirement", "FDS-OPC-10.7")]
-    [Trait("Requirement", "FDS-OPC-22.5")]
-    [Trait("Requirement", "SDS-OPC-68")]
-    [Trait("Requirement", "SDS-OPC-72")]
-    [Trait("Requirement", "SDS-OPC-158")]
-    public async Task Monitored_item_samples_the_value_attribute_of_the_tag_address_at_the_scan_rate()
-    {
-        var connection = CreateConnection(_factory.Create());
-        var subscription = new RecordingSubscription();
-        var tag = ValidTag();
-        tag.ScanRate = 50;
-
-        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-
-        var options = Assert.Single(subscription.Added).Options;
-        Assert.Equal(NodeId.Parse("ns=2;s=Level"), options.StartNodeId);
-        Assert.Equal(Attributes.Value, options.AttributeId);
-        Assert.Equal(TimeSpan.FromMilliseconds(50), options.SamplingInterval);
-    }
-
-    public static TheoryData<string, Action<Tag>> InvalidTags() => new()
-    {
-        { "FDS-OPC-02.9", t => t.ScanRate = 0 },
-        { "FDS-OPC-02.9", t => t.ScanRate = -5 },
-        { "FDS-OPC-02.10", t => t.Deadband = -0.1 },
-        { "FDS-OPC-14.4", t => (t.RawMin, t.RawMax, t.ScaledMin, t.ScaledMax) = (10, 10, 0, 100) },
-        { "FDS-OPC-14.5", t => (t.RawMin, t.RawMax) = (0, 10) },
-        { "FDS-OPC-14.15", t => t.ScaledMax = 100 }
-    };
-
-    [Theory]
-    [MemberData(nameof(InvalidTags))]
-    [Trait("Requirement", "FDS-OPC-02.9")]
-    [Trait("Requirement", "FDS-OPC-02.10")]
-    [Trait("Requirement", "FDS-OPC-11.6")]
-    [Trait("Requirement", "FDS-OPC-11.7")]
-    [Trait("Requirement", "FDS-OPC-14.4")]
-    [Trait("Requirement", "FDS-OPC-14.5")]
-    [Trait("Requirement", "FDS-OPC-14.15")]
-    [Trait("Requirement", "SDS-OPC-15")]
-    [Trait("Requirement", "SDS-OPC-169")]
-    [Trait("Requirement", "SDS-OPC-170")]
-    [Trait("Requirement", "SDS-OPC-361")]
-    public async Task Invalid_tag_is_published_bad_with_no_value_and_not_monitored(string rule, Action<Tag> makeInvalid)
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        var subscription = new RecordingSubscription();
-        var tag = ValidTag();
-        makeInvalid(tag);
-
-        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-
-        Assert.Empty(subscription.Added);
-        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-        Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains(tag.Id.ToString()));
-        Assert.NotEmpty(rule);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-11.1")]
-    [Trait("Requirement", "FDS-OPC-11.2")]
-    [Trait("Requirement", "FDS-OPC-11.3")]
-    [Trait("Requirement", "SDS-OPC-73")]
-    [Trait("Requirement", "SDS-OPC-74")]
-    [Trait("Requirement", "SDS-OPC-75")]
-    public async Task Invalid_address_is_logged_published_bad_and_the_other_tags_are_still_monitored()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        var subscription = new RecordingSubscription();
-        var broken = ValidTag();
-        broken.Name = "Broken";
-        broken.Address = "ns=x;q=?";
-        var next = ValidTag();
-
-        await connection.AddTagAsync(subscription.Subscription, broken, CancellationToken.None);
-        await connection.AddTagAsync(subscription.Subscription, next, CancellationToken.None);
-
-        Assert.Equal([next.Id.ToString()], subscription.Added.Select(a => a.Name));
-        Assert.Equal(new TagValueChanged(broken.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-        var error = Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
-        Assert.NotNull(error.Exception);
-        var properties = log.Properties.Single(p => p.Any(kv => kv.Key == "Address"));
-        Assert.Equal(("Broken", broken.Id, "ns=x;q=?"),
-            ((string)properties.First(kv => kv.Key == "TagName").Value!, (Guid)properties.First(kv => kv.Key == "TagId").Value!,
-                (string)properties.First(kv => kv.Key == "Address").Value!));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-11.4")]
-    [Trait("Requirement", "FDS-OPC-11.5")]
-    [Trait("Requirement", "SDS-OPC-276")]
-    [Trait("Requirement", "SDS-OPC-277")]
-    public async Task Refused_monitored_item_is_logged_and_published_bad()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        var subscription = new RecordingSubscription { Refuse = true };
-        var tag = ValidTag();
-
-        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-
-        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-        Assert.Contains(log.Properties, p => p.Any(kv => kv.Key == "StatusCode") && p.Any(kv => kv.Key == "TagId" && Equals(kv.Value, tag.Id)));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-11.4")]
-    [Trait("Requirement", "FDS-OPC-11.5")]
-    [Trait("Requirement", "SDS-OPC-284")]
-    [Trait("Requirement", "SDS-OPC-277")]
-    [Trait("Requirement", "SDS-OPC-288")]
-    public async Task Item_rejected_by_the_server_is_logged_with_its_status_code_published_bad_and_removed()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        var subscription = new RecordingSubscription();
-        var rejected = ValidTag();
-        var accepted = ValidTag();
-        await connection.ApplyTagsAsync(subscription.Subscription, [rejected, accepted], CancellationToken.None);
-        subscription.Reject(rejected.Id.ToString(), StatusCodes.BadNodeIdUnknown);
-
-        connection.ReportRejectedItems(subscription.Items);
-        connection.ReportRejectedItems(subscription.Items);
-
-        Assert.Equal(new TagValueChanged(rejected.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-        var entry = Assert.Single(log.Properties, p => p.Any(kv => kv.Key == "StatusCode"));
-        Assert.Contains("BadNodeIdUnknown", entry.First(kv => kv.Key == "StatusCode").Value?.ToString());
-        Assert.Equal(1, log.Count(LogLevel.Error));
-        Assert.Equal([accepted.Id.ToString()], subscription.Names);
-    }
-
     [Theory]
     [InlineData(SubscriptionState.Created, 1)]
     [InlineData(SubscriptionState.Modified, 1)]
@@ -497,112 +175,9 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     [InlineData(SubscriptionState.Deleted, 0)]
     [Trait("Requirement", "FDS-OPC-11.4")]
     [Trait("Requirement", "SDS-OPC-284")]
-    public async Task Rejected_items_are_reported_only_when_the_subscription_is_created_or_modified(SubscriptionState state, int reported)
+    public void Rejected_items_are_reported_only_when_the_subscription_is_created_or_modified(SubscriptionState state, int reported)
     {
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(_factory.Create(), logger: log);
-        var subscription = new RecordingSubscription();
-        var rejected = ValidTag();
-        await connection.ApplyTagsAsync(subscription.Subscription, [rejected], CancellationToken.None);
-        subscription.Reject(rejected.Id.ToString(), StatusCodes.BadNodeIdUnknown);
-
-        await connection.OnSubscriptionStateChangedAsync(subscription.Subscription, state, default, CancellationToken.None);
-
-        Assert.Equal(reported, log.Properties.Count(p => p.Any(kv => kv.Key == "StatusCode")));
-        Assert.Equal(1 - reported, subscription.Names.Count);
-    }
-
-    private int BadCount(Tag tag)
-        => _factory.Publisher.PriorityBatches.SelectMany(b => b).Count(m => m.TagId == tag.Id && m.Quality == Quality.Bad);
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-05.2")]
-    [Trait("Requirement", "FDS-OPC-11.1")]
-    [Trait("Requirement", "FDS-OPC-11.4")]
-    [Trait("Requirement", "SDS-OPC-33")]
-    [Trait("Requirement", "SDS-OPC-74")]
-    [Trait("Requirement", "SDS-OPC-254")]
-    [Trait("Requirement", "SDS-OPC-283")]
-    [Trait("Requirement", "SDS-OPC-284")]
-    [Trait("Requirement", "SDS-OPC-287")]
-    public async Task Applying_the_same_tag_configuration_twice_reports_each_error_tag_once()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        var subscription = new RecordingSubscription();
-        var invalid = ValidTag();
-        invalid.ScanRate = 0;
-        var badAddress = ValidTag();
-        badAddress.Address = "ns=x;q=?";
-        var rejected = ValidTag();
-        IReadOnlyList<Tag> tags = [invalid, badAddress, rejected];
-        await connection.ApplyTagsAsync(subscription.Subscription, tags, CancellationToken.None);
-        subscription.Reject(rejected.Id.ToString(), StatusCodes.BadNodeIdUnknown);
-        connection.ReportRejectedItems(subscription.Items);
-
-        await connection.ApplyTagsAsync(subscription.Subscription, tags, CancellationToken.None);
-
-        // The Bad reader publishes in order, so a confirmed sentinel means every earlier Bad was published.
-        await pipeline.PublishTagErrorAsync(ValidTag()).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(3, log.Count(LogLevel.Error));
-        Assert.Equal((1, 1, 1), (BadCount(invalid), BadCount(badAddress), BadCount(rejected)));
-        Assert.Single(subscription.Added);
-        Assert.Empty(subscription.Names);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-05.2")]
-    [Trait("Requirement", "FDS-OPC-15.8")]
-    [Trait("Requirement", "SDS-OPC-254")]
-    [Trait("Requirement", "SDS-OPC-287")]
-    public async Task Removed_error_tag_is_not_republished_when_the_broker_becomes_available()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var connection = CreateConnection(pipeline);
-        var subscription = new RecordingSubscription();
-        var invalid = ValidTag();
-        invalid.ScanRate = 0;
-        var valid = ValidTag();
-        valid.DataType = DataType.Double;
-        await connection.ApplyTagsAsync(subscription.Subscription, [invalid, valid], CancellationToken.None);
-        Assert.Equal(invalid.Id, (await NextBadAsync()).TagId);
-        await Notify(connection, Change(valid, PipelineFactory.Good(new Variant(1.0), _factory.Now)));
-        Assert.Equal(valid.Id, Assert.Single(await _factory.Publisher.NextBatchAsync()).TagId);
-
-        await connection.ApplyTagsAsync(subscription.Subscription, [valid], CancellationToken.None);
-        _factory.Publisher.RaiseBrokerAvailable();
-        // A later value queues behind every republished value, so the batches up to it hold the whole republish.
-        await Notify(connection, Change(valid, PipelineFactory.Good(new Variant(2.0), _factory.Now)));
-
-        var published = new List<TagValueChanged>();
-        while (!published.Any(m => Equals(m.Value, 2.0)))
-        {
-            published.AddRange(await _factory.Publisher.NextBatchAsync());
-        }
-
-        Assert.DoesNotContain(published, m => m.TagId == invalid.Id);
-        Assert.Contains(published, m => m.TagId == valid.Id && Equals(m.Value, 1.0));
-    }
-
-    [Theory]
-    [InlineData(501, 1)]
-    [InlineData(500, 0)]
-    [Trait("Requirement", "FDS-OPC-22.7")]
-    [Trait("Requirement", "SDS-OPC-186")]
-    public async Task Scan_rate_above_500_ms_logs_a_warning_naming_the_tag(int scanRate, int warnings)
-    {
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(_factory.Create(), logger: log);
-        var tag = ValidTag();
-        tag.Name = "Slow_Tag";
-        tag.ScanRate = scanRate;
-
-        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
-
-        Assert.Equal(warnings, log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("Slow_Tag")));
+        Assert.Equal(reported == 1, OpcUaConnection.ReportsRejectedItems(state));
     }
 
     [Fact]
@@ -692,6 +267,23 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.False(connection.Completion.IsCompleted);
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-23.7")]
+    [Trait("Requirement", "SDS-OPC-265")]
+    [Trait("Requirement", "SDS-OPC-379")]
+    public async Task Close_ends_the_silence_watchdog()
+    {
+        var connection = CreateConnection(_factory.Create());
+        connection.RaiseState(DeviceState.Connected);
+        connection.StartSilenceWatchdog(TimeSpan.FromMilliseconds(2000));
+
+        await connection.CloseAsync(CancellationToken.None);
+        connection.RaiseState(DeviceState.Connected);
+        await AdvanceAsync(TimeSpan.FromMilliseconds(5000));
+
+        Assert.False(connection.Completion.IsCompleted);
+    }
+
     private async Task AdvanceAsync(TimeSpan duration)
     {
         for (var elapsed = TimeSpan.Zero; elapsed < duration; elapsed += OpcUaConnection.SilenceCheckPeriod)
@@ -774,31 +366,25 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             outcomes.Select(o => ((string)o.Item1!, (string)o.Item2!, (string)o.Item3!)));
     }
 
-    private const string MachineNamespace = "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/";
-
-    internal static NamespaceTable NamespacesWith(int extraBefore)
-    {
-        var table = new NamespaceTable();
-        for (var i = 0; i < extraBefore; i++)
-        {
-            table.GetIndexOrAppend($"urn:other:{i}");
-        }
-
-        table.GetIndexOrAppend(MachineNamespace);
-        return table;
-    }
-
     [Fact]
     [Trait("Requirement", "FDS-EMAP-11.3")]
     [Trait("Requirement", "FDS-CMP-11.4")]
     [Trait("Requirement", "FDS-CMP-11.5")]
     [Trait("Requirement", "SDS-CMP-05")]
     [Trait("Requirement", "SDS-CMP-06")]
+    [Trait("Requirement", "SDS-CMP-04")]
+    [Trait("Requirement", "SDS-CMP-118")]
     public void Euromap_session_is_created_only_for_the_euromap77_profile()
     {
-        Assert.NotNull(OpcUaConnection.CreateCompanionSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.Euromap77 }));
-        Assert.Null(OpcUaConnection.CreateCompanionSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.None }));
-        Assert.Null(OpcUaConnection.CreateCompanionSession(new OpcUaSettings()));
+        var created = Create(new OpcUaSettings { InterfaceProfile = InterfaceProfile.Euromap77 });
+        Assert.Same(CompanionProfiles.For(InterfaceProfile.Euromap77), created?.Profile);
+        Assert.Null(Create(new OpcUaSettings { InterfaceProfile = InterfaceProfile.None }));
+        Assert.Null(Create(new OpcUaSettings()));
+
+        static CompanionSession? Create(OpcUaSettings settings) => OpcUaConnection.CreateCompanionSession(settings,
+            profile => new InterfaceDiscovery(profile, new FakeViewServices(), new FakeAttributeServices(), new FakeAsyncTypeTable(new TypeTable(new NamespaceTable())),
+                new NamespaceTable()),
+            (_, _) => ValueTask.CompletedTask, NullLogger.Instance, "IMM_1");
     }
 
     [Fact]
@@ -833,418 +419,5 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             connection.ConnectAsync(UserNameDevice(), new OpcUaSettings { SecurityMode = OpcUaSecurityMode.Sign }, [], CancellationToken.None));
 
         Assert.DoesNotContain(log.Entries, e => e.Message.Contains("Basic256", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [InlineData(0, 1)]
-    [InlineData(3, 4)]
-    [Trait("Requirement", "FDS-CMP-01.1")]
-    [Trait("Requirement", "FDS-CMP-01.2")]
-    [Trait("Requirement", "SDS-CMP-13")]
-    [Trait("Requirement", "SDS-CMP-14")]
-    public async Task Namespace_uri_address_is_monitored_at_the_namespace_index_of_the_current_session(int extraBefore, ushort expectedIndex)
-    {
-        var connection = CreateConnection(_factory.Create());
-        connection.NamespaceUris = NamespacesWith(extraBefore);
-        var subscription = new RecordingSubscription();
-        var tag = ValidTag();
-        tag.Address = $"nsu={MachineNamespace};s=Level";
-
-        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-
-        var options = Assert.Single(subscription.Added).Options;
-        Assert.Equal(new NodeId("Level", expectedIndex), options.StartNodeId);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-01.3")]
-    [Trait("Requirement", "FDS-CMP-01.4")]
-    [Trait("Requirement", "FDS-CMP-01.5")]
-    [Trait("Requirement", "SDS-CMP-17")]
-    [Trait("Requirement", "SDS-CMP-18")]
-    [Trait("Requirement", "SDS-CMP-19")]
-    [Trait("Requirement", "SDS-OPC-74")]
-    public async Task Unknown_namespace_uri_is_logged_published_bad_and_the_other_tags_are_still_monitored()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        connection.NamespaceUris = NamespacesWith(1);
-        var subscription = new RecordingSubscription();
-        var unknown = ValidTag();
-        unknown.Name = "Unknown";
-        unknown.Address = "nsu=urn:not-on-this-server;s=Level";
-        var next = ValidTag();
-        next.Address = $"nsu={MachineNamespace};s=Level";
-
-        await connection.AddTagAsync(subscription.Subscription, unknown, CancellationToken.None);
-        await connection.AddTagAsync(subscription.Subscription, next, CancellationToken.None);
-
-        Assert.Equal([next.Id.ToString()], subscription.Added.Select(a => a.Name));
-        Assert.Equal(new TagValueChanged(unknown.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-        Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
-        var properties = log.Properties.Single(p => p.Any(kv => kv.Key == "Address"));
-        Assert.Equal(("Unknown", unknown.Id, unknown.Address),
-            ((string)properties.First(kv => kv.Key == "TagName").Value!, (Guid)properties.First(kv => kv.Key == "TagId").Value!,
-                (string)properties.First(kv => kv.Key == "Address").Value!));
-    }
-
-    private const string DiNamespace = "http://opcfoundation.org/UA/DI/";
-    private static readonly NodeId ImmNode = new("IMM_1", 1);
-    private static readonly NodeId StateNode = new("IMM_1.Status.State", 1);
-
-    private (OpcUaConnection Connection, FakeViewServices Views, ListLogger<OpcUaConnection> Log) BrowsePathConnection(TagValuePipeline pipeline)
-    {
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        var table = NamespacesWith(0);
-        table.GetIndexOrAppend(DiNamespace);
-        var views = new FakeViewServices();
-        connection.NamespaceUris = table;
-        connection.ViewServices = views;
-        return (connection, views, log);
-    }
-
-    private static Tag BrowsePathTag(string name = "State")
-    {
-        var tag = ValidTag();
-        tag.Name = name;
-        tag.Address = $"imm=IMM_1/{MachineNamespace}#Status/State";
-        return tag;
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-02.1")]
-    [Trait("Requirement", "FDS-CMP-02.2")]
-    [Trait("Requirement", "SDS-CMP-20")]
-    [Trait("Requirement", "SDS-CMP-25")]
-    [Trait("Requirement", "SDS-CMP-22")]
-    public async Task Browse_path_is_translated_from_the_imm_interface_and_its_target_is_monitored()
-    {
-        var (connection, views, _) = BrowsePathConnection(_factory.Create());
-        views.Children.Add(FakeViewServices.Child("IMM_0", 1, new NodeId("IMM_0", 1)));
-        views.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
-        views.Translation = FakeViewServices.Targets(StateNode);
-        var subscription = new RecordingSubscription();
-
-        await connection.AddTagAsync(subscription.Subscription, BrowsePathTag(), CancellationToken.None);
-
-        Assert.Equal(StateNode, Assert.Single(subscription.Added).Options.StartNodeId);
-        var browsed = Assert.Single(views.Browsed);
-        Assert.Equal((new NodeId(5001u, 2), ReferenceTypeIds.HierarchicalReferences, true), (browsed.NodeId, browsed.ReferenceTypeId, browsed.IncludeSubtypes));
-        var translated = Assert.Single(views.Translated);
-        Assert.Equal(ImmNode, translated.StartingNode);
-        Assert.Equal([new QualifiedName("Status", 1), new QualifiedName("State", 1)], translated.RelativePath.Elements.Span.ToArray().Select(e => e.TargetName));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-02.2")]
-    [Trait("Requirement", "SDS-CMP-25")]
-    public async Task Browse_path_is_resolved_again_on_every_add()
-    {
-        var (connection, views, _) = BrowsePathConnection(_factory.Create());
-        views.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
-        views.Translation = FakeViewServices.Targets(StateNode);
-        var tag = BrowsePathTag();
-        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
-        var moved = new NodeId("IMM_1.Status.State.Moved", 1);
-        views.Translation = FakeViewServices.Targets(moved);
-        var next = new RecordingSubscription();
-
-        await connection.AddTagAsync(next.Subscription, tag, CancellationToken.None);
-
-        Assert.Equal(2, views.Translated.Count);
-        Assert.Equal(moved, Assert.Single(next.Added).Options.StartNodeId);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-02.1")]
-    [Trait("Requirement", "SDS-CMP-22")]
-    public async Task Imm_interface_is_matched_by_name_ignoring_its_namespace()
-    {
-        var (connection, views, _) = BrowsePathConnection(_factory.Create());
-        var immInOtherNamespace = new NodeId("IMM_1", 2);
-        views.Children.Add(FakeViewServices.Child("IMM_1", 2, immInOtherNamespace));
-        views.Translation = FakeViewServices.Targets(StateNode);
-
-        await connection.AddTagAsync(new RecordingSubscription().Subscription, BrowsePathTag(), CancellationToken.None);
-
-        Assert.Equal(immInOtherNamespace, Assert.Single(views.Translated).StartingNode);
-    }
-
-    public static TheoryData<string, Action<FakeViewServices>> UnresolvedBrowsePaths() => new()
-    {
-        { "SDS-CMP-22 no IMM interface of that name", v => v.Children.Add(FakeViewServices.Child("IMM_2", 1, new NodeId("IMM_2", 1))) },
-        {
-            "SDS-CMP-22 two IMM interfaces of that name", v =>
-            {
-                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
-                v.Children.Add(FakeViewServices.Child("IMM_1", 2, new NodeId("IMM_1", 2)));
-                v.Translation = FakeViewServices.Targets(StateNode);
-            }
-        },
-        {
-            "SDS-CMP-26 Bad translate result", v =>
-            {
-                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
-                v.Translation = new BrowsePathResult { StatusCode = StatusCodes.BadNoMatch };
-            }
-        },
-        {
-            "SDS-CMP-26 two targets", v =>
-            {
-                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
-                v.Translation = FakeViewServices.Targets(StateNode, new NodeId("Other", 1));
-            }
-        },
-        {
-            "SDS-CMP-26 no target", v =>
-            {
-                v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
-                v.Translation = FakeViewServices.Targets();
-            }
-        }
-    };
-
-    [Theory]
-    [MemberData(nameof(UnresolvedBrowsePaths))]
-    [Trait("Requirement", "FDS-CMP-02.3")]
-    [Trait("Requirement", "FDS-CMP-02.4")]
-    [Trait("Requirement", "FDS-CMP-02.5")]
-    [Trait("Requirement", "SDS-CMP-22")]
-    [Trait("Requirement", "SDS-CMP-26")]
-    [Trait("Requirement", "SDS-CMP-27")]
-    [Trait("Requirement", "SDS-CMP-19")]
-    [Trait("Requirement", "SDS-OPC-74")]
-    public async Task Unresolved_browse_path_is_logged_published_bad_and_the_other_tags_are_still_monitored(string reason, Action<FakeViewServices> arrange)
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var (connection, views, log) = BrowsePathConnection(pipeline);
-        arrange(views);
-        var subscription = new RecordingSubscription();
-        var unresolved = BrowsePathTag("Unresolved");
-        var next = ValidTag();
-
-        await connection.AddTagAsync(subscription.Subscription, unresolved, CancellationToken.None);
-        await connection.AddTagAsync(subscription.Subscription, next, CancellationToken.None);
-
-        Assert.Equal([next.Id.ToString()], subscription.Added.Select(a => a.Name));
-        Assert.Equal(new TagValueChanged(unresolved.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-        Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
-        var properties = log.Properties.Single(p => p.Any(kv => kv.Key == "Address"));
-        Assert.Equal(("Unresolved", unresolved.Id, unresolved.Address),
-            ((string)properties.First(kv => kv.Key == "TagName").Value!, (Guid)properties.First(kv => kv.Key == "TagId").Value!,
-                (string)properties.First(kv => kv.Key == "Address").Value!));
-        Assert.NotEmpty(reason);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-02.3")]
-    [Trait("Requirement", "FDS-CMP-02.4")]
-    [Trait("Requirement", "SDS-CMP-26")]
-    [Trait("Requirement", "SDS-CMP-27")]
-    [Trait("Requirement", "SDS-CMP-24")]
-    public async Task Browse_path_with_an_unknown_namespace_uri_is_not_resolved_and_not_translated()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var (connection, views, log) = BrowsePathConnection(pipeline);
-        views.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
-        var subscription = new RecordingSubscription();
-        var tag = BrowsePathTag();
-        tag.Address = "imm=IMM_1/urn:not-on-this-server#Status";
-
-        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-
-        Assert.Empty(subscription.Added);
-        Assert.Empty(views.Translated);
-        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-        Assert.Single(log.Entries, e => e.Level == LogLevel.Error);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-02.6")]
-    [Trait("Requirement", "FDS-OPC-11.1")]
-    [Trait("Requirement", "SDS-CMP-23")]
-    [Trait("Requirement", "SDS-OPC-73")]
-    public async Task Browse_path_with_invalid_syntax_takes_the_invalid_address_path()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var (connection, views, _) = BrowsePathConnection(pipeline);
-        var subscription = new RecordingSubscription();
-        var tag = BrowsePathTag();
-        tag.Address = $"imm=IMM_1/{MachineNamespace}Status";
-
-        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-
-        Assert.Empty(subscription.Added);
-        Assert.Empty(views.Browsed);
-        Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
-    }
-
-    internal static readonly NodeId KindNode = new("Machine.Value", 1);
-    internal static readonly NodeId KindProperty = new("Machine.Value.Property", 1);
-
-    internal static (FakeViewServices Views, FakeAttributeServices Attributes) KindServices(NodeId? variableType = null)
-    {
-        var views = new FakeViewServices();
-        if (variableType is not null)
-        {
-            views.Children.Add(new ReferenceDescription { NodeId = (ExpandedNodeId)variableType.Value, BrowseName = new QualifiedName("Type") });
-        }
-
-        return (views, new FakeAttributeServices());
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-04.7")]
-    [Trait("Requirement", "SDS-CMP-46")]
-    [Trait("Requirement", "SDS-CMP-56")]
-    public async Task Enumeration_tag_of_a_euromap_device_is_published_as_value_and_name()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var connection = CreateConnection(pipeline);
-        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
-        var dataType = new NodeId(3000u, 1);
-        attributes.Values[KindNode] = new DataValue(Variant.From(dataType));
-        var definition = new EnumDefinition { Fields = new[] { new EnumField { Value = 1, Name = "Production" } } };
-        attributes.Values[dataType] = new DataValue(new Variant(new ExtensionObject(definition, false)));
-        connection.NamespaceUris = NamespacesWith(0);
-        connection.ViewServices = views;
-        connection.AttributeServices = attributes;
-        connection.TypeTree = AnalogTypes;
-        var tag = ValidTag();
-        tag.Address = "ns=1;s=Machine.Value";
-        tag.DataType = DataType.Json;
-        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
-
-        await Notify(connection, Change(tag, PipelineFactory.Good(new Variant(1), _factory.Now)));
-
-        var published = Assert.Single(await _factory.Publisher.NextBatchAsync());
-        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse("""{ "value": 1, "name": "Production" }"""),
-            Assert.IsType<System.Text.Json.Nodes.JsonObject>(published.Value)));
-    }
-
-    [Fact]
-    [Trait("Requirement", "SDS-CMP-56")]
-    public async Task Without_attribute_services_no_value_kind_is_read_and_the_data_type_conversion_applies()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var connection = CreateConnection(pipeline);
-        var views = new FakeViewServices();
-        connection.NamespaceUris = NamespacesWith(0);
-        connection.ViewServices = views;
-        var tag = ValidTag();
-        tag.DataType = DataType.Int32;
-        await connection.AddTagAsync(new RecordingSubscription().Subscription, tag, CancellationToken.None);
-
-        await Notify(connection, Change(tag, PipelineFactory.Good(new Variant(1), _factory.Now)));
-
-        Assert.Equal(1, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
-        Assert.Empty(views.Browsed);
-    }
-
-    // Standard analog VariableType hierarchy: AnalogItemType and AnalogUnitType are subtypes of BaseAnalogType.
-    internal static readonly FakeAsyncTypeTable AnalogTypes = CreateAnalogTypes();
-
-    private static FakeAsyncTypeTable CreateAnalogTypes()
-    {
-        var types = new TypeTable(new NamespaceTable());
-        types.AddSubtype(VariableTypeIds.BaseDataVariableType, NodeId.Null);
-        types.AddSubtype(VariableTypeIds.DataItemType, VariableTypeIds.BaseDataVariableType);
-        types.AddSubtype(VariableTypeIds.BaseAnalogType, VariableTypeIds.DataItemType);
-        types.AddSubtype(VariableTypeIds.AnalogItemType, VariableTypeIds.BaseAnalogType);
-        types.AddSubtype(VariableTypeIds.AnalogUnitType, VariableTypeIds.BaseAnalogType);
-        types.AddSubtype(VariableTypeIds.TwoStateDiscreteType, VariableTypeIds.DataItemType);
-        return new FakeAsyncTypeTable(types);
-    }
-
-    internal static readonly NodeId UnitsProperty = new("Machine.Value.EngineeringUnits", 1);
-    internal static readonly NodeId RangeProperty = new("Machine.Value.EURange", 1);
-
-    // The HasTypeDefinition browse returns the first reference, the property translation walks the rest by BrowseName.
-    internal static (FakeViewServices Views, FakeAttributeServices Attributes) AnalogServices(NodeId? variableType = null)
-    {
-        var views = new FakeViewServices();
-        views.ChildrenOf[KindNode] =
-        [
-            new ReferenceDescription { NodeId = (ExpandedNodeId)(variableType ?? VariableTypeIds.AnalogItemType), BrowseName = new QualifiedName("Type") },
-            FakeViewServices.Child("EngineeringUnits", 0, UnitsProperty),
-            FakeViewServices.Child("EURange", 0, RangeProperty)
-        ];
-        return (views, new FakeAttributeServices());
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-04.6")]
-    [Trait("Requirement", "SDS-CMP-55")]
-    public async Task Analog_items_of_the_session_follow_its_active_tags()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var connection = CreateConnection(pipeline);
-        var (views, attributes) = AnalogServices();
-        connection.NamespaceUris = NamespacesWith(0);
-        connection.ViewServices = views;
-        connection.AttributeServices = attributes;
-        connection.TypeTree = AnalogTypes;
-        var subscription = new RecordingSubscription();
-        var tag = ValidTag();
-        tag.Address = "ns=1;s=Machine.Value";
-        tag.DataType = DataType.Double;
-
-        await connection.ApplyTagsAsync(subscription.Subscription, [tag], CancellationToken.None);
-        Assert.Equal(tag.Id, Assert.Single(connection.AnalogItems).TagId);
-
-        await connection.ApplyTagsAsync(subscription.Subscription, [], CancellationToken.None);
-        Assert.Empty(connection.AnalogItems);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-04.1")]
-    [Trait("Requirement", "FDS-CMP-04.2")]
-    [Trait("Requirement", "FDS-CMP-04.3")]
-    [Trait("Requirement", "SDS-CMP-57")]
-    public async Task Failed_value_kind_read_is_logged_at_error_and_the_tag_keeps_the_data_type_conversion()
-    {
-        var pipeline = _factory.Create();
-        await StartAsync(pipeline);
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(pipeline, logger: log);
-        connection.NamespaceUris = NamespacesWith(0);
-        connection.ViewServices = new FakeViewServices();
-        connection.AttributeServices = new FailingAttributeServices();
-        connection.TypeTree = AnalogTypes;
-        var subscription = new RecordingSubscription();
-        var tag = ValidTag();
-        tag.DataType = DataType.Int32;
-
-        await connection.AddTagAsync(subscription.Subscription, tag, CancellationToken.None);
-        await Notify(connection, Change(tag, PipelineFactory.Good(new Variant(7), _factory.Now)));
-
-        Assert.Single(subscription.Added);
-        Assert.Equal(1, log.Count(LogLevel.Error));
-        Assert.Equal(7, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
-    }
-
-    private sealed class FailingAttributeServices : IAttributeServiceSetClientMethods
-    {
-        public ValueTask<ReadResponse> ReadAsync(RequestHeader? requestHeader, double maxAge, TimestampsToReturn timestampsToReturn,
-            ArrayOf<ReadValueId> nodesToRead, CancellationToken ct) => throw new ServiceResultException(StatusCodes.BadCommunicationError);
-
-        public ValueTask<HistoryReadResponse> HistoryReadAsync(RequestHeader? requestHeader, ExtensionObject historyReadDetails,
-            TimestampsToReturn timestampsToReturn, bool releaseContinuationPoints, ArrayOf<HistoryReadValueId> nodesToRead,
-            CancellationToken ct) => throw new NotSupportedException();
-
-        public ValueTask<WriteResponse> WriteAsync(RequestHeader? requestHeader, ArrayOf<WriteValue> nodesToWrite, CancellationToken ct)
-            => throw new NotSupportedException();
-
-        public ValueTask<HistoryUpdateResponse> HistoryUpdateAsync(RequestHeader? requestHeader, ArrayOf<ExtensionObject> historyUpdateDetails,
-            CancellationToken ct) => throw new NotSupportedException();
     }
 }

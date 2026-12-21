@@ -29,35 +29,9 @@ internal sealed record InterfaceInfo(
 }
 
 /// <summary>
-/// The facets of the profile that the server lists in ServerProfileArray.
-/// </summary>
-/// <param name="Facets">Each facet of the profile whose URI the server lists.</param>
-// SDS-CMP-35 — Facets of the profile the server lists
-internal sealed record FacetSet(IReadOnlyList<ProfileFacet> Facets)
-{
-    /// <summary>
-    /// Returns whether the server lists the facet with the given URI.
-    /// </summary>
-    /// <param name="uri">Profile URI of the facet.</param>
-    /// <returns><c>true</c> when the set holds the facet.</returns>
-    internal bool Contains(string uri)
-    {
-        foreach (var facet in Facets)
-        {
-            if (facet.Uri == uri)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-}
-
-/// <summary>
 /// Result of one discovery: the facets of the server and its Interfaces.
 /// </summary>
-/// <param name="Facets">Facets of the server.</param>
+/// <param name="Facets">Facet set: the facet URIs of the profile that the server lists in ServerProfileArray.</param>
 /// <param name="Interfaces">Every Interface found under the DeviceSet object.</param>
 // SDS-CMP-28, SDS-CMP-35 — Result of one discovery
-internal sealed record DiscoveryResult(FacetSet Facets, IReadOnlyList<InterfaceInfo> Interfaces);
+internal sealed record DiscoveryResult(IReadOnlySet<string> Facets, IReadOnlyList<InterfaceInfo> Interfaces);

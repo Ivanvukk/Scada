@@ -1,25 +1,19 @@
 using Opc.Ua;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 
 namespace Scada.OpcUaDeviceService.OpcUa.Euromap;
 
 /// <summary>
-/// NodeIds, BrowseNames, and facet strings of the companion namespaces, from the NodeSet files of OPC 10000-100 (DI),
-/// OPC 40083 v1.03, and OPC 40077 v1.01, and the profile table of OPC 40077. NodeIds carry the namespace URI, never an index.
+/// NodeIds, BrowseNames, and facet strings of the EUROMAP namespaces (DI constants are in DiIds), from the NodeSet files of
+/// OPC 40083 v1.03 and OPC 40077 v1.01 and from the profile table of OPC 40077. NodeIds carry the namespace URI, never an index.
 /// </summary>
 internal static class EuromapIds
 {
-    /// <summary>Namespace URI of OPC 10000-100 (DI).</summary>
-    internal const string DiNamespace = "http://opcfoundation.org/UA/DI/";
-
     /// <summary>Namespace URI of OPC 40083 (plastics and rubber general types).</summary>
     internal const string GeneralTypesNamespace = "http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/";
 
     /// <summary>Namespace URI of OPC 40077 (EUROMAP 77).</summary>
     internal const string Imm2MesNamespace = "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/";
-
-    /// <summary>The DI DeviceSet object.</summary>
-    // SDS-CMP-28, SDS-CMP-22 — DI DeviceSet object, parent of the IMM interfaces
-    internal static readonly ExpandedNodeId DeviceSet = ExpandedNodeId.Parse("nsu=" + DiNamespace + ";i=5001");
 
     /// <summary>IMM_MES_InterfaceType.</summary>
     // SDS-CMP-29 — Type an IMM interface is an instance of
@@ -45,21 +39,21 @@ internal static class EuromapIds
     // SDS-CMP-30 — MachineInformation properties of IMM_MES_InterfaceType
     internal static readonly (string? NamespaceUri, string Name)[] MachineInformationProperties =
     [
-        (DiNamespace, "AssetId"),
-        (DiNamespace, "ComponentName"),
+        (DiIds.DiNamespace, "AssetId"),
+        (DiIds.DiNamespace, "ComponentName"),
         (GeneralTypesNamespace, "ControllerName"),
-        (DiNamespace, "DeviceClass"),
-        (DiNamespace, "DeviceManual"),
-        (DiNamespace, "DeviceRevision"),
-        (DiNamespace, "HardwareRevision"),
-        (DiNamespace, "Manufacturer"),
-        (DiNamespace, "ManufacturerUri"),
-        (DiNamespace, "Model"),
-        (DiNamespace, "ProductCode"),
-        (DiNamespace, "ProductInstanceUri"),
-        (DiNamespace, "RevisionCounter"),
-        (DiNamespace, "SerialNumber"),
-        (DiNamespace, "SoftwareRevision"),
+        (DiIds.DiNamespace, "DeviceClass"),
+        (DiIds.DiNamespace, "DeviceManual"),
+        (DiIds.DiNamespace, "DeviceRevision"),
+        (DiIds.DiNamespace, "HardwareRevision"),
+        (DiIds.DiNamespace, "Manufacturer"),
+        (DiIds.DiNamespace, "ManufacturerUri"),
+        (DiIds.DiNamespace, "Model"),
+        (DiIds.DiNamespace, "ProductCode"),
+        (DiIds.DiNamespace, "ProductInstanceUri"),
+        (DiIds.DiNamespace, "RevisionCounter"),
+        (DiIds.DiNamespace, "SerialNumber"),
+        (DiIds.DiNamespace, "SoftwareRevision"),
         (GeneralTypesNamespace, "SupportedLogbookEvents")
     ];
 

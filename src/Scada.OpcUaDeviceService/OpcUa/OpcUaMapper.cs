@@ -48,6 +48,33 @@ public static class OpcUaMapper
             || statusCode == StatusCodes.BadUserSignatureInvalid;
 
     /// <summary>
+    /// Reports whether an exception means that the session or its connection to the server is lost or cancelled.
+    /// </summary>
+    /// <param name="exception">Exception thrown by a service call.</param>
+    /// <returns><c>true</c> for a cancellation, a disposed session, or a communication, session, or secure channel status code.</returns>
+    // SDS-CMP-117 — Failures that keep failing the attempt
+    internal static bool IsConnectionLost(Exception exception) => exception switch
+    {
+        OperationCanceledException or ObjectDisposedException => true,
+        ServiceResultException serviceResult => IsConnectionLost(serviceResult.StatusCode),
+        _ => false
+    };
+
+    private static bool IsConnectionLost(StatusCode statusCode)
+        => statusCode == StatusCodes.BadCommunicationError
+            || statusCode == StatusCodes.BadConnectionClosed
+            || statusCode == StatusCodes.BadDisconnect
+            || statusCode == StatusCodes.BadNotConnected
+            || statusCode == StatusCodes.BadServerNotConnected
+            || statusCode == StatusCodes.BadSecureChannelClosed
+            || statusCode == StatusCodes.BadSecureChannelIdInvalid
+            || statusCode == StatusCodes.BadSessionClosed
+            || statusCode == StatusCodes.BadSessionIdInvalid
+            || statusCode == StatusCodes.BadSessionNotActivated
+            || statusCode == StatusCodes.BadTimeout
+            || statusCode == StatusCodes.BadRequestTimeout;
+
+    /// <summary>
     /// Maps the OPC UA session connection state to the device state.
     /// </summary>
     // SDS-OPC-126 — Reconnecting, Failover, and Disconnected to Connecting

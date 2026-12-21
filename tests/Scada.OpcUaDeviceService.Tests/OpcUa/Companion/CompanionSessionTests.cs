@@ -26,7 +26,7 @@ public sealed class CompanionSessionTests
 
     public CompanionSessionTests()
     {
-        _namespaces.GetIndexOrAppend(EuromapIds.DiNamespace);
+        _namespaces.GetIndexOrAppend(DiIds.DiNamespace);
         _namespaces.GetIndexOrAppend(EuromapIds.GeneralTypesNamespace);
         _namespaces.GetIndexOrAppend(EuromapIds.Imm2MesNamespace);
         _machine = (ushort)_namespaces.GetIndexOrAppend("urn:test:machine");
@@ -34,16 +34,16 @@ public sealed class CompanionSessionTests
         _types.AddSubtype(ObjectTypeIds.BaseObjectType, NodeId.Null);
         var immType = ExpandedNodeId.ToNodeId(EuromapIds.ImmMesInterfaceType, _namespaces);
         _types.AddSubtype(immType, ObjectTypeIds.BaseObjectType);
-        _deviceSet = ExpandedNodeId.ToNodeId(EuromapIds.DeviceSet, _namespaces);
+        _deviceSet = ExpandedNodeId.ToNodeId(DiIds.DeviceSet, _namespaces);
         _imm = Add(_deviceSet, "IMM_1", new QualifiedName("IMM_1", _machine), immType);
         _moulds = Add(_imm, "IMM_1.Moulds", new QualifiedName(EuromapIds.Moulds.Name, (ushort)_namespaces.GetIndex(EuromapIds.Imm2MesNamespace)),
             ObjectTypeIds.BaseObjectType);
         _mouldsVersion = Add(_moulds, "IMM_1.Moulds.NodeVersion", InterfaceDiscovery.NodeVersion, VariableTypeIds.PropertyType);
     }
 
-    private string EventItem => "euromap77/ModelChange/" + _imm;
+    private string EventItem => "companion/ModelChange/" + _imm;
 
-    private string NodeVersionItem => "euromap77/NodeVersion/" + _mouldsVersion;
+    private string NodeVersionItem => "companion/NodeVersion/" + _mouldsVersion;
 
     private int Discoveries => _views.Browsed.Count(b => b.NodeId == _deviceSet);
 
@@ -62,13 +62,10 @@ public sealed class CompanionSessionTests
 
     private InterfaceDiscovery Discovery() => new(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _namespaces);
 
-    private Task Start(CompanionSession session, Func<DiscoveryResult, ValueTask>? publish = null)
-        => session.StartDiscovery(
-            Discovery(),
-            _subscription.Subscription,
-            (result, _) => publish?.Invoke(result) ?? Record(result),
-            ex => _log.LogError(ex, "Discovery of the IMM interfaces of device {DeviceName} failed", "IMM_1"),
-            () => _log.LogError("Device {DeviceName} cannot monitor the model changes or the NodeVersion of a container", "IMM_1"));
+    private CompanionSession NewSession(Func<DiscoveryResult, ValueTask>? publish = null)
+        => new(Euromap77Profile.Instance, Discovery(), (result, _) => publish?.Invoke(result) ?? Record(result), _log, "IMM_1");
+
+    private Task Start(CompanionSession session) => session.StartDiscovery(_subscription.Subscription);
 
     private ValueTask Record(DiscoveryResult result)
     {
@@ -92,7 +89,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-41")]
     public async Task One_discovery_runs_on_the_session_and_its_completed_result_is_published_once()
     {
-        await Start(new CompanionSession(Euromap77Profile.Instance));
+        await Start(NewSession());
 
         var result = Assert.Single(_published);
         Assert.Equal("IMM_1", Assert.Single(result.Interfaces).Name);
@@ -105,7 +102,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-28")]
     public async Task Discovery_of_an_ended_session_is_cancelled_publishes_nothing_and_logs_nothing()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         session.End();
 
         await Start(session);
@@ -121,7 +118,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-OPC-141")]
     public async Task Failed_publish_is_logged_at_error_and_never_faults_the_session()
     {
-        await Start(new CompanionSession(Euromap77Profile.Instance), _ => throw new InvalidOperationException("broker channel closed"));
+        await Start(NewSession(_ => throw new InvalidOperationException("broker channel closed")));
 
         var entry = Assert.Single(_log.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
@@ -135,7 +132,7 @@ public sealed class CompanionSessionTests
     {
         _subscription.Refuse = true;
 
-        await Start(new CompanionSession(Euromap77Profile.Instance));
+        await Start(NewSession());
 
         Assert.Equal(2, _log.Count(LogLevel.Error));
         Assert.All(_log.Entries, e => Assert.Contains("IMM_1", e.Message));
@@ -143,11 +140,23 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-03.6")]
+    [Trait("Requirement", "FDS-CMP-03.7")]
+    [Trait("Requirement", "SDS-CMP-113")]
+    public async Task Model_change_and_node_version_items_are_named_with_the_companion_prefix()
+    {
+        await Start(NewSession());
+
+        Assert.Equal(["companion/ModelChange/" + _imm, "companion/NodeVersion/" + _mouldsVersion],
+            _subscription.Added.Select(a => a.Name));
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-CMP-03.11")]
     [Trait("Requirement", "SDS-CMP-40")]
     public async Task Server_rejected_model_change_and_node_version_items_are_reported_once_and_tag_items_never()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
         _subscription.Reject(EventItem, StatusCodes.BadNodeIdUnknown);
         _subscription.Reject(NodeVersionItem, StatusCodes.BadNodeIdUnknown);
@@ -167,7 +176,7 @@ public sealed class CompanionSessionTests
     {
         FailDiscovery();
 
-        await Start(new CompanionSession(Euromap77Profile.Instance));
+        await Start(NewSession());
 
         Assert.Empty(_published);
         Assert.Equal(LogLevel.Error, Assert.Single(_log.Entries).Level);
@@ -180,7 +189,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-37")]
     public async Task First_discovery_adds_a_model_change_event_item_on_the_IMM_interface_and_a_value_item_per_container_NodeVersion()
     {
-        await Start(new CompanionSession(Euromap77Profile.Instance));
+        await Start(NewSession());
 
         Assert.Equal([EventItem, NodeVersionItem], _subscription.Added.Select(a => a.Name));
         var eventOptions = _subscription.Added[0].Options;
@@ -201,7 +210,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-36")]
     public async Task Model_change_naming_a_container_or_its_child_repeats_the_discovery_and_publishes_again()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
 
         await session.OnEvent(EventItem, ModelChange(_moulds));
@@ -216,7 +225,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-36")]
     public async Task Model_change_naming_a_node_outside_the_containers_or_from_another_item_does_not_repeat_the_discovery()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
 
         await session.OnEvent(EventItem, ModelChange(_imm));
@@ -231,7 +240,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-36")]
     public async Task Model_change_naming_a_container_child_found_by_a_repeated_discovery_repeats_it_again()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
         var mould = Add(_moulds, "IMM_1.Moulds.Mould_1", new QualifiedName("Mould_1", _machine), ObjectTypeIds.BaseObjectType);
         await session.OnEvent(EventItem, ModelChange(_moulds));
@@ -246,7 +255,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-37")]
     public async Task NodeVersion_change_after_the_first_notification_repeats_the_discovery()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
 
         await session.OnDataChange(NodeVersionItem);
@@ -263,7 +272,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-37")]
     public async Task Value_of_an_unknown_item_does_not_repeat_the_discovery()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
 
         await session.OnDataChange("other");
@@ -278,7 +287,7 @@ public sealed class CompanionSessionTests
     [Trait("Requirement", "SDS-CMP-42")]
     public async Task Failed_repeated_discovery_is_logged_at_error_and_publishes_nothing()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
         FailDiscovery();
 
@@ -291,14 +300,14 @@ public sealed class CompanionSessionTests
     [Fact]
     [Trait("Requirement", "FDS-CMP-03.6")]
     [Trait("Requirement", "FDS-CMP-03.7")]
-    [Trait("Requirement", "SDS-CMP-38")]
+    [Trait("Requirement", "SDS-CMP-114")]
+    [Trait("Requirement", "SDS-CMP-115")]
     public async Task Repeated_discoveries_of_one_IMM_interface_run_one_after_the_other()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstRepeatPublishing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var discoveriesWhenReleased = 0;
-        await Start(session, async result =>
+        var session = NewSession(async result =>
         {
             _published.Add(result);
             if (_published.Count == 2)
@@ -309,6 +318,7 @@ public sealed class CompanionSessionTests
                 discoveriesWhenReleased = Discoveries;
             }
         });
+        await Start(session);
         // The first NodeVersion notification only reports the current value.
         await session.OnDataChange(NodeVersionItem);
 
@@ -325,12 +335,149 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-03.6")]
+    [Trait("Requirement", "FDS-CMP-03.7")]
+    [Trait("Requirement", "SDS-CMP-114")]
+    [Trait("Requirement", "SDS-CMP-115")]
+    public async Task Model_changes_on_two_interfaces_during_a_discovery_run_exactly_one_more_discovery_never_two_at_once()
+    {
+        var imm2 = Add(_deviceSet, "IMM_2", new QualifiedName("IMM_2", _machine), ExpandedNodeId.ToNodeId(EuromapIds.ImmMesInterfaceType, _namespaces));
+        var moulds2 = Add(imm2, "IMM_2.Moulds",
+            new QualifiedName(EuromapIds.Moulds.Name, (ushort)_namespaces.GetIndex(EuromapIds.Imm2MesNamespace)), ObjectTypeIds.BaseObjectType);
+        var session = NewSession();
+        await Start(session);
+        Assert.Equal(2, _subscription.Added.Count(a => a.Name.StartsWith("companion/ModelChange/", StringComparison.Ordinal)));
+        var running = 0;
+        var mostAtOnce = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _views.BeforeBrowse = async _ =>
+        {
+            mostAtOnce = Math.Max(mostAtOnce, Interlocked.Increment(ref running));
+            entered.TrySetResult();
+            await release.Task;
+            Interlocked.Decrement(ref running);
+        };
+
+        var repeat = session.OnEvent(EventItem, ModelChange(_moulds));
+        await entered.Task;
+        await session.OnEvent("companion/ModelChange/" + imm2, ModelChange(moulds2));
+        await session.OnEvent(EventItem, ModelChange(_moulds));
+        release.SetResult();
+        await repeat;
+
+        Assert.Equal(3, Discoveries);
+        Assert.Equal(3, _published.Count);
+        Assert.Equal(1, mostAtOnce);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.12")]
+    [Trait("Requirement", "SDS-CMP-116")]
+    public async Task Session_ending_during_a_discovery_is_logged_at_information_not_as_a_failure()
+    {
+        var session = NewSession();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _views.BeforeBrowse = async ct =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        };
+
+        var discovery = Start(session);
+        await entered.Task;
+        session.End();
+        await discovery;
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Contains("IMM_1", entry.Message);
+        Assert.Empty(_published);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.12")]
+    [Trait("Requirement", "SDS-CMP-116")]
+    public async Task Discovery_failing_after_the_session_ended_is_logged_at_information()
+    {
+        var session = NewSession();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _views.BeforeBrowse = async _ =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+            throw new ServiceResultException(StatusCodes.BadSessionClosed);
+        };
+
+        var discovery = Start(session);
+        await entered.Task;
+        session.End();
+        release.SetResult();
+        await discovery;
+
+        Assert.Equal(LogLevel.Information, Assert.Single(_log.Entries).Level);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.8")]
+    [Trait("Requirement", "SDS-CMP-42")]
+    public async Task Discovery_failing_while_the_session_is_open_is_logged_at_error()
+    {
+        _views.BrowseFailure = new ServiceResultException(StatusCodes.BadSessionClosed);
+
+        await Start(NewSession());
+
+        Assert.Equal(LogLevel.Error, Assert.Single(_log.Entries).Level);
+        Assert.Empty(_published);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.6")]
+    [Trait("Requirement", "SDS-CMP-119")]
+    public async Task End_called_twice_or_during_a_discovery_throws_nothing()
+    {
+        var idle = NewSession();
+        await Start(idle);
+        idle.End();
+        idle.End();
+
+        var busy = NewSession();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _views.BeforeBrowse = async _ =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        };
+        var discovery = Start(busy);
+        await entered.Task;
+        busy.End();
+        busy.End();
+        release.SetResult();
+        await discovery;
+        await busy.OnDataChange(NodeVersionItem);
+        await busy.OnEvent(EventItem, ModelChange(_moulds));
+
+        Assert.DoesNotContain(_log.Entries, e => e.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-11.3")]
+    [Trait("Requirement", "SDS-CMP-04")]
+    [Trait("Requirement", "SDS-CMP-118")]
+    public void Session_holds_the_companion_profile_it_was_created_with()
+    {
+        Assert.Same(Euromap77Profile.Instance, NewSession().Profile);
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-CMP-03.7")]
     [Trait("Requirement", "SDS-CMP-06")]
     [Trait("Requirement", "SDS-CMP-37")]
     public async Task Changes_after_the_session_ended_repeat_nothing()
     {
-        var session = new CompanionSession(Euromap77Profile.Instance);
+        var session = NewSession();
         await Start(session);
         await session.OnDataChange(NodeVersionItem);
         session.End();

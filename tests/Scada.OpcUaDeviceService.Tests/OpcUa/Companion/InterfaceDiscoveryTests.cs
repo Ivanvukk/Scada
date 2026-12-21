@@ -29,12 +29,12 @@ public sealed class InterfaceDiscoveryTests
     public InterfaceDiscoveryTests()
     {
         _namespaces.GetIndexOrAppend("urn:test:other");
-        _namespaces.GetIndexOrAppend(EuromapIds.DiNamespace);
+        _namespaces.GetIndexOrAppend(DiIds.DiNamespace);
         _namespaces.GetIndexOrAppend(EuromapIds.GeneralTypesNamespace);
         _namespaces.GetIndexOrAppend(EuromapIds.Imm2MesNamespace);
         _machine = (ushort)_namespaces.GetIndexOrAppend(MachineNamespace);
         _types = new TypeTable(_namespaces);
-        _deviceSet = ExpandedNodeId.ToNodeId(EuromapIds.DeviceSet, _namespaces);
+        _deviceSet = ExpandedNodeId.ToNodeId(DiIds.DeviceSet, _namespaces);
         _immType = ExpandedNodeId.ToNodeId(EuromapIds.ImmMesInterfaceType, _namespaces);
         _mouldType = ExpandedNodeId.ToNodeId(EuromapIds.MouldType, _namespaces);
         _injectionUnitType = ExpandedNodeId.ToNodeId(EuromapIds.InjectionUnitType, _namespaces);
@@ -79,13 +79,13 @@ public sealed class InterfaceDiscoveryTests
         _types.AddSubtype(machineImmType, _immType);
         var imm = Add(_deviceSet, name, new QualifiedName(name, _machine), machineImmType);
         var information = Add(imm, name + ".MachineInformation", Name(EuromapIds.MachineInformation), ObjectTypeIds.BaseObjectType);
-        Value(Add(information, name + ".Manufacturer", Name((EuromapIds.DiNamespace, "Manufacturer")), VariableTypeIds.PropertyType),
+        Value(Add(information, name + ".Manufacturer", Name((DiIds.DiNamespace, "Manufacturer")), VariableTypeIds.PropertyType),
             Variant.From(new LocalizedText("en", "Acme")));
-        Value(Add(information, name + ".Model", Name((EuromapIds.DiNamespace, "Model")), VariableTypeIds.PropertyType),
+        Value(Add(information, name + ".Model", Name((DiIds.DiNamespace, "Model")), VariableTypeIds.PropertyType),
             Variant.From(new LocalizedText("en", "X200")));
-        Value(Add(information, name + ".SerialNumber", Name((EuromapIds.DiNamespace, "SerialNumber")), VariableTypeIds.PropertyType),
+        Value(Add(information, name + ".SerialNumber", Name((DiIds.DiNamespace, "SerialNumber")), VariableTypeIds.PropertyType),
             Variant.From("12345"));
-        Value(Add(information, name + ".RevisionCounter", Name((EuromapIds.DiNamespace, "RevisionCounter")), VariableTypeIds.PropertyType),
+        Value(Add(information, name + ".RevisionCounter", Name((DiIds.DiNamespace, "RevisionCounter")), VariableTypeIds.PropertyType),
             Variant.From(3));
         return imm;
     }
@@ -136,7 +136,7 @@ public sealed class InterfaceDiscoveryTests
         var identification = Add(other, "Other_1.Identification", new QualifiedName("Identification", _machine), ObjectTypeIds.BaseObjectType);
         Value(Add(identification, "Other_1.Vendor", new QualifiedName("Vendor", _machine), VariableTypeIds.PropertyType), Variant.From("Acme"));
         AddImm("IMM_Acme_12345");
-        var profile = new CompanionProfile(EuromapIds.DeviceSet, new ExpandedNodeId(otherType, MachineNamespace), (MachineNamespace, "Identification"),
+        var profile = new CompanionProfile(DiIds.DeviceSet, new ExpandedNodeId(otherType, MachineNamespace), (MachineNamespace, "Identification"),
             [(MachineNamespace, "Vendor")], [], []);
 
         var result = await new InterfaceDiscovery(profile, _views, _attributes, new FakeAsyncTypeTable(_types), _namespaces).DiscoverAsync(CancellationToken.None);
@@ -310,7 +310,7 @@ public sealed class InterfaceDiscoveryTests
     {
         var result = await Discovery().DiscoverAsync(CancellationToken.None);
 
-        Assert.Empty(result.Facets.Facets);
+        Assert.Empty(result.Facets);
     }
 
     [Fact]

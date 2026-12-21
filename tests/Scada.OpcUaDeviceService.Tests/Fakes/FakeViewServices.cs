@@ -20,22 +20,47 @@ public sealed class FakeViewServices : IViewServiceSetClientMethods
 
     public List<BrowsePath> Translated { get; } = [];
 
+    /// <summary>Exception that Browse throws instead of answering, or <c>null</c>.</summary>
+    public Exception? BrowseFailure { get; set; }
+
     public static ReferenceDescription Child(string name, ushort namespaceIndex, NodeId nodeId)
         => new() { BrowseName = new QualifiedName(name, namespaceIndex), NodeId = nodeId };
 
     public static BrowsePathResult Targets(params NodeId[] targets)
         => new() { StatusCode = StatusCodes.Good, Targets = targets.Select(t => new BrowsePathTarget { TargetId = t, RemainingPathIndex = uint.MaxValue }).ToArray() };
 
+    /// <summary>Awaited before each Browse answers, with the request's cancellation token, or <c>null</c> to answer at once.</summary>
+    public Func<CancellationToken, Task>? BeforeBrowse { get; set; }
+
     public ValueTask<BrowseResponse> BrowseAsync(RequestHeader? requestHeader, ViewDescription? view, uint requestedMaxReferencesPerNode,
         ArrayOf<BrowseDescription> nodesToBrowse, CancellationToken ct)
+        => BeforeBrowse is { } before ? BrowseAfterAsync(before, nodesToBrowse, ct) : ValueTask.FromResult(Browse(nodesToBrowse));
+
+    private async ValueTask<BrowseResponse> BrowseAfterAsync(Func<CancellationToken, Task> before, ArrayOf<BrowseDescription> nodesToBrowse,
+        CancellationToken ct)
     {
-        Browsed.AddRange(nodesToBrowse.Span);
+        await before(ct);
+        return Browse(nodesToBrowse);
+    }
+
+    private BrowseResponse Browse(ArrayOf<BrowseDescription> nodesToBrowse)
+    {
+        lock (Browsed)
+        {
+            Browsed.AddRange(nodesToBrowse.Span);
+        }
+
+        if (BrowseFailure is { } failure)
+        {
+            throw failure;
+        }
+
         var results = nodesToBrowse.Span.ToArray().Select(d => new BrowseResult
         {
             StatusCode = StatusCodes.Good,
             References = (ChildrenOf.TryGetValue(d.NodeId, out var children) ? children : Children).ToArray()
         });
-        return ValueTask.FromResult(new BrowseResponse { Results = results.ToArray() });
+        return new BrowseResponse { Results = results.ToArray() };
     }
 
     public ValueTask<TranslateBrowsePathsToNodeIdsResponse> TranslateBrowsePathsToNodeIdsAsync(RequestHeader? requestHeader,

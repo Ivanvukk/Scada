@@ -108,10 +108,10 @@ public sealed class OpcUaSettings
             errors.Add($"SecurityMode '{SecurityMode}' is not None, Sign, or SignAndEncrypt.");
         }
 
-        // SDS-CMP-02 — Interface profile must be a defined value
+        // SDS-CMP-02 — Defined interface profile, error lists the enum names
         if (!Enum.IsDefined(InterfaceProfile))
         {
-            errors.Add($"InterfaceProfile '{InterfaceProfile}' is not None or Euromap77.");
+            errors.Add($"InterfaceProfile '{InterfaceProfile}' is not one of {string.Join(", ", Enum.GetNames<InterfaceProfile>())}.");
         }
 
         // SDS-EMAP-107 — Non-null security policy must be a defined value

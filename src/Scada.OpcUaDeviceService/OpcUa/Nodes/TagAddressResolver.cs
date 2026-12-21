@@ -42,7 +42,7 @@ internal static class TagAddressResolver
     /// <param name="namespaceUris">Namespace table of the current session.</param>
     /// <returns>The node id, or <see cref="NodeId.Null"/> when the namespace URI is not in the namespace table.</returns>
     /// <exception cref="ServiceResultException">The address cannot be parsed.</exception>
-    // SDS-OPC-72, SDS-OPC-352, SDS-CMP-15 — One resolver for monitoring and writing
+    // SDS-OPC-72, SDS-CMP-109 — One resolver, its NodeId kept for writing
     public static NodeId Resolve(string address, NamespaceTable namespaceUris)
     {
         if (!IsNamespaceUriAddress(address))

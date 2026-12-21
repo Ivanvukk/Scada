@@ -1,3 +1,4 @@
+using Opc.Ua;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
@@ -27,10 +28,14 @@ public sealed class Euromap77ProfileTests
     [Fact]
     [Trait("Requirement", "FDS-EMAP-11.3")]
     [Trait("Requirement", "FDS-EMAP-11.8")]
+    [Trait("Requirement", "FDS-CMP-02.1")]
+    [Trait("Requirement", "FDS-CMP-03.1")]
     [Trait("Requirement", "SDS-EMAP-139")]
-    public void The_profile_is_built_from_the_EuromapIds_constants()
+    [Trait("Requirement", "SDS-CMP-111")]
+    public void The_profile_DeviceSet_is_the_DI_DeviceSet_of_DiIds()
     {
-        Assert.Equal(EuromapIds.DeviceSet, Profile.DeviceSet);
+        Assert.Equal(DiIds.DeviceSet, Profile.DeviceSet);
+        Assert.Equal(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/DI/;i=5001"), DiIds.DeviceSet);
     }
 
     [Fact]
@@ -82,19 +87,17 @@ public sealed class Euromap77ProfileTests
 
     [Fact]
     [Trait("Requirement", "FDS-EMAP-10.7")]
-    [Trait("Requirement", "SDS-EMAP-145")]
-    public void The_Basic_facet_is_mandatory()
-    {
-        Assert.Contains(new ProfileFacet(EuromapIds.BasicFacet, Mandatory: true), Profile.Facets);
-    }
-
-    [Fact]
     [Trait("Requirement", "FDS-EMAP-10.8")]
-    [Trait("Requirement", "SDS-EMAP-146")]
-    public void The_Jobs_and_ProductionDatasetManagement_facets_are_optional()
+    [Trait("Requirement", "SDS-EMAP-145")]
+    [Trait("Requirement", "SDS-CMP-03")]
+    public void The_profile_facets_are_the_Basic_Jobs_and_ProductionDatasetManagement_URIs()
     {
-        Assert.Contains(new ProfileFacet(EuromapIds.JobsFacet, Mandatory: false), Profile.Facets);
-        Assert.Contains(new ProfileFacet(EuromapIds.ProductionDatasetManagementFacet, Mandatory: false), Profile.Facets);
-        Assert.Equal(3, Profile.Facets.Count);
+        Assert.Equal(
+            [
+                "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/Basic",
+                "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/Jobs",
+                "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/ProductionDatasetManagement"
+            ],
+            Profile.Facets);
     }
 }

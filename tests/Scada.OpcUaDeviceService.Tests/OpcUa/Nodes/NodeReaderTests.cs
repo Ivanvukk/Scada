@@ -1,11 +1,10 @@
 using System.Text.Json.Nodes;
 using Opc.Ua;
 using Scada.Domain.Tags;
-using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Nodes;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Tests.Fakes;
-using static Scada.OpcUaDeviceService.Tests.OpcUa.OpcUaConnectionTests;
+using static Scada.OpcUaDeviceService.Tests.Fakes.NodeFixtures;
 
 namespace Scada.OpcUaDeviceService.Tests.OpcUa.Nodes;
 
@@ -148,6 +147,7 @@ public sealed class NodeReaderTests
     [Fact]
     [Trait("Requirement", "FDS-CMP-04.6")]
     [Trait("Requirement", "SDS-CMP-55")]
+    [Trait("Requirement", "SDS-OPC-375")]
     public async Task AnalogItemType_variable_gives_its_engineering_units_and_eu_range_in_one_translate_and_one_read()
     {
         var (views, attributes) = AnalogServices();
@@ -158,7 +158,7 @@ public sealed class NodeReaderTests
 
         var (_, analogItem) = await NodeReader.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
 
-        Assert.Equal(new DiscoveredAnalogItem(tagId, new DiscoveredEngineeringUnits("°C", 4408652), new DiscoveredRange(0, 400)), analogItem);
+        Assert.Equal(new AnalogItem(tagId, ("°C", 4408652), (0, 400)), analogItem);
         Assert.Equal(2, Assert.Single(views.Translated.GroupBy(p => p.StartingNode)).Count());
         Assert.Contains(attributes.Reads, r => r.NodeId == UnitsProperty);
         Assert.Contains(attributes.Reads, r => r.NodeId == RangeProperty);
@@ -174,7 +174,7 @@ public sealed class NodeReaderTests
 
         var (_, analogItem) = await NodeReader.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
 
-        Assert.Equal(new DiscoveredAnalogItem(tagId, null, null), analogItem);
+        Assert.Equal(new AnalogItem(tagId, null, null), analogItem);
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class NodeReaderTests
 
         var (_, analogItem) = await NodeReader.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
 
-        Assert.Equal(new DiscoveredAnalogItem(tagId, new DiscoveredEngineeringUnits("bar", 4342098), new DiscoveredRange(0, 2500)), analogItem);
+        Assert.Equal(new AnalogItem(tagId, ("bar", 4342098), (0, 2500)), analogItem);
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class NodeReaderTests
 
         var (_, analogItem) = await NodeReader.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
 
-        Assert.Equal(new DiscoveredAnalogItem(tagId, null, null), analogItem);
+        Assert.Equal(new AnalogItem(tagId, null, null), analogItem);
     }
 
     [Fact]

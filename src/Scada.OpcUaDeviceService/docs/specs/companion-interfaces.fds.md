@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.1.0
+version: 0.2.0
 last_updated: 2026-12-21
 ---
 
@@ -59,6 +59,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-02.5** If a browse path does not lead to exactly one node, then the service shall keep acquiring all other active tags.
 - **FDS-CMP-02.6** The service shall accept a browse path in the Tag address in the syntax `imm=<interface name>/<namespace URI>#<BrowseName>/…`, with one `/` between elements, for every profile.
 - **FDS-CMP-02.7** Where an element of a browse path is a plain name, the service shall use the namespace of the previous element for that name.
+- **FDS-CMP-02.8** If resolving the browse path of one tag fails while the service adds its tags, then the service shall treat only that tag as a tag error, without failing the connection attempt.
 
 ### FDS-CMP-03 Discovery [phase 1] · from URS-DAQ-12
 
@@ -73,6 +74,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-03.9** While the message broker is unavailable, the service shall drop each Discovery result message, as it does for tag values.
 - **FDS-CMP-03.10** For each Interface found, the service shall list its present Placeholder instances in the Containers of the profile.
 - **FDS-CMP-03.11** If the service cannot monitor the model changes or the NodeVersion of a Container, then the service shall log an entry at severity Error naming the device.
+- **FDS-CMP-03.12** If the session ends while a discovery runs, then the service shall log the ended discovery at severity Information.
 
 ### FDS-CMP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
@@ -176,10 +178,11 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Open questions
 
-- **Q-01** @ivu — Security policy lines for Basic256 (FDS-EMAP-09.1, 09.2, 09.5) stay in EUROMAP 77, because making them generic would change which policies are accepted. Default: leave them in EMAP.
-- **Q-02** @ivu — Cycle parameters event lines (FDS-EMAP-05.5, 05.6) stay in EUROMAP 77, because they name a machine-specific event subtype. Default: leave them in EMAP.
-- **Q-03** @ivu — The temperature zone naming (FDS-EMAP-03.13) stays in EUROMAP 77, because it names the zone objects. Default: leave it in EMAP.
+- ~~**Q-01**~~ Resolved in 0.2.0: Basic256 lines stay in euromap77.fds.md (owner decision 2026-12-21).
+- ~~**Q-02**~~ Resolved in 0.2.0: cycle parameters event lines stay in euromap77.fds.md (owner decision 2026-12-21).
+- ~~**Q-03**~~ Resolved in 0.2.0: temperature zone naming stays in euromap77.fds.md (owner decision 2026-12-21).
 
 ## Changelog
 
+- 0.2.0 2026-12-21 @ivu — Owner decisions: browse path failure is a tag error (02.8), ended discovery logged at Information (03.12), Q-01 … Q-03 resolved.
 - 0.1.0 2026-12-21 @ivu — created from euromap77.fds.md 0.13.0 (owner decision: generic companion interfaces).

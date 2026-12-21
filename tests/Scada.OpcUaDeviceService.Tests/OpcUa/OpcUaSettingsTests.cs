@@ -75,7 +75,8 @@ public sealed class OpcUaSettingsTests
         var settings = Valid();
         settings.InterfaceProfile = (InterfaceProfile)42;
 
-        Assert.Contains(settings.Validate(), e => e.Contains("InterfaceProfile", StringComparison.Ordinal));
+        var error = Assert.Single(settings.Validate(), e => e.Contains("InterfaceProfile", StringComparison.Ordinal));
+        Assert.All(Enum.GetNames<InterfaceProfile>(), name => Assert.Contains(name, error, StringComparison.Ordinal));
     }
 
     [Theory]

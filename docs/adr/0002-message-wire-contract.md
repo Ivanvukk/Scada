@@ -61,14 +61,14 @@ Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3
 - Messages: `WriteValueRequest`. The reply, `WriteValueResponse`, goes to the request's `reply-to`.
 - Reader: that device service only.
 
-**`scada.device-discovery`**: discovery results from device services with interface profile EUROMAP 77 (amendment 10)
+**`scada.device-discovery`**: discovery results from device services with an interface profile other than None (amendments 10 and 11)
 
 - Kind: topic exchange, durable.
 - Declared by: the publishing device service.
 - Routing key: `device.{deviceId}`.
 - Messages: `DiscoveryResultMessage`.
 - Reader: ManagementService.
-- Delivery: transient (delivery mode 1). A message is dropped while the broker is unavailable (FDS-EMAP-03.11). The next discovery, at the next session or model change, sends a new one.
+- Delivery: transient (delivery mode 1). A message is dropped while the broker is unavailable (FDS-CMP-03.9). The next discovery, at the next session or model change, sends a new one.
 
 A write is never repeated (FDS-OPC-16.12, ADR-0001): the device service acknowledges a write request on receipt, before it writes, so the broker never redelivers it.
 
@@ -100,21 +100,26 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 { "deviceId": "…" }
 ```
 
-**`DiscoveryResultMessage`** on `scada.device-discovery`: sent after each completed discovery (FDS-EMAP-03.10). Each message carries the complete result for the device, so a reader replaces the previous one (amendment 10).
+**`DiscoveryResultMessage`** on `scada.device-discovery`: sent after each completed discovery (FDS-CMP-03.8). Each message carries the complete result for the device, so a reader replaces the previous one. The body is the same for every companion profile (amendment 11, replacing the body of amendment 10).
 
 ```json
 {
   "deviceId": "…",
-  "timestamp": "2026-12-20T09:30:00.000Z",
-  "facets": { "basic": true, "jobs": false, "productionDatasetManagement": false },
-  "immInterfaces": [
+  "timestamp": "2026-12-21T09:30:00.000Z",
+  "profile": 1,
+  "facets": ["http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/Basic"],
+  "interfaces": [
     {
       "name": "IMM_Acme_12345",
-      "machineInformation": { "manufacturer": "Acme", "model": "X200", "serialNumber": "12345" },
-      "moulds": ["Mould_1"],
-      "injectionUnits": ["InjectionUnit_1", "InjectionUnit_2"],
-      "powerUnits": ["PowerUnit_1"],
-      "temperatureZones": ["InjectionUnit_1/TemperatureZone_1"]
+      "identification": { "manufacturer": "Acme", "model": "X200", "serialNumber": "12345" },
+      "placeholders": {
+        "Moulds": ["Mould_1"],
+        "InjectionUnits": ["InjectionUnit_1", "InjectionUnit_2"],
+        "PowerUnits": ["PowerUnit_1"]
+      },
+      "nestedPlaceholders": {
+        "InjectionUnits": ["InjectionUnit_1/TemperatureZone_1"]
+      }
     }
   ],
   "analogItems": [
@@ -123,9 +128,14 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 }
 ```
 
-- `machineInformation` has one field per MachineInformation property the server provides, named by its BrowseName in camelCase, with the value as in `TagValueChanged`.
-- The four placeholder lists hold the BrowseNames of the present instances (FDS-EMAP-03.12, 03.13, 03.5). A temperature zone sits under an injection unit or a mould, so its entry is the unit BrowseName and the zone BrowseName joined by `/` (owner decision 2026-12-20).
-- `analogItems` lists each active tag whose node is an analog item, with its EngineeringUnits and EURange (FDS-EMAP-04.9). `engineeringUnits` or `euRange` is `null` when the server does not provide it.
+- `profile` is the interface profile of the device (section 4).
+- `timestamp` is ISO 8601 UTC. The fraction of a second is optional, so a reader accepts both `09:30:00Z` and `09:30:00.000Z` (owner decision 2026-12-21).
+- `facets` has no defined order, so a reader checks whether a URI is in the list (owner decision 2026-12-21).
+- `facets` lists the facet profile URIs of the companion profile that the server lists in its ServerProfileArray.
+- `identification` has one field per property of the identification object of the profile (MachineInformation for EUROMAP 77) that the server provides, named by its BrowseName in camelCase, with the value as in `TagValueChanged`.
+- `placeholders` has one key per container of the profile, the container BrowseName as written, holding the BrowseNames of the present instances (FDS-CMP-03.10). A container with no present instance has an empty list.
+- `nestedPlaceholders` has one key per container whose instances hold a nested container, holding each nested instance as the instance BrowseName and the nested BrowseName joined by `/` (owner decision 2026-12-20). For EUROMAP 77 these are the temperature zones.
+- `analogItems` lists each active tag whose node is an analog item, with its EngineeringUnits and EURange. `engineeringUnits` or `euRange` is `null` when the server does not provide it.
 
 **`WriteValueRequest`** on `scada.device.{deviceId}.write`, from TagService:
 
@@ -148,6 +158,7 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 
 Value 3 (Reconnecting) is reserved and no longer sent (amended 2026-12-16, see point 7 below).
 - **`WriteResult`:** ServerStatus 0, Rejected 1, OutcomeUnknown 2.
+- **`InterfaceProfile`:** None 0, Euromap77 1 (amendment 11). A new profile gets the next number.
 - **`WriteRejectReason`:** UnknownTag 0, TagDisabled 1, InputTag 2, ReadOnly 3, NotConnected 4, RequestTooOld 5, ConversionFailed 6, OutOfRange 7, Timeout 8.
 
 `OutcomeUnknown` is a result, never a rejection reason (SDS-OPC-223). If SDS Q-12 adds `ServerDataTypeUnknown`, it becomes `WriteRejectReason` 9.
@@ -177,6 +188,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 9. **Amendment 2026-12-17, owner decision:** the write queue is also exclusive, because RabbitMQ 4 refuses a non-durable queue that is not exclusive. The broker deletes the queue, with any waiting requests, when the device service's connection closes, and only one connection can read it.
 
 10. **Amendment 2026-12-20, owner decision:** exchange `scada.device-discovery` and the `DiscoveryResultMessage` body above, for EUROMAP 77 discovery (euromap77 SDS Q-10, discovery part only). Facets are booleans, not an enum, so rule 1.3 does not apply. Every message carries the complete result for the device. Event, method call, and file transfer messages come in their own amendments with their phases.
+
+11. **Amendment 2026-12-21, owner decision:** the `DiscoveryResultMessage` body is generic for every companion profile, replacing the body of amendment 10 before any reader existed (architecture review A1): `profile` as `InterfaceProfile`, `facets` as a list of facet profile URIs, `interfaces` with `identification`, `placeholders`, and `nestedPlaceholders` keyed by container BrowseName. Container keys are data, so they keep the server's spelling and are not camelCased.
 
 ## Consequences
 

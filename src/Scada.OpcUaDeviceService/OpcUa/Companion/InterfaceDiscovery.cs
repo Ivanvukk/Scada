@@ -214,25 +214,25 @@ internal sealed class InterfaceDiscovery(
     }
 
     // SDS-CMP-35 — Facets of the profile listed in ServerProfileArray
-    private async Task<FacetSet> ReadFacetsAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlySet<string>> ReadFacetsAsync(CancellationToken cancellationToken)
     {
-        var listed = new List<ProfileFacet>(profile.Facets.Count);
+        var listed = new HashSet<string>(StringComparer.Ordinal);
         var values = await ReadValuesAsync([VariableIds.Server_ServerCapabilities_ServerProfileArray], cancellationToken);
         if (values[0] is not { } value || !StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out ArrayOf<string> profiles))
         {
-            return new FacetSet(listed);
+            return listed;
         }
 
         var span = profiles.Span;
         foreach (var facet in profile.Facets)
         {
-            if (span.Contains(facet.Uri))
+            if (span.Contains(facet))
             {
                 listed.Add(facet);
             }
         }
 
-        return new FacetSet(listed);
+        return listed;
     }
 
     // SDS-CMP-29 — Subtype test over the node cache type tree

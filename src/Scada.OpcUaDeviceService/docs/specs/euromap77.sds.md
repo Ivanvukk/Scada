@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md, companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.12.0
+version: 0.13.0
 last_updated: 2026-12-21
 ---
 
@@ -18,21 +18,21 @@ FDS 0.14.0 ([euromap77.fds.md](euromap77.fds.md)) is implemented by the EUROMAP 
 
 Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](companion-interfaces.sds.md), and [opc-ua-device.sds.md](opc-ua-device.sds.md) apply.
 
-- **Euromap77Profile** [PROPOSED]**:** the static class in `OpcUa/Euromap/Euromap77Profile.cs` that holds the one `CompanionProfile` of EUROMAP 77.
-- **EuromapIds** [PROPOSED]**:** the constants class holding the NodeIds, BrowseNames, and facet strings of the three companion namespaces, taken from the official NodeSet files (see Q-01). It stays in `OpcUa/Euromap/`.
+- **Euromap77Profile:** the static class in `OpcUa/Euromap/Euromap77Profile.cs` that holds the one `CompanionProfile` of EUROMAP 77.
+- **EuromapIds** [PROPOSED]**:** the constants class holding the NodeIds, BrowseNames, and facet strings of the EUROMAP namespaces (the DI constants moved to `DiIds`, SDS-CMP-111), taken from the official NodeSet files (see Q-01). It stays in `OpcUa/Euromap/`.
 
 ## Design
 
 ### Profile definition [phase 1]
 
-- **SDS-EMAP-139** (FDS-EMAP-11.3, 11.8) `Euromap77Profile.Instance` [PROPOSED] shall be the one `CompanionProfile` of EUROMAP 77, built from the constants of `EuromapIds`.
+- **SDS-EMAP-139** (FDS-EMAP-11.3, 11.8) `Euromap77Profile.Instance` shall be the one `CompanionProfile` of EUROMAP 77, built from the constants of `EuromapIds`.
 - **SDS-EMAP-140** (FDS-EMAP-11.8) `CompanionProfiles.For` shall return `Euromap77Profile.Instance` for the `InterfaceProfile` value `Euromap77`.
 - **SDS-EMAP-141** (FDS-EMAP-03.15) `Euromap77Profile` shall set `CompanionProfile.InterfaceType` to `EuromapIds.ImmMesInterfaceType`, the IMM_MES_InterfaceType.
 - **SDS-EMAP-142** (FDS-EMAP-03.16) `Euromap77Profile` shall set `CompanionProfile.Identification` to `EuromapIds.MachineInformation` and its properties to `EuromapIds.MachineInformationProperties`.
 - **SDS-EMAP-143** (FDS-EMAP-03.17) `Euromap77Profile` shall list the containers Moulds, InjectionUnits, and PowerUnits with the placeholder types MouldType, InjectionUnitType, and PowerUnitType of `EuromapIds`.
 - **SDS-EMAP-144** (FDS-EMAP-03.18) `Euromap77Profile` shall name the IsPresent property of the Moulds container and of the InjectionUnits container, and none for the PowerUnits container.
-- **SDS-EMAP-145** (FDS-EMAP-10.7) `Euromap77Profile` shall list the facet `EuromapIds.BasicFacet` as mandatory.
-- **SDS-EMAP-146** (FDS-EMAP-10.8) `Euromap77Profile` shall list the facets `EuromapIds.JobsFacet` and `EuromapIds.ProductionDatasetManagementFacet` as optional.
+- **SDS-EMAP-145** (FDS-EMAP-10.7, 10.8) `Euromap77Profile` shall list the URIs `EuromapIds.BasicFacet`, `JobsFacet`, and `ProductionDatasetManagementFacet` in `CompanionProfile.Facets`, with Basic mandatory by documentation only.
+- ~~**SDS-EMAP-146**~~ Replaced by SDS-EMAP-145 (owner decision 2026-12-21, architecture review A10).
 - **SDS-EMAP-147** (FDS-EMAP-05.16) [phase 2] `Euromap77Profile` shall list LogbookEventType and CycleParametersEventType in `CompanionProfile.EventTypes` [PROPOSED].
 - **SDS-EMAP-148** (FDS-EMAP-07.15) [phase 4, optional] `Euromap77Profile` shall name the Jobs object and the ProductionDatasetManagement object as the `ObjectName` [PROPOSED] of the facets Jobs and ProductionDatasetManagement.
 - **SDS-EMAP-149** (FDS-EMAP-08.15) [on hold] `Euromap77Profile` shall set `CompanionProfile.ProfileFileObject` [PROPOSED] to the TemporaryFileTransfer object of ProductionDatasetManagement.
@@ -204,10 +204,10 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 
 - ~~**SDS-EMAP-98**~~ Struck: split by phase, owner decision 2026-12-16, now SDS-EMAP-101 to 104.
 - **SDS-EMAP-100** (FDS-CMP-10.5) [phase 4, optional] `MethodCallRejectReason` shall also hold `FacetMissing` 1.
-- **SDS-EMAP-101** (FDS-CMP-03.8) [phase 1] `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-discovery` and the record `DiscoveryResultMessage`, serialised with `MessageSerializer.Options` (ADR-0002 amendment 10).
-- **SDS-EMAP-32** (FDS-CMP-03.8) `DiscoveryResultMessage` shall carry `deviceId`, `timestamp`, `facets` as three booleans, `immInterfaces` with name, `machineInformation`, and the four placeholder lists, and `analogItems`.
-- **SDS-EMAP-153** (FDS-CMP-03.8, FDS-EMAP-10.7, 10.8) [phase 1] `DiscoveryResultPublisher` shall set the three `facets` booleans from the `FacetSet` entries for `EuromapIds.BasicFacet`, `JobsFacet`, and `ProductionDatasetManagementFacet`.
-- **SDS-EMAP-125** (FDS-CMP-03.8) [phase 1] `Messaging/MessageContracts.cs` shall hold the records `DiscoveredAnalogItem`, `DiscoveredEngineeringUnits`, and `DiscoveredRange` in the ADR-0002 shape, with `analogItems` an empty list until SDS-CMP-55 fills it.
+- ~~**SDS-EMAP-101**~~ Moved to SDS-CMP-120 (owner decision 2026-12-21, architecture review A1).
+- ~~**SDS-EMAP-32**~~ Moved to SDS-CMP-121, 122 and 124 (owner decision 2026-12-21, architecture review A1).
+- ~~**SDS-EMAP-153**~~ Struck: facets are URIs on the wire, no facet booleans (owner decision 2026-12-21, architecture review A1).
+- ~~**SDS-EMAP-125**~~ Moved to SDS-CMP-123 (owner decision 2026-12-21, architecture review A1).
 - **SDS-EMAP-102** (FDS-CMP-05.3, 06.2) [phase 2] `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-events` and the record `EventMessage`, serialised with `MessageSerializer.Options` (see Q-10).
 - **SDS-EMAP-103** (FDS-CMP-07.9) [phase 3] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.call` and the records `MethodCallRequest` and `MethodCallResponse`, serialised with `MessageSerializer.Options` (see Q-10).
 - **SDS-EMAP-104** (FDS-CMP-08.1) [on hold] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.file` and the records `FileTransferRequest` and `FileTransferResponse`, serialised with `MessageSerializer.Options` (see Q-10).
@@ -224,7 +224,7 @@ Bodies [PROPOSED], camelCase, enums as integers (ADR-0002):
 // FileTransferResponse: { "result", "statusCode", "reason", "content" }
 ```
 
-The wire names `imm=`, `immInterfaces`, `DiscoveredImmInterface`, and `machineInformation` stay as they are (ADR-0002 amendment 10), so the generic classes map `Interface` and `InterfaceInfo` onto them.
+The `DiscoveryResultMessage` body is generic and designed in SDS-CMP-120 to 124. Only the browse path prefix `imm=` keeps its EUROMAP 77 name.
 
 ## Out of scope
 
@@ -249,6 +249,7 @@ The wire names `imm=`, `immInterfaces`, `DiscoveredImmInterface`, and `machineIn
 
 ## Changelog
 
+- 0.13.0 2026-12-21 @ivu — Owner decisions, architecture review: discovery wire lines 101, 32, 125 moved to SDS-CMP-120 … 124, 153 struck, 145 lists facet URIs (146 replaced), Terms drop [PROPOSED] on built items.
 - 0.12.0 2026-12-21 @ivu — Owner decision: generic companion interfaces. Generic lines moved to SDS-CMP in companion-interfaces.sds.md and struck, new 139 … 153 for `Euromap77Profile` and the facet wire mapping, 09, 123, 44 … 47, 50 … 54 reworded, wire group re-cited to FDS-CMP, Q-07 moved.
 - 0.11.0 2026-12-21 @ivu — Owner decision: OpcUaConnection split, node reading moves to `NodeReader` (new 138, 18 reworded).
 - 0.10.0 2026-12-21 @ivu — Tester findings, owner decisions: writes resolve browse paths (new 137), 18 names `OpcUaConnection.ResolveBrowsePathAsync`.

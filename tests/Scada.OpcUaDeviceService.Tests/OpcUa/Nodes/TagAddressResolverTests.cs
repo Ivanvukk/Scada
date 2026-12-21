@@ -37,9 +37,8 @@ public sealed class TagAddressResolverTests
     [Trait("Requirement", "FDS-CMP-01.2")]
     [Trait("Requirement", "FDS-OPC-16.1")]
     [Trait("Requirement", "SDS-OPC-72")]
-    [Trait("Requirement", "SDS-OPC-352")]
     [Trait("Requirement", "SDS-CMP-14")]
-    [Trait("Requirement", "SDS-CMP-15")]
+    [Trait("Requirement", "SDS-CMP-109")]
     public void Namespace_uri_address_resolves_to_the_namespace_index_of_the_given_table(int extraBefore, ushort expectedIndex)
     {
         var table = new NamespaceTable();
@@ -56,7 +55,7 @@ public sealed class TagAddressResolverTests
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.1")]
     [Trait("Requirement", "SDS-OPC-72")]
-    [Trait("Requirement", "SDS-OPC-352")]
+    [Trait("Requirement", "SDS-CMP-109")]
     public void Namespace_index_address_is_parsed_as_written()
     {
         Assert.Equal(new NodeId("Level", 2), TagAddressResolver.Resolve("ns=2;s=Level", new NamespaceTable()));

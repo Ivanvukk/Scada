@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.14.0
+version: 0.15.0
 last_updated: 2026-12-21
 ---
 
@@ -200,7 +200,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - Authentication with the OPC40077 and OPC40077_read_only users — covered by FDS-OPC-09.2.
 - OPC UA PubSub — EUROMAP 77 uses client-server access.
 - Safety signals and direct movement control of the machine — excluded by EUROMAP 77 itself.
-- Other EUROMAP parts (82.x, 84.x) — not requested.
+- Profiles other than EUROMAP 77 — not requested yet, each gets its own profile FDS.
 
 ## Open questions
 
@@ -224,6 +224,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 
 ## Changelog
 
+- 0.15.0 2026-12-21 @ivu — Owner decision: Out of scope item for other EUROMAP parts reworded to other profiles.
 - 0.14.0 2026-12-21 @ivu — Owner decision: generic companion interfaces. Generic lines moved to FDS-CMP in companion-interfaces.fds.md and struck here, profile lines added (03.15 … 03.18, 05.16, 07.15, 08.15, 10.7, 11.8, 12.9).
 - 0.13.0 2026-12-20 @ivu — Owner decisions: rejected model change or NodeVersion monitoring logged at Error (03.14), new IMM interfaces and containers not watched until the next session (Out of scope).
 - 0.12.0 2026-12-20 @ivu — Owner decision: TemperatureZones is not a container, Container and Placeholder instance terms adjusted, 03.4 struck and replaced by 03.12, 03.13.

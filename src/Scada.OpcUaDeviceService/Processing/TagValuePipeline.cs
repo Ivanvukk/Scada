@@ -128,13 +128,13 @@ public sealed class TagValuePipeline : BackgroundService
         => Process(tag, value, publishTime, receivedAt, null);
 
     /// <summary>
-    /// Converts, change-filters and scales one server value with the EUROMAP 77 converter of the tag.
+    /// Converts, change-filters and scales one server value with the value kind converter of the tag.
     /// </summary>
     /// <param name="tag">Tag the value belongs to.</param>
     /// <param name="value">Value as received from the server.</param>
     /// <param name="publishTime">Publish time of the notification, used when the value has no source timestamp.</param>
     /// <param name="receivedAt">UTC time at which the notification was received.</param>
-    /// <param name="kind">EUROMAP 77 converter of the tag, or <c>null</c>.</param>
+    /// <param name="kind">Value kind converter of the tag, or <c>null</c>.</param>
     /// <returns>The value to queue, or <c>null</c> when change filtering suppresses it.</returns>
     // SDS-CMP-56 — Value kind passed on to the conversion
     internal QueuedTagValue? Process(Tag tag, DataValue value, DateTime publishTime, DateTime receivedAt, ValueKind? kind)

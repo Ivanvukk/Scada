@@ -1,8 +1,9 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
+using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
-using Scada.OpcUaDeviceService.OpcUa.Euromap;
+using Scada.OpcUaDeviceService.OpcUa.Nodes;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
@@ -26,54 +27,57 @@ public sealed class DiscoveryResultPublisher(
     /// </summary>
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="timestamp">UTC time at which the discovery completed.</param>
+    /// <param name="profile">Interface profile of the device.</param>
     /// <param name="result">The discovery result.</param>
     /// <param name="analogItems">Analog items of the active tags of the session.</param>
     /// <returns>The message with the complete result for the device.</returns>
-    // SDS-EMAP-32, SDS-CMP-55 — Message from the discovery result and analog items
-    internal static DiscoveryResultMessage CreateMessage(Guid deviceId, DateTime timestamp, DiscoveryResult result,
-        IReadOnlyList<DiscoveredAnalogItem> analogItems)
+    // SDS-CMP-124, SDS-CMP-55 — Message from the discovery result and analog items
+    internal static DiscoveryResultMessage CreateMessage(Guid deviceId, DateTime timestamp, InterfaceProfile profile, DiscoveryResult result,
+        IReadOnlyList<AnalogItem> analogItems)
     {
-        var immInterfaces = new List<DiscoveredImmInterface>(result.Interfaces.Count);
+        var interfaces = new List<DiscoveredInterface>(result.Interfaces.Count);
         foreach (var info in result.Interfaces)
         {
-            // SDS-EMAP-32 — machineInformation members named in camelCase
-            var machineInformation = new Dictionary<string, object?>(info.Identification.Count, StringComparer.Ordinal);
+            // SDS-CMP-120 — Identification members named in camelCase (ADR-0002)
+            var identification = new Dictionary<string, object?>(info.Identification.Count, StringComparer.Ordinal);
             foreach (var (name, value) in info.Identification)
             {
-                machineInformation[JsonNamingPolicy.CamelCase.ConvertName(name)] = value;
+                identification[JsonNamingPolicy.CamelCase.ConvertName(name)] = value;
             }
 
-            // SDS-EMAP-32, SDS-EMAP-123 — Placeholder lists, injection unit zones before mould zones
-            immInterfaces.Add(new DiscoveredImmInterface(
-                info.Name,
-                machineInformation,
-                Names(info.Placeholders, EuromapIds.Moulds.Name),
-                Names(info.Placeholders, EuromapIds.InjectionUnits.Name),
-                Names(info.Placeholders, EuromapIds.PowerUnits.Name),
-                [.. Names(info.NestedPlaceholders, EuromapIds.InjectionUnits.Name), .. Names(info.NestedPlaceholders, EuromapIds.Moulds.Name)]));
+            // SDS-CMP-122, SDS-CMP-124 — Placeholder dictionaries keyed by container BrowseName
+            interfaces.Add(new DiscoveredInterface(info.Name, identification, info.Placeholders, info.NestedPlaceholders));
         }
 
-        // SDS-EMAP-153 — Three facet booleans from the FacetSet
-        var facets = new DiscoveredFacets(
-            result.Facets.Contains(EuromapIds.BasicFacet),
-            result.Facets.Contains(EuromapIds.JobsFacet),
-            result.Facets.Contains(EuromapIds.ProductionDatasetManagementFacet));
-        // SDS-CMP-55, SDS-EMAP-125 — analogItems handed over by AddTagAsync
-        return new DiscoveryResultMessage(deviceId, timestamp, facets, immInterfaces, analogItems);
+        // SDS-CMP-121 — Facets as the list of facet URIs
+        var facets = new List<string>(result.Facets);
+        // SDS-OPC-375 — Internal analog items mapped to the wire type
+        var discoveredAnalogItems = new List<DiscoveredAnalogItem>(analogItems.Count);
+        foreach (var item in analogItems)
+        {
+            discoveredAnalogItems.Add(ToDiscoveredAnalogItem(item));
+        }
+
+        // SDS-CMP-55, SDS-CMP-123 — analogItems handed over by AddTagAsync
+        return new DiscoveryResultMessage(deviceId, timestamp, profile, facets, interfaces, discoveredAnalogItems);
     }
 
-    private static IReadOnlyList<string> Names(IReadOnlyDictionary<string, IReadOnlyList<string>> byContainer, string container)
-        => byContainer.TryGetValue(container, out var names) ? names : [];
+    // SDS-OPC-375 — Wire analog item from the internal record
+    private static DiscoveredAnalogItem ToDiscoveredAnalogItem(AnalogItem item)
+        => new(item.TagId,
+            item.EngineeringUnits is { } units ? new DiscoveredEngineeringUnits(units.DisplayName, units.UnitId) : null,
+            item.EuRange is { } range ? new DiscoveredRange(range.Low, range.High) : null);
 
     /// <summary>
     /// Publishes one discovery result, or drops it while the broker connection is not open.
     /// </summary>
     /// <param name="deviceId">Id of the served device.</param>
+    /// <param name="profile">Interface profile of the device.</param>
     /// <param name="result">The completed discovery result.</param>
     /// <param name="analogItems">Analog items of the active tags of the session.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     // SDS-CMP-41, SDS-CMP-43 — Transient publish to scada.device-discovery, dropped while down
-    internal async ValueTask PublishAsync(Guid deviceId, DiscoveryResult result, IReadOnlyList<DiscoveredAnalogItem> analogItems,
+    internal async ValueTask PublishAsync(Guid deviceId, InterfaceProfile profile, DiscoveryResult result, IReadOnlyList<AnalogItem> analogItems,
         CancellationToken cancellationToken)
     {
         var channel = Volatile.Read(ref _channel);
@@ -84,7 +88,7 @@ public sealed class DiscoveryResultPublisher(
         }
 
         var now = timeProvider.GetUtcNow();
-        var message = CreateMessage(deviceId, now.UtcDateTime, result, analogItems);
+        var message = CreateMessage(deviceId, now.UtcDateTime, profile, result, analogItems);
         await _channelLock.WaitAsync(cancellationToken);
         try
         {
@@ -123,7 +127,7 @@ public sealed class DiscoveryResultPublisher(
         try
         {
             var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
-            // SDS-EMAP-101 — Declare scada.device-discovery as a durable topic exchange
+            // SDS-CMP-41, SDS-CMP-120 — Declare scada.device-discovery as a durable topic exchange
             await channel.ExchangeDeclareAsync(
                 MessageContracts.DeviceDiscoveryExchange,
                 MessageContracts.DeviceDiscoveryExchangeType,

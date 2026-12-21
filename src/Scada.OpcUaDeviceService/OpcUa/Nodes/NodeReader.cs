@@ -1,6 +1,5 @@
 using Opc.Ua;
-using Scada.OpcUaDeviceService.Messaging;
-using Scada.OpcUaDeviceService.OpcUa.Euromap;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.Processing;
 
 namespace Scada.OpcUaDeviceService.OpcUa.Nodes;
@@ -24,7 +23,8 @@ internal static class NodeReader
     internal static async Task<NodeId> ResolveBrowsePathAsync(IViewServiceSetClientMethods views, NamespaceTable namespaceUris, string immName,
         IReadOnlyList<(string? NamespaceUri, string Name)> elements, CancellationToken cancellationToken)
     {
-        var deviceSet = ExpandedNodeId.ToNodeId(EuromapIds.DeviceSet, namespaceUris);
+        // SDS-CMP-112 — DeviceSet from DiIds, no CompanionProfile needed
+        var deviceSet = ExpandedNodeId.ToNodeId(DiIds.DeviceSet, namespaceUris);
         if (deviceSet.IsNull)
         {
             return NodeId.Null;
@@ -84,7 +84,7 @@ internal static class NodeReader
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The value kind, <c>null</c> when the data type conversion applies, and the analog item, <c>null</c> unless a BaseAnalogType variable or subtype.</returns>
     // SDS-CMP-56 — VariableType browsed once for the value kind and analog item
-    internal static async Task<(ValueKind? Kind, DiscoveredAnalogItem? AnalogItem)> ReadValueKindAsync(IViewServiceSetClientMethods views,
+    internal static async Task<(ValueKind? Kind, AnalogItem? AnalogItem)> ReadValueKindAsync(IViewServiceSetClientMethods views,
         IAttributeServiceSetClientMethods attributes, IAsyncTypeTable typeTree, NamespaceTable namespaceUris, Guid tagId, NodeId nodeId,
         CancellationToken cancellationToken)
     {
@@ -164,7 +164,7 @@ internal static class NodeReader
     }
 
     // SDS-CMP-55 — Both properties in one translate and one read
-    private static async Task<DiscoveredAnalogItem> ReadAnalogItemAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
+    private static async Task<AnalogItem> ReadAnalogItemAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
         NamespaceTable namespaceUris, Guid tagId, NodeId nodeId, CancellationToken cancellationToken)
     {
         var paths = new[] { PropertyPath(nodeId, BrowseNames.EngineeringUnits), PropertyPath(nodeId, BrowseNames.EURange) };
@@ -186,12 +186,13 @@ internal static class NodeReader
 
         // SDS-CMP-55 — null where the server does not provide a property
         var engineeringUnits = values[0].AsBoxedObject() is ExtensionObject euExtension && euExtension.TryGetValue(out EUInformation? eu) && eu is not null
-            ? new DiscoveredEngineeringUnits(eu.DisplayName.Text ?? string.Empty, eu.UnitId)
-            : null;
+            ? (eu.DisplayName.Text ?? string.Empty, eu.UnitId)
+            : ((string, int)?)null;
         var euRange = values[1].AsBoxedObject() is ExtensionObject rangeExtension && rangeExtension.TryGetValue(out Opc.Ua.Range? range) && range is not null
-            ? new DiscoveredRange(range.Low, range.High)
-            : null;
-        return new DiscoveredAnalogItem(tagId, engineeringUnits, euRange);
+            ? (range.Low, range.High)
+            : ((double, double)?)null;
+        // SDS-OPC-375 — Internal record, not the wire type
+        return new AnalogItem(tagId, engineeringUnits, euRange);
     }
 
     // SDS-CMP-55, SDS-CMP-47, SDS-CMP-50 — Relative path to a property by its standard BrowseName

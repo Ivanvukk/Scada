@@ -87,6 +87,8 @@ public static class OpcUaDeviceServiceHost
         // SDS-CMP-41 — Discovery result publisher for the EUROMAP 77 sessions
         builder.Services.AddSingleton<DiscoveryResultPublisher>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscoveryResultPublisher>());
+        // SDS-OPC-376 — Connections get the publish delegate, not the publisher
+        builder.Services.AddSingleton<PublishDiscoveryResult>(sp => sp.GetRequiredService<DiscoveryResultPublisher>().PublishAsync);
 
         // SDS-OPC-91 — Pipeline with its value and Bad readers
         builder.Services.AddSingleton<TagValuePipeline>();

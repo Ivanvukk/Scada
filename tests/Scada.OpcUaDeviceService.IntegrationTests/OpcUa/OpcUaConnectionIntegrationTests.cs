@@ -6,6 +6,7 @@ using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Opc.Ua.Client.Subscriptions;
 
@@ -107,6 +108,7 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
     [Trait("Requirement", "FDS-CMP-11.5")]
     [Trait("Requirement", "SDS-CMP-05")]
     [Trait("Requirement", "SDS-CMP-06")]
+    [Trait("Requirement", "SDS-OPC-376")]
     public async Task Connected_session_has_a_euromap_part_only_for_the_euromap77_profile(InterfaceProfile profile, bool expected)
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -138,9 +140,10 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
     [Trait("Requirement", "FDS-OPC-16.1")]
     [Trait("Requirement", "FDS-CMP-01.1")]
     [Trait("Requirement", "FDS-CMP-01.2")]
-    [Trait("Requirement", "SDS-OPC-352")]
     [Trait("Requirement", "SDS-OPC-358")]
-    [Trait("Requirement", "SDS-CMP-15")]
+    [Trait("Requirement", "SDS-OPC-377")]
+    [Trait("Requirement", "SDS-CMP-109")]
+    [Trait("Requirement", "SDS-CMP-110")]
     public async Task Write_to_a_namespace_uri_output_tag_reaches_the_node_at_the_namespace_index_of_the_session()
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -165,8 +168,8 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
         await using var client = await rig.ConnectTestClientAsync();
         var tag = Tag(client, "Scalar.Int32", 100);
         tag.TagType = TagType.Output;
-        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
         tag.Address = "nsu=urn:scada-test:not-on-server;s=Scalar.Int32";
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             connection.Connection.WriteAsync(tag, new Opc.Ua.Variant(1), CancellationToken.None));
@@ -174,23 +177,22 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.1")]
-    [Trait("Requirement", "FDS-CMP-02.1")]
-    [Trait("Requirement", "SDS-CMP-16")]
-    [Trait("Requirement", "SDS-CMP-20")]
-    public async Task Write_to_a_browse_path_output_tag_reaches_the_translated_node()
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "SDS-OPC-377")]
+    [Trait("Requirement", "SDS-CMP-110")]
+    [Trait("Requirement", "SDS-OPC-372")]
+    public async Task Write_uses_the_node_id_stored_at_add_without_resolving_the_address_again()
     {
         await using var client = await rig.ConnectTestClientAsync();
         var tag = Tag(client, "Scalar.Int32", 100);
         tag.TagType = TagType.Output;
         await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
-        // OPC PLC has no IMM interface, so the view services stand in for the DeviceSet and translate to the OPC PLC node.
-        var views = BrowsePathViews(connection.Connection, client.TestNode("Scalar.Int32"));
+        // An address that resolves to no node in this session: a write that resolved it again would throw.
         tag.Address = "imm=IMM_1/Status/State";
 
         var status = await connection.Connection.WriteAsync(tag, new Opc.Ua.Variant(-7654321), CancellationToken.None);
 
         Assert.True(Opc.Ua.StatusCode.IsGood(status), $"write status {status}");
-        Assert.Single(views.Translated);
         var read = await client.ReadAsync(client.TestNode("Scalar.Int32"));
         Assert.Equal(-7654321, read.WrappedValue.AsBoxedObject());
     }
@@ -198,72 +200,19 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.1")]
     [Trait("Requirement", "FDS-CMP-02.3")]
-    [Trait("Requirement", "SDS-CMP-16")]
+    [Trait("Requirement", "SDS-CMP-110")]
     [Trait("Requirement", "SDS-OPC-353")]
     public async Task Write_to_a_browse_path_that_does_not_resolve_throws_InvalidOperationException()
     {
         await using var client = await rig.ConnectTestClientAsync();
         var tag = Tag(client, "Scalar.Int32", 100);
         tag.TagType = TagType.Output;
-        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
-        var views = BrowsePathViews(connection.Connection, null);
+        // OPC PLC has no IMM interface, so the browse path resolves to no node when the tag is added.
         tag.Address = "imm=IMM_1/Status/State";
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             connection.Connection.WriteAsync(tag, new Opc.Ua.Variant(1), CancellationToken.None));
-        Assert.Single(views.Translated);
-    }
-
-    /// <summary>Gives the connection a DeviceSet with the IMM interface IMM_1 whose browse paths lead to <paramref name="target"/>.</summary>
-    private static DeviceSetViews BrowsePathViews(OpcUaConnection connection, Opc.Ua.NodeId? target)
-    {
-        var namespaces = new Opc.Ua.NamespaceTable(connection.NamespaceUris!.ToArray());
-        var diIndex = (ushort)namespaces.GetIndexOrAppend(EuromapIds.DiNamespace);
-        var views = new DeviceSetViews(new Opc.Ua.NodeId(5001u, diIndex), target);
-        connection.NamespaceUris = namespaces;
-        connection.ViewServices = views;
-        return views;
-    }
-
-    /// <summary>View services with one IMM interface IMM_1 under the DeviceSet, translating every path to one target, or to none.</summary>
-    private sealed class DeviceSetViews(Opc.Ua.NodeId deviceSet, Opc.Ua.NodeId? target) : Opc.Ua.IViewServiceSetClientMethods
-    {
-        public List<Opc.Ua.BrowsePath> Translated { get; } = [];
-
-        public ValueTask<Opc.Ua.BrowseResponse> BrowseAsync(Opc.Ua.RequestHeader? requestHeader, Opc.Ua.ViewDescription? view,
-            uint requestedMaxReferencesPerNode, Opc.Ua.ArrayOf<Opc.Ua.BrowseDescription> nodesToBrowse, CancellationToken ct)
-        {
-            var imm = new Opc.Ua.ReferenceDescription { NodeId = new Opc.Ua.NodeId("IMM_1", 1), BrowseName = new Opc.Ua.QualifiedName("IMM_1", 1) };
-            var results = nodesToBrowse.Span.ToArray().Select(d => new Opc.Ua.BrowseResult
-            {
-                StatusCode = Opc.Ua.StatusCodes.Good,
-                References = d.NodeId == deviceSet ? new[] { imm } : Array.Empty<Opc.Ua.ReferenceDescription>()
-            });
-            return ValueTask.FromResult(new Opc.Ua.BrowseResponse { Results = results.ToArray() });
-        }
-
-        public ValueTask<Opc.Ua.TranslateBrowsePathsToNodeIdsResponse> TranslateBrowsePathsToNodeIdsAsync(Opc.Ua.RequestHeader? requestHeader,
-            Opc.Ua.ArrayOf<Opc.Ua.BrowsePath> browsePaths, CancellationToken ct)
-        {
-            Translated.AddRange(browsePaths.Span);
-            var result = target is { } node
-                ? new Opc.Ua.BrowsePathResult
-                {
-                    StatusCode = Opc.Ua.StatusCodes.Good,
-                    Targets = new[] { new Opc.Ua.BrowsePathTarget { TargetId = node, RemainingPathIndex = uint.MaxValue } }
-                }
-                : new Opc.Ua.BrowsePathResult { StatusCode = Opc.Ua.StatusCodes.BadNoMatch };
-            return ValueTask.FromResult(new Opc.Ua.TranslateBrowsePathsToNodeIdsResponse { Results = new[] { result } });
-        }
-
-        public ValueTask<Opc.Ua.BrowseNextResponse> BrowseNextAsync(Opc.Ua.RequestHeader? requestHeader, bool releaseContinuationPoints,
-            Opc.Ua.ArrayOf<Opc.Ua.ByteString> continuationPoints, CancellationToken ct) => throw new NotSupportedException();
-
-        public ValueTask<Opc.Ua.RegisterNodesResponse> RegisterNodesAsync(Opc.Ua.RequestHeader? requestHeader,
-            Opc.Ua.ArrayOf<Opc.Ua.NodeId> nodesToRegister, CancellationToken ct) => throw new NotSupportedException();
-
-        public ValueTask<Opc.Ua.UnregisterNodesResponse> UnregisterNodesAsync(Opc.Ua.RequestHeader? requestHeader,
-            Opc.Ua.ArrayOf<Opc.Ua.NodeId> nodesToUnregister, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private static Tag Tag(OpcUaTestClient client, string node, int scanRate) => new()

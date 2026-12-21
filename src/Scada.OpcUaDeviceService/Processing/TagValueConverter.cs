@@ -62,12 +62,12 @@ public static class TagValueConverter
     }
 
     /// <summary>
-    /// Converts a server value with the EUROMAP 77 converter of <paramref name="kind"/>, or as <see cref="TryConvert(Variant, DataType, out object?)"/>
+    /// Converts a server value with the value kind converter of <paramref name="kind"/>, or as <see cref="TryConvert(Variant, DataType, out object?)"/>
     /// when <paramref name="kind"/> is <c>null</c>, the value is null, or the value has a shape the converter does not take.
     /// </summary>
     /// <param name="value">Value as received from the server.</param>
     /// <param name="dataType">Data type configured for the tag.</param>
-    /// <param name="kind">EUROMAP 77 converter of the tag, or <c>null</c>.</param>
+    /// <param name="kind">Value kind converter of the tag, or <c>null</c>.</param>
     /// <param name="result">Converted value, <c>null</c> for a null value or on failure.</param>
     /// <returns><c>false</c> on a conversion failure.</returns>
     // SDS-CMP-56 — Converter chosen by the tag's value kind

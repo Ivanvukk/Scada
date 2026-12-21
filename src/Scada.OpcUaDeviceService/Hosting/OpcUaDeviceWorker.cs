@@ -45,7 +45,7 @@ public sealed class OpcUaDeviceWorker(
     private TimeSpan _retryDelay = InitialRetryDelay;
     // SDS-OPC-36 — Stop override held in memory since process start
     private bool _stopOverride;
-    // SDS-OPC-212 — Active tags of the last checked configuration, empty before one
+    // SDS-OPC-212, SDS-OPC-378 — Active tags of the last checked configuration, empty before one
     private IReadOnlyList<Tag> _activeTags = [];
     // SDS-OPC-108 — All tags of the loaded configuration by id
     private Dictionary<Guid, Tag> _loadedTags = [];
@@ -317,8 +317,8 @@ public sealed class OpcUaDeviceWorker(
             OpcUaLog.PublishingIntervalAboveLimit(logger, device.Name, settings.PublishingInterval);
         }
 
-        // SDS-OPC-07, SDS-OPC-212 — Keep the active tags of the checked configuration
-        _activeTags = ActiveTags(configuration.Tags);
+        // SDS-OPC-07, SDS-OPC-212, SDS-OPC-378 — Keep the active tags of the checked configuration
+        Volatile.Write(ref _activeTags, ActiveTags(configuration.Tags));
         SetLoadedTags(configuration.Tags);
 
         // SDS-OPC-06, SDS-OPC-36 — No connection while disabled or stop-overridden
@@ -696,7 +696,8 @@ public sealed class OpcUaDeviceWorker(
 
     private async Task ConnectAsync(IOpcUaConnection connection, Device device, CancellationToken cancellationToken)
     {
-        await connection.ConnectAsync(device, _settings!, _activeTags, cancellationToken);
+        // SDS-OPC-378 — Active tags read with Volatile.Read
+        await connection.ConnectAsync(device, _settings!, Volatile.Read(ref _activeTags), cancellationToken);
     }
 
     // SDS-OPC-64, SDS-OPC-314, SDS-OPC-315 — Failed attempt with server status or network error
@@ -774,7 +775,8 @@ public sealed class OpcUaDeviceWorker(
     {
         try
         {
-            await pipeline.PublishAllBadAsync(_activeTags, timeProvider.GetUtcNow().UtcDateTime)
+            // SDS-OPC-378 — Active tags read with Volatile.Read
+            await pipeline.PublishAllBadAsync(Volatile.Read(ref _activeTags), timeProvider.GetUtcNow().UtcDateTime)
                 .WaitAsync(BadConfirmationTimeout, timeProvider);
         }
         // SDS-OPC-141 — Error with exception and device name
@@ -817,7 +819,8 @@ public sealed class OpcUaDeviceWorker(
             return false;
         }
 
-        _activeTags = tags;
+        // SDS-OPC-378 — Active tags written with Volatile.Write
+        Volatile.Write(ref _activeTags, tags);
         SetLoadedTags(configuration.Tags);
         return false;
     }
@@ -911,7 +914,8 @@ public sealed class OpcUaDeviceWorker(
     {
         try
         {
-            _ = pipeline.PublishAllBadAsync(_activeTags, timestamp)
+            // SDS-OPC-378 — Active tags read with Volatile.Read
+            _ = pipeline.PublishAllBadAsync(Volatile.Read(ref _activeTags), timestamp)
                 .ContinueWith(
                     (task, state) => ((ILogger)state!).LogError(task.Exception, "Publishing Bad values of device {DeviceName} failed", _device?.Name),
                     logger,

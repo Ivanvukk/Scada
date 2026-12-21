@@ -10,7 +10,7 @@ namespace Scada.OpcUaDeviceService.OpcUa.Companion;
 /// <param name="Identification">Browse name of the identification object of an Interface.</param>
 /// <param name="IdentificationProperties">Browse names of the identification properties.</param>
 /// <param name="Containers">Placeholder containers of an Interface.</param>
-/// <param name="Facets">Facets of the profile.</param>
+/// <param name="Facets">Facet profile URIs of the profile, as the server lists them in ServerProfileArray.</param>
 // SDS-CMP-03 — Names of one companion specification
 internal sealed record CompanionProfile(
     ExpandedNodeId DeviceSet,
@@ -18,7 +18,7 @@ internal sealed record CompanionProfile(
     (string? NamespaceUri, string Name) Identification,
     IReadOnlyList<(string? NamespaceUri, string Name)> IdentificationProperties,
     IReadOnlyList<PlaceholderContainer> Containers,
-    IReadOnlyList<ProfileFacet> Facets);
+    IReadOnlyList<string> Facets);
 
 /// <summary>
 /// One placeholder container of an Interface.
@@ -41,11 +41,3 @@ internal sealed record PlaceholderContainer(
 /// <param name="Type">Type of which each listed child is an instance or a subtype instance.</param>
 // SDS-CMP-03 — Container below a placeholder instance
 internal sealed record NestedContainer((string? NamespaceUri, string Name) Name, ExpandedNodeId Type);
-
-/// <summary>
-/// One facet of a profile.
-/// </summary>
-/// <param name="Uri">Profile URI the server lists in ServerProfileArray.</param>
-/// <param name="Mandatory">Whether the companion specification requires the facet.</param>
-// SDS-CMP-03, SDS-CMP-35 — Facet of a profile
-internal sealed record ProfileFacet(string Uri, bool Mandatory);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
+using Scada.OpcUaDeviceService.OpcUa;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
@@ -127,21 +128,21 @@ public static class MessageContracts
     public static string DeviceStateRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
 
     /// <summary>
-    /// Exchange that receives every discovery result message (ADR-0002 amendment 10).
+    /// Exchange that receives every discovery result message (ADR-0002 amendment 11).
     /// </summary>
-    // SDS-CMP-41, SDS-EMAP-101 — Topic exchange scada.device-discovery
+    // SDS-CMP-41, SDS-CMP-120 — Topic exchange scada.device-discovery
     public const string DeviceDiscoveryExchange = "scada.device-discovery";
 
     /// <summary>
     /// Exchange type of <see cref="DeviceDiscoveryExchange"/>.
     /// </summary>
-    // SDS-EMAP-101 — Exchange type topic
+    // SDS-CMP-120 — Exchange type topic
     public const string DeviceDiscoveryExchangeType = "topic";
 
     /// <summary>
     /// Whether <see cref="DeviceDiscoveryExchange"/> is declared durable.
     /// </summary>
-    // SDS-EMAP-101 — Durable exchange
+    // SDS-CMP-120 — Durable exchange
     public const bool DeviceDiscoveryExchangeDurable = true;
 
     /// <summary>
@@ -203,47 +204,37 @@ public sealed record DeviceCommandMessage(Guid DeviceId);
 public sealed record DeviceStateMessage(Guid DeviceId, DeviceState State, bool ConfigurationOutdated, DateTime Timestamp);
 
 /// <summary>
-/// Discovery result message, sent after each completed discovery with the complete result for the device (ADR-0002 amendment 10).
+/// Discovery result message, sent after each completed discovery with the complete result for the device (ADR-0002 amendment 11).
+/// The body is the same for every companion profile.
 /// </summary>
 /// <param name="DeviceId">Id of the served device.</param>
 /// <param name="Timestamp">UTC time at which the discovery completed.</param>
-/// <param name="Facets">Facets of the server.</param>
-/// <param name="ImmInterfaces">Every IMM interface found.</param>
+/// <param name="Profile">Interface profile of the device, written as its integer value.</param>
+/// <param name="Facets">Facet profile URIs of the companion profile that the server lists in ServerProfileArray.</param>
+/// <param name="Interfaces">Every Interface found.</param>
 /// <param name="AnalogItems">Every active tag whose node is an analog item.</param>
-// SDS-EMAP-32, SDS-EMAP-101 — Body deviceId, timestamp, facets, immInterfaces, analogItems
+// SDS-CMP-120, SDS-CMP-121 — Body deviceId, timestamp, profile, facets, interfaces, analogItems
 public sealed record DiscoveryResultMessage(
     Guid DeviceId,
     DateTime Timestamp,
-    DiscoveredFacets Facets,
-    IReadOnlyList<DiscoveredImmInterface> ImmInterfaces,
+    InterfaceProfile Profile,
+    IReadOnlyList<string> Facets,
+    IReadOnlyList<DiscoveredInterface> Interfaces,
     IReadOnlyList<DiscoveredAnalogItem> AnalogItems);
 
 /// <summary>
-/// The facets of the server in a <see cref="DiscoveryResultMessage"/>.
+/// One Interface in a <see cref="DiscoveryResultMessage"/>.
 /// </summary>
-/// <param name="Basic">Whether the server lists the Basic Server Profile.</param>
-/// <param name="Jobs">Whether the server lists the Jobs Server Facet.</param>
-/// <param name="ProductionDatasetManagement">Whether the server lists the ProductionDatasetManagement Server Facet.</param>
-// SDS-EMAP-32, SDS-EMAP-153 — Facets sent as three booleans
-public sealed record DiscoveredFacets(bool Basic, bool Jobs, bool ProductionDatasetManagement);
-
-/// <summary>
-/// One IMM interface in a <see cref="DiscoveryResultMessage"/>.
-/// </summary>
-/// <param name="Name">BrowseName of the IMM interface.</param>
-/// <param name="MachineInformation">One member per MachineInformation property the server provides, named by its BrowseName in camelCase.</param>
-/// <param name="Moulds">BrowseNames of the present moulds.</param>
-/// <param name="InjectionUnits">BrowseNames of the present injection units.</param>
-/// <param name="PowerUnits">BrowseNames of the power units.</param>
-/// <param name="TemperatureZones">BrowseNames of the temperature zones.</param>
-// SDS-EMAP-32 — Name, machineInformation, and the four placeholder lists
-public sealed record DiscoveredImmInterface(
+/// <param name="Name">BrowseName of the Interface.</param>
+/// <param name="Identification">One member per identification property the server provides, named by its BrowseName in camelCase.</param>
+/// <param name="Placeholders">BrowseNames of the present placeholder instances, keyed by container BrowseName as written.</param>
+/// <param name="NestedPlaceholders">Nested instances as <c>&lt;instance&gt;/&lt;nested&gt;</c>, keyed by container BrowseName as written.</param>
+// SDS-CMP-122 — Interface with placeholders keyed by container BrowseName
+public sealed record DiscoveredInterface(
     string Name,
-    IReadOnlyDictionary<string, object?> MachineInformation,
-    IReadOnlyList<string> Moulds,
-    IReadOnlyList<string> InjectionUnits,
-    IReadOnlyList<string> PowerUnits,
-    IReadOnlyList<string> TemperatureZones);
+    IReadOnlyDictionary<string, object?> Identification,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Placeholders,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> NestedPlaceholders);
 
 /// <summary>
 /// One analog item in a <see cref="DiscoveryResultMessage"/>.
@@ -251,7 +242,7 @@ public sealed record DiscoveredImmInterface(
 /// <param name="TagId">Id of the tag.</param>
 /// <param name="EngineeringUnits">EngineeringUnits of the node, or <c>null</c> when the server does not provide it.</param>
 /// <param name="EuRange">EURange of the node, or <c>null</c> when the server does not provide it.</param>
-// SDS-EMAP-32, SDS-EMAP-101, SDS-EMAP-125 — Analog item tagId, engineeringUnits, euRange
+// SDS-CMP-123 — Analog item tagId, engineeringUnits, euRange
 public sealed record DiscoveredAnalogItem(Guid TagId, DiscoveredEngineeringUnits? EngineeringUnits, DiscoveredRange? EuRange);
 
 /// <summary>
@@ -259,7 +250,7 @@ public sealed record DiscoveredAnalogItem(Guid TagId, DiscoveredEngineeringUnits
 /// </summary>
 /// <param name="DisplayName">Display name of the unit.</param>
 /// <param name="UnitId">Unit id of the unit.</param>
-// SDS-EMAP-101, SDS-EMAP-125 — Engineering units displayName, unitId
+// SDS-CMP-123 — Engineering units displayName, unitId
 public sealed record DiscoveredEngineeringUnits(string DisplayName, int UnitId);
 
 /// <summary>
@@ -267,7 +258,7 @@ public sealed record DiscoveredEngineeringUnits(string DisplayName, int UnitId);
 /// </summary>
 /// <param name="Low">Low limit.</param>
 /// <param name="High">High limit.</param>
-// SDS-EMAP-101, SDS-EMAP-125 — Range low, high
+// SDS-CMP-123 — Range low, high
 public sealed record DiscoveredRange(double Low, double High);
 
 /// <summary>

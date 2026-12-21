@@ -244,4 +244,14 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 22, Level = LogLevel.Error,
         Message = "Device {DeviceName} cannot monitor the model changes or the NodeVersion of a container")]
     public static partial void ModelWatchRejected(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs a discovery that ended because its session ended.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-CMP-116 — Information for a discovery ended with its session
+    [LoggerMessage(EventId = 23, Level = LogLevel.Information,
+        Message = "Discovery of the interfaces of device {DeviceName} ended with its session")]
+    public static partial void DiscoveryEnded(ILogger logger, string deviceName);
 }
