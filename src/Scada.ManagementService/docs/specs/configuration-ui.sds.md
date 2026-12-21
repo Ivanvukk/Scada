@@ -193,6 +193,8 @@ type ApiResult<T> =
   | { kind: "serverError" };
 ```
 
+Accepted risk (owner decision 2026-12-21): a settings item stored as an empty value counts as present, so the detail page shows "Not set" for it, not "Default (<value>)", as the form does.
+
 ## Open questions
 - ~~**Q-01**~~ Resolved 2026-12-17 (owner): Vite.
 - ~~**Q-02**~~ Resolved 2026-12-17 (owner): Fluent UI React v9 with one gray theme, not plain CSS.
