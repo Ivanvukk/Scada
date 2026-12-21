@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [device-configuration.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.5.0
+version: 0.6.0
 last_updated: 2026-12-21
 ---
 
@@ -41,6 +41,7 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-15** (FDS-CFG-01.2) [PROPOSED] `GET /api/devices/{deviceId}` shall return the `DeviceDto` of one device found with `AsNoTracking`.
 - **SDS-CFG-16** (FDS-CFG-01.3) [PROPOSED] `GET /api/devices` shall return the `DeviceDto` of every device that the query filter lets through.
 - **SDS-CFG-17** (FDS-CFG-01.4, 01.7, 01.8) [PROPOSED] `PUT /api/devices/{deviceId}` shall copy every configuration field of a `Device` built from the request onto the stored `Device`, set `UpdatedAt`, and leave `Id` unchanged.
+- **SDS-CFG-68** (FDS-CFG-01.4) [PROPOSED] `PUT /api/devices/{deviceId}` shall return `200` with the `DeviceDto` of the stored device after a successful update.
 - **SDS-CFG-18** (FDS-CFG-01.5, 02.9) [PROPOSED] `DELETE /api/devices/{deviceId}` shall set `ArchivedAt` and `UpdatedAt` of the `Device`, leave every `Tag` row untouched, and return `204`.
 - **SDS-CFG-19** (FDS-CFG-01.6) [PROPOSED] A read, update, delete, or enabled request for a missing or archived device shall return `404` with a `ProblemDetails` body.
 - **SDS-CFG-20** (FDS-CFG-03.2) [PROPOSED] `PUT /api/devices/{deviceId}/enabled` with body `{ "isEnabled": bool }` shall store `Device.IsEnabled`, so later reads return it.
@@ -72,6 +73,7 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-38** (FDS-CFG-02.3, 02.14) [PROPOSED] `GET /api/devices/{deviceId}/tags` shall return the `TagDto` of every tag with that `DeviceId`, or `404` under SDS-CFG-19 if the device is missing or archived.
 - **SDS-CFG-39** (FDS-CFG-02.11, 02.9) [PROPOSED] `GET /api/tags` shall return the `TagDto` of every tag, with no join to `Device`, so tags of archived devices are included.
 - **SDS-CFG-40** (FDS-CFG-02.4, 02.10, 02.12, 02.15) [PROPOSED] `PUT /api/tags/{tagId}` shall copy every configuration field, including `DeviceId`, of a `Tag` built from the request onto the stored `Tag`, set `UpdatedAt`, and leave `Id` unchanged.
+- **SDS-CFG-69** (FDS-CFG-02.4) [PROPOSED] `PUT /api/tags/{tagId}` shall return `200` with the `TagDto` of the stored tag after a successful update.
 - **SDS-CFG-41** (FDS-CFG-02.5) [PROPOSED] `DELETE /api/tags/{tagId}` shall remove the `Tag` row and return `204`.
 - **SDS-CFG-42** (FDS-CFG-02.7) [PROPOSED] A read, update, delete, or enabled request for a missing tag shall return `404` with a `ProblemDetails` body.
 - **SDS-CFG-43** (FDS-CFG-04.1) [PROPOSED] `PUT /api/tags/{tagId}/enabled` with body `{ "isEnabled": bool }` shall store `Tag.IsEnabled`, so later reads return it.
@@ -140,6 +142,7 @@ Test projects [PROPOSED]: `tests/Scada.ManagementService.Tests` (unit, validator
 - ~~**Q-09**~~ Resolved 2026-12-20: only an explicit null removes the device, a missing `deviceId` is a configuration error (FDS-CFG-02.22, SDS-CFG-65).
 
 ## Changelog
+- 0.6.0 2026-12-21 @ivu — Owner decision: device and tag updates return `200` with the stored DTO, as the UI expects (new 68, 69).
 - 0.5.0 2026-12-21 @ivu — Owner decision: `tags` created with nullable `DeviceId` (34 and 59 struck, new 66), 10 struck (new 67, `InitialCreate` creates `devices` only).
 - 0.4.0 2026-12-20 @ivu — Owner decision Q-09: missing `deviceId` on update is an error, explicit null removes the device (new 65).
 - 0.3.0 2026-12-20 @ivu — Owner decision: tag without device, new SDS-CFG-58 to 64 for FDS-CFG-02.17 to 02.21, SDS-CFG-49 amended, Q-08 superseded by Q-09.

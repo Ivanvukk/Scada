@@ -176,4 +176,80 @@ public sealed class ConfigurationMapperTests
                 "scaledMin", "scaledMax", "decimalPlaces", "scanRate", "deadband", "isEnabled"],
             json.Select(p => p.Key));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-02.13")]
+    [Trait("Requirement", "SDS-CFG-48")]
+    public void Omitted_items_hold_the_defaults_of_a_new_tag()
+    {
+        var tag = ConfigurationMapper.ToTag(
+            JsonNode.Parse("""{ "name": "T1", "tagType": 1, "dataType": 3, "address": "40001" }""")!.AsObject());
+
+        Assert.Equal("T1", tag.Name);
+        Assert.Equal(TagType.Output, tag.TagType);
+        Assert.Equal(DataType.Int32, tag.DataType);
+        Assert.Equal("40001", tag.Address);
+        Assert.Null(tag.DeviceId);
+        Assert.Equal(string.Empty, tag.Description);
+        Assert.Equal(DataAccess.ReadWrite, tag.DataAccess);
+        Assert.Equal(string.Empty, tag.EngineeringUnit);
+        Assert.Null(tag.RawMin);
+        Assert.Null(tag.RawMax);
+        Assert.Null(tag.ScaledMin);
+        Assert.Null(tag.ScaledMax);
+        Assert.Equal(2, tag.DecimalPlaces);
+        Assert.Equal(1000, tag.ScanRate);
+        Assert.Equal(0.0, tag.Deadband);
+        Assert.True(tag.IsEnabled);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-02.13")]
+    [Trait("Requirement", "SDS-CFG-48")]
+    public void Every_present_tag_item_is_copied()
+    {
+        var deviceId = Guid.NewGuid();
+        var body = new JsonObject
+        {
+            ["deviceId"] = deviceId.ToString(),
+            ["name"] = "TANK_01_LEVEL",
+            ["description"] = "Level",
+            ["tagType"] = 2,
+            ["dataAccess"] = 0,
+            ["dataType"] = 6,
+            ["address"] = "ns=2;s=Level",
+            ["engineeringUnit"] = "m",
+            ["rawMin"] = 0,
+            ["rawMax"] = 4095,
+            ["scaledMin"] = -1.5,
+            ["scaledMax"] = 10,
+            ["decimalPlaces"] = 3,
+            ["scanRate"] = 250,
+            ["deadband"] = 0.5,
+            ["isEnabled"] = false,
+        };
+
+        var tag = ConfigurationMapper.ToTag(JsonNode.Parse(body.ToJsonString())!.AsObject());
+
+        Assert.Equal(
+            new TagDto(tag.Id, deviceId, "TANK_01_LEVEL", "Level", TagType.Calculated, DataAccess.ReadOnly, DataType.Double, "ns=2;s=Level", "m",
+                0, 4095, -1.5, 10, 3, 250, 0.5, false),
+            ConfigurationMapper.ToDto(tag));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-02.19")]
+    [Trait("Requirement", "FDS-CFG-02.10")]
+    [Trait("Requirement", "SDS-CFG-48")]
+    public void Explicit_null_device_id_and_null_ranges_are_copied_and_the_request_id_is_ignored()
+    {
+        var requestId = Guid.NewGuid();
+        var tag = ConfigurationMapper.ToTag(JsonNode.Parse(
+            $$"""{ "id": "{{requestId}}", "deviceId": null, "name": "T1", "tagType": 0, "dataType": 0, "address": "a", "rawMin": null }""")!.AsObject());
+
+        Assert.Null(tag.DeviceId);
+        Assert.Null(tag.RawMin);
+        Assert.NotEqual(requestId, tag.Id);
+        Assert.Equal(7, tag.Id.Version);
+    }
 }

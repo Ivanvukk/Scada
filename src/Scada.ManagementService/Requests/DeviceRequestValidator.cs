@@ -57,7 +57,8 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
         }
     }
 
-    private static void CheckString(JsonObject body, string item, bool required, ConfigurationErrors errors)
+    /// <summary>Adds an error if <paramref name="item"/> is missing while required, or is not a JSON string.</summary>
+    internal static void CheckString(JsonObject body, string item, bool required, ConfigurationErrors errors)
     {
         if (!Present(body, item, required, errors, out var node))
         {
@@ -70,7 +71,8 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
         }
     }
 
-    private static void CheckBoolean(JsonObject body, string item, ConfigurationErrors errors)
+    /// <summary>Adds an error if <paramref name="item"/> is present and is not true or false.</summary>
+    internal static void CheckBoolean(JsonObject body, string item, ConfigurationErrors errors)
     {
         if (!Present(body, item, required: false, errors, out var node))
         {
@@ -83,7 +85,8 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
         }
     }
 
-    private static void CheckInt32(JsonObject body, string item, ConfigurationErrors errors)
+    /// <summary>Adds an error if <paramref name="item"/> is present and is not a 32-bit integer.</summary>
+    internal static void CheckInt32(JsonObject body, string item, ConfigurationErrors errors)
     {
         if (Present(body, item, required: false, errors, out var node) && !TryGetInt32(node, out _))
         {
@@ -91,7 +94,8 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
         }
     }
 
-    private static void CheckEnum<TEnum>(JsonObject body, string item, bool required, ConfigurationErrors errors)
+    /// <summary>Adds an error if <paramref name="item"/> is missing while required, not an integer, or not a defined value.</summary>
+    internal static void CheckEnum<TEnum>(JsonObject body, string item, bool required, ConfigurationErrors errors)
         where TEnum : struct, Enum
     {
         if (!Present(body, item, required, errors, out var node))
@@ -109,7 +113,8 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
         }
     }
 
-    private static void CheckGuidOrNull(JsonObject body, string item, ConfigurationErrors errors)
+    /// <summary>Adds an error if <paramref name="item"/> is present and is neither null nor a GUID string.</summary>
+    internal static void CheckGuidOrNull(JsonObject body, string item, ConfigurationErrors errors)
     {
         if (!body.TryGetPropertyValue(item, out var node) || node is null)
         {
@@ -122,7 +127,8 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
         }
     }
 
-    private static bool Present(JsonObject body, string item, bool required, ConfigurationErrors errors, out JsonNode? node)
+    /// <summary>True if <paramref name="item"/> is present. Adds the required error if it is missing while required.</summary>
+    internal static bool Present(JsonObject body, string item, bool required, ConfigurationErrors errors, out JsonNode? node)
     {
         if (body.TryGetPropertyValue(item, out node))
         {
@@ -137,9 +143,11 @@ internal sealed class DeviceRequestValidator(ManagementDbContext db)
         return false;
     }
 
-    private static bool IsKind(JsonNode? node, JsonValueKind kind) => node is JsonValue && node.GetValueKind() == kind;
+    /// <summary>True if <paramref name="node"/> is a JSON value of <paramref name="kind"/>.</summary>
+    internal static bool IsKind(JsonNode? node, JsonValueKind kind) => node is JsonValue && node.GetValueKind() == kind;
 
-    private static bool TryGetInt32(JsonNode? node, out int value)
+    /// <summary>True if <paramref name="node"/> is a JSON number that fits a 32-bit integer.</summary>
+    internal static bool TryGetInt32(JsonNode? node, out int value)
     {
         value = 0;
         return IsKind(node, JsonValueKind.Number) && node!.AsValue().TryGetValue(out value);

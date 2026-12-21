@@ -90,6 +90,7 @@ public sealed class DeviceOperationTests(PostgresFixture postgres)
     [Trait("Requirement", "FDS-CFG-01.8")]
     [Trait("Requirement", "SDS-CFG-12")]
     [Trait("Requirement", "SDS-CFG-17")]
+    [Trait("Requirement", "SDS-CFG-68")]
     public async Task Update_replaces_the_whole_configuration_and_keeps_the_id()
     {
         await using var service = postgres.StartService();
@@ -110,8 +111,10 @@ public sealed class DeviceOperationTests(PostgresFixture postgres)
 
         using var response = await DeviceApi.PutAsync(client, id, update);
 
-        Assert.True(response.IsSuccessStatusCode, $"Status {response.StatusCode}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var returned = await response.Content.ReadFromJsonAsync<JsonObject>();
         var stored = (await DeviceApi.GetAsync(client, id))!;
+        Assert.True(JsonNode.DeepEquals(stored, returned));
         Assert.Equal(id.ToString(), stored["id"]!.GetValue<string>());
         update.Remove("id");
         Assert.True(JsonNode.DeepEquals(update, DeviceApi.Items(stored)));

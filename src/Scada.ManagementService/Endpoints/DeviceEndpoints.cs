@@ -106,7 +106,8 @@ internal static class DeviceEndpoints
             return conflict;
         }
 
-        return TypedResults.NoContent();
+        // SDS-CFG-68 — 200 with the stored DeviceDto
+        return TypedResults.Ok(ConfigurationMapper.ToDto(stored));
     }
 
     // SDS-CFG-18 — Archive the device, tags untouched, 204
@@ -169,11 +170,11 @@ internal static class DeviceEndpoints
     }
 
     // SDS-CFG-23 — Errors listed in ValidationProblemDetails with status 422
-    private static IResult Unprocessable(ConfigurationErrors errors) =>
+    internal static IResult Unprocessable(ConfigurationErrors errors) =>
         Results.ValidationProblem(errors.ToDictionary(), statusCode: StatusCodes.Status422UnprocessableEntity);
 
     // SDS-CFG-19 — 404 ProblemDetails for a missing or archived device
-    private static IResult DeviceNotFound(Guid deviceId) =>
+    internal static IResult DeviceNotFound(Guid deviceId) =>
         TypedResults.Problem(
             statusCode: StatusCodes.Status404NotFound,
             title: "Device not found",

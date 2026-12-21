@@ -20,6 +20,8 @@ builder.Services.AddDbContext<ManagementDbContext>((services, options) =>
 
 // SDS-CFG-24, SDS-CFG-26 — Validator per request, on the request's context
 builder.Services.AddScoped<DeviceRequestValidator>();
+// SDS-CFG-45, SDS-CFG-46 — Tag validator per request, on the request's context
+builder.Services.AddScoped<TagRequestValidator>();
 // SDS-CFG-17, SDS-CFG-18 — Clock for UpdatedAt and ArchivedAt
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -36,6 +38,7 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapDeviceEndpoints();
+app.MapTagEndpoints();
 
 // SDS-UI-02 — Client routes outside api/ load index.html
 app.MapFallbackToFile(UiFallbackPattern, "index.html");
