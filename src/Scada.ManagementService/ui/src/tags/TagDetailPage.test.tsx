@@ -86,6 +86,19 @@ describe("TagDetailPage", () => {
     await waitFor(() => expect(value(texts.tagItems.deviceId)).toBe(texts.deviceDeleted));
   });
 
+  it("FDS-UI-05.12, SDS-UI-121 shows no device for a tag without device, without a device lookup", async () => {
+    stubRoutes({
+      "GET /api/devices": () => json(200, []),
+      [`GET /api/tags/${tagId}`]: () => json(200, { ...tag, deviceId: null }),
+    });
+
+    renderAt(`/tags/${tagId}`);
+
+    await screen.findByRole("heading", { level: 1, name: tag.name });
+    expect(value(texts.tagItems.deviceId)).toBe(texts.noDevice);
+    expect(texts.noDevice).not.toBe(texts.deviceDeleted);
+  });
+
   it("FDS-UI-05.3, SDS-UI-108 shows label and value in the two-column grid with the labels of texts.tagItems", async () => {
     stubRoutes({
       "GET /api/devices": () => json(200, [device]),

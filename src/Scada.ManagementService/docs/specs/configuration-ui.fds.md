@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
 status: Draft
 owner: "@ivu"
-version: 0.9.0
+version: 0.10.0
 last_updated: 2026-12-20
 ---
 
@@ -65,12 +65,14 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-05.2** When the Process engineer opens the tag list, the configuration UI shall include the tag configurations whose device was deleted.
 - **FDS-UI-05.3** When the Process engineer opens one tag from the list, the configuration UI shall show all items of its tag configuration.
 - **FDS-UI-05.4** If the configuration interface reports that an opened tag does not exist, then the configuration UI shall show that the tag does not exist.
-- **FDS-UI-05.5** When the Process engineer opens the tag list, the configuration UI shall show the device name of every listed tag.
+- **FDS-UI-05.5** When the Process engineer opens the tag list, the configuration UI shall show the device name of every listed tag that has a device.
 - **FDS-UI-05.6** If the device of a listed tag was deleted, then the configuration UI shall show "device deleted" in place of the device name.
 - **FDS-UI-05.7** Where the Process engineer selects a device in the tag list, the configuration UI shall list only the tags of that device.
 - **FDS-UI-05.8** When the Process engineer opens the tag list, the configuration UI shall sort the tags by name.
 - **FDS-UI-05.9** The configuration UI shall show at most 100 tags per page of the tag list.
 - **FDS-UI-05.10** If no tag configuration is stored, then the configuration UI shall show that no tag is stored.
+- **FDS-UI-05.11** If a listed tag has no device, then the configuration UI shall show "no device" in place of the device name.
+- **FDS-UI-05.12** If an opened tag has no device, then the configuration UI shall show "no device" in place of the device name.
 
 ### FDS-UI-06 Tag form · from URS-DAQ-02
 - **FDS-UI-06.1** The configuration UI shall offer a form to create a tag configuration with every item of the tag configuration, including its device.
@@ -81,6 +83,8 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-06.6** If the configuration interface reports that the device of a new tag does not exist, then the configuration UI shall show that the device does not exist.
 - **FDS-UI-06.7** When the Process engineer cancels the tag form, the configuration UI shall send nothing and return to the previous screen.
 - **FDS-UI-06.8** If the configuration interface reports that an edited tag does not exist, then the configuration UI shall show that the tag does not exist.
+- **FDS-UI-06.9** When the Process engineer saves a new tag without selecting a device, the configuration UI shall send the tag without a device.
+- **FDS-UI-06.10** When the Process engineer saves an edited tag without a selected device, the configuration UI shall send the tag without a device.
 
 ### FDS-UI-07 Tag delete · from URS-DAQ-02
 - **FDS-UI-07.1** When the Process engineer deletes a tag and the configuration interface accepts it, the configuration UI shall no longer show that tag in the tag list.
@@ -131,6 +135,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - ~~**Q-08**~~ Resolved 2026-12-17: current Chrome, Edge, Firefox, English, no time limit (FDS-UI-01.3, 01.4).
 
 ## Changelog
+- 0.10.0 2026-12-20 @ivu — Owner decision: tags without a device, new 05.11, 05.12, 06.9, 06.10.
 - 0.2.0 2026-12-17 @ivu — Owner answers Q-01 to Q-08, 10.4 struck, new lines 01.3-01.4, 02.4-02.6, 04.3, 05.5-05.9, 07.4, 10.5, 11.1.
 - 0.3.0 2026-12-17 @ivu — Owner accepted suggestions: empty lists (02.7, 05.10), only reported errors shown (10.6).
 - 0.4.0 2026-12-17 @ivu — Owner decisions: gray theme (01.5, from SDS Q-08), sorting by other columns out of scope.

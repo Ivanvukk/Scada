@@ -65,6 +65,27 @@ describe("TagListPage", () => {
     expect(texts.deviceDeleted).toBe("device deleted");
   });
 
+  it("FDS-UI-05.11, FDS-UI-05.5, SDS-UI-122, SDS-UI-27 shows no device for a tag without device, distinct from device deleted", async () => {
+    stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      "GET /api/tags": () =>
+        json(200, [
+          tag,
+          { ...named("LOOSE", 1), deviceId: null },
+          { ...named("ORPHAN", 2), deviceId: "0193a2b4-0000-7000-8000-0000000000ff" },
+        ]),
+    });
+
+    renderAt("/tags");
+
+    await screen.findByRole("grid");
+    await waitFor(() => expect(rowOf("PRESS_1_TEMP")).toContain("Press 1"));
+    expect(rowOf("LOOSE")).toContain(texts.noDevice);
+    expect(rowOf("LOOSE")).not.toContain(texts.deviceDeleted);
+    expect(rowOf("ORPHAN")).toContain(texts.deviceDeleted);
+    expect(texts.noDevice).toBe("no device");
+  });
+
   it("FDS-UI-05.7, SDS-UI-28 starts with All devices from GET /api/tags, a selected device lists only its tags from GET /api/devices/{deviceId}/tags", async () => {
     const otherTag = { ...named("PRESS_2_TEMP", 2), deviceId: otherDevice.id };
     const calls = stubRoutes({

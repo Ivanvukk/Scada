@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [device-configuration.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.2.0
-last_updated: 2026-12-17
+version: 0.4.0
+last_updated: 2026-12-20
 ---
 
 # Device configuration — Software Design
@@ -58,7 +58,7 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 
 #### Tag model and storage
 - **SDS-CFG-30** (FDS-CFG-02.2, 07.4) [PROPOSED] Record `TagDto` in `Scada.ManagementService.Contracts` shall carry `Id`, `DeviceId`, and the tag configuration fields under the property names of `Tag`.
-- **SDS-CFG-31** (FDS-CFG-02.9) [PROPOSED] `TagConfiguration` shall map `Tag.DeviceId` as a foreign key to `Device` with `OnDelete(DeleteBehavior.Restrict)` and no navigation property, so no change to `Scada.Domain` is needed.
+- **SDS-CFG-31** (FDS-CFG-02.9) [PROPOSED] `TagConfiguration` shall map `Tag.DeviceId` as a foreign key to `Device` with `OnDelete(DeleteBehavior.Restrict)` and no navigation property.
 - **SDS-CFG-32** (FDS-CFG-05.7) [PROPOSED] The table `tags` shall have a unique index on `Name` that covers the tags of archived devices.
 - **SDS-CFG-33** (FDS-CFG-08.1) [PROPOSED] The table `tags` shall have an index on `DeviceId`.
 - **SDS-CFG-34** (FDS-CFG-06.2) [PROPOSED] Migration `AddTags` shall create the foreign key and the indexes of SDS-CFG-31 to SDS-CFG-33.
@@ -80,7 +80,17 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-46** (FDS-CFG-05.7, 05.12) [PROPOSED] `TagRequestValidator` shall add an error on item `name` if any `Tag` with another `Id` has a name that is equal by ordinal comparison, whatever the state of its device.
 - **SDS-CFG-47** (FDS-CFG-05.7, 05.12) [PROPOSED] A unique-index violation of SDS-CFG-32 shall give the error of SDS-CFG-46.
 - **SDS-CFG-48** (FDS-CFG-02.13) [PROPOSED] `ConfigurationMapper` shall build a `Tag` from a new instance and copy only the items present in the request, so omitted items hold the defaults of the Notes.
-- **SDS-CFG-49** (FDS-CFG-02.16) [PROPOSED] `TagRequestValidator` shall add an error on item `deviceId` if no non-archived `Device` has the `DeviceId` of an update request.
+- **SDS-CFG-49** (FDS-CFG-02.16) [PROPOSED] `TagRequestValidator` shall add an error on item `deviceId` if its value is not null and no non-archived `Device` has that `DeviceId` in an update request.
+
+#### Tag without device
+- **SDS-CFG-58** (FDS-CFG-02.17, 02.18, 02.19, 02.20) [PROPOSED] `Tag.DeviceId` in `src/Scada.Domain/Tags/Tag.cs` shall change from `Guid` to `Guid?`, with `TagDto.DeviceId` following the same type.
+- **SDS-CFG-59** (FDS-CFG-02.17) [PROPOSED] Migration `MakeTagDeviceIdNullable` in `Persistence/Migrations` shall alter the column `DeviceId` of `tags` to allow null, with the foreign key and index of SDS-CFG-31 and 33 kept.
+- **SDS-CFG-60** (FDS-CFG-02.17) [PROPOSED] `POST /api/tags` shall store a new `Tag` with `DeviceId` null, whose `Entity` constructor sets `Id` with `Guid.CreateVersion7`, and return `201` with the `TagDto`.
+- **SDS-CFG-61** (FDS-CFG-02.17) [PROPOSED] `POST /api/tags` shall read and validate its body with `TagRequestValidator` and `ConfigurationMapper` as SDS-CFG-35 does, and ignore a `deviceId` item in the body.
+- **SDS-CFG-62** (FDS-CFG-02.18, 02.19) [PROPOSED] `PUT /api/tags/{tagId}` shall store `DeviceId` as null, or as the given existing device id, so SDS-CFG-40 sets or removes the device with one copy.
+- **SDS-CFG-63** (FDS-CFG-02.20) [PROPOSED] `GET /api/tags` of SDS-CFG-39 shall return tags with `DeviceId` null, because it filters on nothing and joins no `Device`.
+- **SDS-CFG-64** (FDS-CFG-02.21, 07.2) [PROPOSED] The query of SDS-CFG-51 shall compare `Tag.DeviceId == deviceId`, so a tag with `DeviceId` null never enters any configuration document.
+- **SDS-CFG-65** (FDS-CFG-02.19, 02.22) [PROPOSED] `TagRequestValidator` shall add an error on item `deviceId` if an update request has no `deviceId` property, while an explicit null passes.
 
 ### Group 3 — Configuration endpoint and scale
 
@@ -114,7 +124,7 @@ Default values of a new `Device` (`src/Scada.Domain/Devices/Device.cs`):
 Default values of a new `Tag` (`src/Scada.Domain/Tags/Tag.cs`):
 - `Name`: empty string. `Description`: empty string. `TagType`: no initialiser, so the default of the enum type.
 - `DataAccess`: `DataAccess.ReadWrite`. `DataType`: no initialiser, so the default of the enum type.
-- `DeviceId`: no initialiser, so `Guid.Empty`. `Address`: empty string. `EngineeringUnit`: empty string.
+- `DeviceId`: `Guid?`, no initialiser, so null (was `Guid.Empty`, see Q-09). `Address`: empty string. `EngineeringUnit`: empty string.
 - `RawMin`, `RawMax`, `ScaledMin`, `ScaledMax`: null (nullable, no initialiser).
 - `DecimalPlaces`: 2. `ScanRate`: 1000. `Deadband`: 0.0. `IsEnabled`: true.
 
@@ -124,8 +134,11 @@ Test projects [PROPOSED]: `tests/Scada.ManagementService.Tests` (unit, validator
 
 ## Open questions
 - Resolved 2026-12-16 by @ivu in FDS 0.4.0: Q-01 (01.5), Q-02 (05.13), Q-03 (05.8, 05.9), Q-04 (05.11, undefined value is an error), Q-05 (02.14), Q-06 (02.15, tags can move), Q-07 (05.12).
-- **Q-08** [RAISE TO FDS] @ivu — A tag update that leaves out `deviceId` stores the default `Guid.Empty` (02.12, 02.13), which gives the error of 02.16. Default: keep that, so a client always sends `deviceId` on update.
+- ~~**Q-08**~~ Superseded by Q-09: `deviceId` default is now null, not `Guid.Empty`.
+- ~~**Q-09**~~ Resolved 2026-12-20: only an explicit null removes the device, a missing `deviceId` is a configuration error (FDS-CFG-02.22, SDS-CFG-65).
 
 ## Changelog
+- 0.4.0 2026-12-20 @ivu — Owner decision Q-09: missing `deviceId` on update is an error, explicit null removes the device (new 65).
+- 0.3.0 2026-12-20 @ivu — Owner decision: tag without device, new SDS-CFG-58 to 64 for FDS-CFG-02.17 to 02.21, SDS-CFG-49 amended, Q-08 superseded by Q-09.
 - 0.2.0 2026-12-17 @ivu — Follow FDS 0.4.0: Q-01 to Q-07 resolved, new SDS-CFG-28, 48, 49, defaults in Notes, SDS-CFG-24, 27, 36, 43, 55, 56 reworded to one shall in place.
 - 0.1.0 2026-12-16 @ivu — Initial draft: SDS-CFG-01 to 57 in three groups, Q-01 to Q-07.

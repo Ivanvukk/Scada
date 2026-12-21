@@ -108,6 +108,7 @@ export const texts = {
   tagDevice: "Device",
   allDevices: "All devices",
   deviceDeleted: "device deleted",
+  noDevice: "no device",
   noTagStored: "No tag is stored.",
   tagNotFound: "The tag does not exist.",
   deleteTagTitle: "Delete tag",

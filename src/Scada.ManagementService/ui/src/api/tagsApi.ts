@@ -21,6 +21,10 @@ export const getTag = (tagId: string): Promise<ApiResult<TagDto>> => request("GE
 export const createTag = (deviceId: string, input: Omit<TagInput, "deviceId">): Promise<ApiResult<TagDto>> =>
   request("POST", deviceTags(deviceId), input);
 
+// SDS-UI-06, SDS-UI-123 — POST /api/tags for a tag without device
+export const createTagWithoutDevice = (input: Omit<TagInput, "deviceId">): Promise<ApiResult<TagDto>> =>
+  request("POST", tags, input);
+
 // SDS-UI-06 — PUT /api/tags/{tagId}
 export const updateTag = (tagId: string, input: TagInput): Promise<ApiResult<TagDto>> =>
   request("PUT", tag(tagId), input);

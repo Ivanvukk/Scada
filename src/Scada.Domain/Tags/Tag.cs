@@ -59,9 +59,10 @@ public class Tag : Entity
     // Device Association
 
     /// <summary>
-    /// Reference to the device this tag belongs to.
+    /// Reference to the device this tag belongs to, or null for a tag without a device.
     /// </summary>
-    public Guid DeviceId { get; set; }
+    // SDS-CFG-58 — Nullable device reference for tags without a device
+    public Guid? DeviceId { get; set; }
 
     /// <summary>
     /// Device address or register (e.g., "40001" for Modbus).

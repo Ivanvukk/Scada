@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-CFG-09, URS-SYS-23]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
-last_updated: 2026-12-16
+version: 0.6.0
+last_updated: 2026-12-20
 ---
 
 # Device configuration — Functional Design
@@ -57,6 +57,12 @@ Device, Tag, Settings, Tag address, Scan rate, Deadband, Raw and scaled ranges, 
 - **FDS-CFG-02.14** If a client lists the tag configurations of a deleted device by that device, then the ManagementService shall report that the device does not exist.
 - **FDS-CFG-02.15** Where a client updates a tag configuration, the ManagementService shall allow the update to assign the tag to another device.
 - **FDS-CFG-02.16** If a tag configuration update assigns the tag to a device that does not exist or is deleted, then the ManagementService shall report a configuration error.
+- **FDS-CFG-02.17** When a client creates a tag configuration without a device and with valid configuration, the ManagementService shall store it and return the identifier of the new tag.
+- **FDS-CFG-02.18** Where a client updates a tag configuration, the ManagementService shall allow the update to set the device of a tag without a device.
+- **FDS-CFG-02.19** Where a client updates a tag configuration, the ManagementService shall allow the update to remove the device of the tag.
+- **FDS-CFG-02.20** When a client lists tag configurations, the ManagementService shall include the tag configurations without a device.
+- **FDS-CFG-02.21** The ManagementService shall leave a tag configuration without a device out of the configuration document of every device.
+- **FDS-CFG-02.22** If a tag configuration update leaves out the device item, then the ManagementService shall report a configuration error.
 
 ### FDS-CFG-03 Stop and start reading · from URS-DAQ-03
 - **FDS-CFG-03.1** When a client sets the enabled flag of a device configuration to false, the ManagementService shall keep all other items of that device configuration unchanged.
@@ -116,6 +122,8 @@ Device, Tag, Settings, Tag address, Scan rate, Deadband, Raw and scaled ranges, 
 - Resolved 2026-12-16 by @ivu: Q-01 only required items and types are checked (05.5). Q-02 tags of a deleted device are kept (02.9). Q-03 invalid configuration is rejected (05.2). Q-04 device names unique among devices, tag names unique among all tags (05.6, 05.7). Q-05 identifier assigned at creation, never changes, error is "not found" (01.7, 02.10). Q-06 no time limit. Q-07 HTTPS with JSON, paths in the SDS.
 
 ## Changelog
+- 0.6.0 2026-12-20 @ivu — Owner decision (SDS Q-09): only an explicit empty device removes it, a missing device item is an error (02.22).
+- 0.5.0 2026-12-20 @ivu — Owner decision: tags without a device, new 02.17 to 02.21.
 - 0.4.0 2026-12-16 @ivu — Owner answers to SDS questions: 01.5 reworded, new 01.8, 01.9, 02.12 to 02.16, 05.8 to 05.13.
 - 0.3.0 2026-12-16 @ivu — Owner answers: Q-08 resolved (TagService later, out of scope), new 02.11 (tag list includes tags of deleted devices).
 - 0.2.0 2026-12-16 @ivu — Owner answers: Q-01 to Q-07 resolved, 02.8 struck, new 01.7, 02.9, 02.10, 05.5 to 05.7, Q-08, field Terms, alarm configuration out of scope.

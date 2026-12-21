@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, stubFetch } from "./fetchDouble";
-import { createTag, deleteTag, getDeviceTags, getTag, getTags, updateTag } from "./tagsApi";
+import { createTag, createTagWithoutDevice, deleteTag, getDeviceTags, getTag, getTags, updateTag } from "./tagsApi";
 import { deviceId, tag, tagId } from "./testData";
 
 afterEach(() => {
@@ -37,6 +37,22 @@ describe("tagsApi", () => {
 
     expect(await createTag(deviceId, newTag)).toEqual({ kind: "ok", value: tag });
     expect(calls).toMatchObject([{ method: "POST", url: `/api/devices/${deviceId}/tags`, body: newTag }]);
+  });
+
+  it("FDS-UI-06.9, SDS-UI-06, SDS-UI-123 creates a tag without device with POST /api/tags and no deviceId", async () => {
+    const created = { ...tag, deviceId: null };
+    const calls = stubFetch(() => json(201, created));
+
+    expect(await createTagWithoutDevice(newTag)).toEqual({ kind: "ok", value: created });
+    expect(calls).toMatchObject([{ method: "POST", url: "/api/tags", body: newTag }]);
+    expect(calls[0].body).not.toHaveProperty("deviceId");
+  });
+
+  it("FDS-UI-06.10, SDS-UI-06, SDS-UI-126 sends deviceId null in PUT /api/tags/{tagId}", async () => {
+    const calls = stubFetch(() => json(200, { ...tag, deviceId: null }));
+
+    expect(await updateTag(tagId, { ...input, deviceId: null })).toEqual({ kind: "ok", value: { ...tag, deviceId: null } });
+    expect(calls).toMatchObject([{ method: "PUT", url: `/api/tags/${tagId}`, body: { ...input, deviceId: null } }]);
   });
 
   it("FDS-UI-06.4, SDS-UI-06 updates a tag with PUT /api/tags/{tagId}", async () => {

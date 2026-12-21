@@ -34,6 +34,10 @@ function shownValue(tag: TagDto, item: keyof typeof texts.tagItems, devices: Dev
   switch (item) {
     // SDS-UI-107 — Device name, or "device deleted"
     case "deviceId":
+      // SDS-UI-121 — "no device" without a device lookup
+      if (tag.deviceId === null) {
+        return texts.noDevice;
+      }
       return devices === undefined
         ? ""
         : (devices.find((device) => device.id === tag.deviceId)?.name ?? texts.deviceDeleted);

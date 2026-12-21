@@ -14,7 +14,8 @@ export interface DeviceDto {
 // SDS-UI-07 — Tag configuration as sent and returned by the interface
 export interface TagDto {
   id: string;
-  deviceId: string;
+  // SDS-UI-126 — Null for a tag without device
+  deviceId: string | null;
   name: string;
   description: string;
   tagType: number;

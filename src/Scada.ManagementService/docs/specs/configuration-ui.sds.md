@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [configuration-ui.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.9.0
+version: 0.10.0
 last_updated: 2026-12-20
 ---
 
@@ -24,7 +24,7 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 
 ### API client
 - **SDS-UI-05** (FDS-UI-01.1, 02.1, 02.2, 03.2, 03.4, 04.1) [PROPOSED] Module `api/devicesApi.ts` shall call `GET /api/devices`, `GET /api/devices/{deviceId}`, `POST /api/devices`, `PUT /api/devices/{deviceId}`, and `DELETE /api/devices/{deviceId}` with relative URLs.
-- **SDS-UI-06** (FDS-UI-05.1, 05.3, 05.7, 06.2, 06.4, 07.1) [PROPOSED] Module `api/tagsApi.ts` shall call `GET /api/tags`, `GET /api/devices/{deviceId}/tags`, `GET /api/tags/{tagId}`, `POST /api/devices/{deviceId}/tags`, `PUT /api/tags/{tagId}`, and `DELETE /api/tags/{tagId}`.
+- **SDS-UI-06** (FDS-UI-05.1, 05.3, 05.7, 06.2, 06.4, 07.1) [PROPOSED] Module `api/tagsApi.ts` shall call `GET /api/tags`, `GET /api/devices/{deviceId}/tags`, `GET /api/tags/{tagId}`, `POST /api/devices/{deviceId}/tags`, `POST /api/tags`, `PUT /api/tags/{tagId}`, and `DELETE /api/tags/{tagId}`.
 - **SDS-UI-07** (FDS-UI-02.2, 05.3) [PROPOSED] Module `api/types.ts` shall declare `DeviceDto` and `TagDto` with the property names of the interface, with enums as numbers and `settings` as a string.
 - **SDS-UI-08** (FDS-UI-10.1, 10.3, 11.1, 11.2) [PROPOSED] Every API function shall return a result of kind `ok`, `notFound`, `configurationErrors`, `invalid`, `unreachable`, or `serverError`, and never throw for an HTTP status.
 - **SDS-UI-09** (FDS-UI-02.3, 04.2, 05.4, 06.6, 06.8, 07.2) [PROPOSED] The client shall map status `404` to `notFound`.
@@ -106,11 +106,13 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-105** (FDS-UI-05.1) [PROPOSED] `TagListPage` shall show the enabled flag as "Yes" or "No".
 - **SDS-UI-106** (FDS-UI-05.3) [PROPOSED] `TagDetailPage` shall show the tag type, data access, and data type by name, and the enabled flag as "Yes" or "No".
 - **SDS-UI-107** (FDS-UI-05.5, 05.6) [PROPOSED] `TagDetailPage` shall show the device name, looked up in `GET /api/devices`, in place of the device ID, or "device deleted" if absent.
+- **SDS-UI-121** (FDS-UI-05.12) [PROPOSED] `TagDetailPage` shall show "no device" in place of the device name if `deviceId` is null, without a lookup in `GET /api/devices`.
 - **SDS-UI-108** (FDS-UI-05.3) [PROPOSED] `TagDetailPage` shall show label and value in the grid of SDS-UI-89, with the labels from `texts.tagItems`, such as "Scan rate (ms)".
 
 ### Tag screens
 - **SDS-UI-26** (FDS-UI-05.1, 05.2) [PROPOSED] Component `TagListPage` shall load `GET /api/tags` and show each tag with name and enabled flag in a Fluent `DataGrid`, including tags of deleted devices.
-- **SDS-UI-27** (FDS-UI-05.5, 05.6) [PROPOSED] `TagListPage` shall look up the device name of each tag in `GET /api/devices` and show "device deleted" if no device has the `deviceId`.
+- **SDS-UI-27** (FDS-UI-05.5, 05.6) [PROPOSED] `TagListPage` shall look up the device name of each tag with a `deviceId` in `GET /api/devices` and show "device deleted" if no device has it.
+- **SDS-UI-122** (FDS-UI-05.11) [PROPOSED] `TagListPage` shall show "no device" in place of the device name of each tag whose `deviceId` is null.
 - **SDS-UI-28** (FDS-UI-05.7) [PROPOSED] `TagListPage` shall offer a Fluent `Dropdown` as device selector with "All devices" as first and default option, which loads `GET /api/tags`, and each device loads `GET /api/devices/{deviceId}/tags`.
 - **SDS-UI-29** (FDS-UI-05.8) [PROPOSED] `TagListPage` shall sort the loaded tags in the browser by name with an ordinal comparison.
 - **SDS-UI-30** (FDS-UI-05.9) [PROPOSED] `TagListPage` shall show 100 tags per page in the browser with Fluent `Button` controls for previous and next.
@@ -126,7 +128,11 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-112** (FDS-UI-06.1) [PROPOSED] Module `api/enums.ts` shall map each value of `DataType` of `Scada.Domain` to its name in `dataTypeNames`, from 0 Boolean to 8 Json.
 - **SDS-UI-113** (FDS-UI-06.1, 06.5, 09.1) [PROPOSED] Component `TagForm` on route `/tags/new` shall offer a `Field` with `Input` for every other tag item than SDS-UI-114 names, a device `Dropdown`, and a `Checkbox` for `isEnabled`.
 - **SDS-UI-114** (FDS-UI-06.1) [PROPOSED] `TagForm` shall offer tag type, data access, and data type as Fluent `Dropdown`s of the names in `tagTypeNames`, `dataAccessNames`, and `dataTypeNames` and send the number.
-- **SDS-UI-115** (FDS-UI-06.2) [PROPOSED] If no device is selected, then `TagForm` shall still send the create request and show the result of the interface.
+- ~~**SDS-UI-115**~~ Struck 2026-12-20: create without device no longer uses the device path, replaced by SDS-UI-123.
+- **SDS-UI-123** (FDS-UI-06.9) [PROPOSED] If no device is selected, then `TagForm` shall call `createTagWithoutDevice` of `api/tagsApi.ts`, which sends `POST /api/tags` without `deviceId`.
+- **SDS-UI-124** (FDS-UI-06.10, 06.5) [PROPOSED] `TagForm` shall send `deviceId: null` in `PUT /api/tags/{tagId}` if no device is selected.
+- **SDS-UI-125** (FDS-UI-06.10, 06.5) [PROPOSED] The device `Dropdown` of `TagForm` shall offer "no device" as its first option, selected for a stored `deviceId` of null.
+- **SDS-UI-126** (FDS-UI-05.11, 05.12, 06.9) [PROPOSED] `TagDto.deviceId` in `api/types.ts`, and with it `TagInput.deviceId`, shall be `string | null`.
 - **SDS-UI-116** (FDS-UI-06.8) [PROPOSED] `TagForm` shall show `texts.tagNotFound` if `GET /api/tags/{tagId}` or `PUT /api/tags/{tagId}` returns `notFound`.
 - **SDS-UI-117** (FDS-UI-06.1) [PROPOSED] `TagForm` shall give `PageHeader` the title "New tag" or "Edit tag" and no actions.
 - **SDS-UI-118** (FDS-UI-06.1) [PROPOSED] `TagForm` shall lay out its fields in one column of at most 640 px with a gap of `spacingVerticalM`.
@@ -197,3 +203,4 @@ type ApiResult<T> =
 - 0.7.0 2026-12-18 @ivu — Owner decision: OPC UA settings form with InfoLabel help (SDS-UI-95 to 102), 84 amended to the types without a form.
 - 0.8.0 2026-12-20 @ivu — Owner decisions for tags: SDS-UI-28 "All devices" default, 40 test-only, new 103 to 109 (headers, readable values, Cancel).
 - 0.9.0 2026-12-20 @ivu — Owner decisions for TagForm: SDS-UI-33 struck, new 110 to 120 (enum names, Dropdowns, no device required, tag not found per FDS-UI-06.8, layout, null numbers). SDS-UI-09 also cites 06.8.
+- 0.10.0 2026-12-20 @ivu — Owner decision: tag without device, SDS-UI-115 struck, new SDS-UI-121 to 126, SDS-UI-06 and 27 amended.

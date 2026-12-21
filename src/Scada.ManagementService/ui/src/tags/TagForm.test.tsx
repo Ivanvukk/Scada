@@ -68,7 +68,11 @@ describe("TagForm", () => {
     expect(input(labels.isEnabled).type).toBe("checkbox");
     expect(input(labels.isEnabled).closest(".fui-Checkbox")).not.toBeNull();
     fireEvent.click(deviceSelector());
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Press 1", "Press 2"]);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+      texts.noDevice,
+      "Press 1",
+      "Press 2",
+    ]);
   });
 
   it("FDS-UI-06.2, SDS-UI-34 posts the new tag to the selected device and shows the stored tag", async () => {
@@ -290,18 +294,93 @@ describe("TagForm", () => {
     expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ tagType: 3, dataAccess: 2, dataType: 8 });
   });
 
-  it("FDS-UI-06.2, SDS-UI-115 sends the create request without a selected device and shows the result", async () => {
+  it("FDS-UI-06.9, SDS-UI-123, SDS-UI-125 posts a new tag without a selected device to POST /api/tags without deviceId", async () => {
+    const created = { ...tag, deviceId: null };
     const calls = stubRoutes({
       "GET /api/devices": () => json(200, [device]),
-      "POST /api/devices//tags": () => json(404, {}),
+      "POST /api/tags": () => json(201, created),
+    });
+    const router = renderAt("/tags/new");
+    await screen.findByRole("heading", { level: 1, name: texts.tagNew });
+    expect(deviceSelector().textContent).toBe(texts.noDevice);
+
+    type(labels.name, tag.name);
+    save();
+
+    expect(await screen.findByRole("heading", { level: 1, name: tag.name })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/tags/${tagId}`);
+    const posts = calls.filter((call) => call.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe("/api/tags");
+    expect(posts[0].body).not.toHaveProperty("deviceId");
+    expect(posts[0].body).toMatchObject({ name: tag.name });
+  });
+
+  it("FDS-UI-06.9, SDS-UI-123, SDS-UI-125 posts to POST /api/tags when no device is chosen again after a device", async () => {
+    const calls = stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      "POST /api/tags": () => json(422, { errors: { name: ["The item is required."] } }),
     });
     renderAt("/tags/new");
-    await screen.findByRole("heading", { level: 1, name: texts.tagNew });
+    await selectDevice(device.name);
+    await selectDevice(texts.noDevice);
 
     save();
 
-    expect(await screen.findByText(texts.deviceNotFound)).toBeTruthy();
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    await screen.findByText(texts.configurationError("name", "The item is required."));
+    expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual(["/api/tags"]);
+  });
+
+  it("FDS-UI-06.5, FDS-UI-06.10, SDS-UI-125 offers no device first and selects it for a stored deviceId of null", async () => {
+    stubRoutes({
+      "GET /api/devices": () => json(200, [device, otherDevice]),
+      [`GET /api/tags/${tagId}`]: () => json(200, { ...tag, deviceId: null }),
+    });
+
+    renderAt(`/tags/${tagId}/edit`);
+
+    await waitFor(() => expect(input(labels.name).value).toBe(tag.name));
+    expect(deviceSelector().textContent).toBe(texts.noDevice);
+    fireEvent.click(deviceSelector());
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([texts.noDevice, "Press 1", "Press 2"]);
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+    expect(texts.noDevice).toBe("no device");
+  });
+
+  it("FDS-UI-06.10, FDS-UI-06.5, SDS-UI-124 puts deviceId null when no device is selected on edit", async () => {
+    const calls = stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      [`GET /api/tags/${tagId}`]: () => json(200, tag),
+      [`PUT /api/tags/${tagId}`]: () => json(200, { ...tag, deviceId: null }),
+    });
+    renderAt(`/tags/${tagId}/edit`);
+    await waitFor(() => expect(deviceSelector().textContent).toBe(device.name));
+
+    await selectDevice(texts.noDevice);
+    save();
+
+    expect(await screen.findByRole("heading", { level: 1, name: tag.name })).toBeTruthy();
+    const puts = calls.filter((call) => call.method === "PUT");
+    expect(puts).toEqual([expect.objectContaining({ url: `/api/tags/${tagId}`, body: { ...stored, deviceId: null } })]);
+  });
+
+  it("FDS-UI-06.10, SDS-UI-124 keeps sending deviceId null for a stored tag without device", async () => {
+    const calls = stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      [`GET /api/tags/${tagId}`]: () => json(200, { ...tag, deviceId: null }),
+      [`PUT /api/tags/${tagId}`]: () => json(200, { ...tag, deviceId: null, isEnabled: false }),
+    });
+    renderAt(`/tags/${tagId}/edit`);
+    await waitFor(() => expect(input(labels.name).value).toBe(tag.name));
+
+    fireEvent.click(input(labels.isEnabled));
+    save();
+
+    await waitFor(() => expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1));
+    const put = calls.find((call) => call.method === "PUT")!;
+    expect(put.body).toHaveProperty("deviceId", null);
+    expect(put.body).toEqual({ ...stored, deviceId: null, isEnabled: false });
   });
 
   it("FDS-UI-06.8, SDS-UI-116 shows that the tag does not exist when the edit load is notFound", async () => {

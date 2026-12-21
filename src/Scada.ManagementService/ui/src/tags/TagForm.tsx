@@ -14,7 +14,7 @@ import { useNavigate, useParams } from "react-router";
 import type { ApiResult } from "../api/apiResult";
 import { getDevices } from "../api/devicesApi";
 import { dataAccessNames, dataTypeNames, tagTypeNames } from "../api/enums";
-import { createTag, getTag, updateTag, type TagInput } from "../api/tagsApi";
+import { createTag, createTagWithoutDevice, getTag, updateTag, type TagInput } from "../api/tagsApi";
 import type { DeviceDto, TagDto } from "../api/types";
 import { ErrorSummary } from "../errors/ErrorSummary";
 import { FieldError } from "../errors/FieldError";
@@ -79,7 +79,7 @@ const enumNames: Partial<Record<NumberItem, Readonly<Record<number, string>>>> =
   dataType: dataTypeNames,
 };
 
-/** Input state of the tag form: entered texts, the chosen device, and the enabled flag. */
+/** Input state of the tag form: entered texts, the chosen device ("" for no device), and the enabled flag. */
 type TagFormValues = Record<TextItem | NumberItem, string> & { deviceId: string; isEnabled: boolean };
 
 /** Tag body as sent: an empty or unreadable number is sent as null for the interface to report. */
@@ -106,7 +106,8 @@ const emptyValues: TagFormValues = {
 
 // SDS-UI-35 — Fill every input from the stored tag
 function toValues(tag: TagDto): TagFormValues {
-  const values = { ...emptyValues, deviceId: tag.deviceId, isEnabled: tag.isEnabled };
+  // SDS-UI-125 — A stored deviceId of null selects "no device"
+  const values = { ...emptyValues, deviceId: tag.deviceId ?? "", isEnabled: tag.isEnabled };
   for (const item of inputItems) {
     const value = tag[item];
     values[item] = value === null ? "" : String(value);
@@ -116,7 +117,9 @@ function toValues(tag: TagDto): TagFormValues {
 
 // SDS-UI-120 — Empty or unreadable numbers are sent as null
 function toBody(values: TagFormValues): TagBody {
-  const body = { deviceId: values.deviceId, isEnabled: values.isEnabled } as Record<string, unknown>;
+  // SDS-UI-124 — "no device" is sent as deviceId null
+  const deviceId = values.deviceId === "" ? null : values.deviceId;
+  const body = { deviceId, isEnabled: values.isEnabled } as Record<string, unknown>;
   for (const item of inputItems) {
     const text = values[item];
     body[item] = textItems.has(item) ? text : text === "" ? null : Number(text);
@@ -192,9 +195,10 @@ export function TagForm() {
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (tagId === undefined) {
-      // SDS-UI-34, SDS-UI-115 — POST the new tag, also without a device
       const { deviceId, ...body } = toBody(values);
-      showResult(await createTag(deviceId, body as Omit<TagInput, "deviceId">));
+      const input = body as Omit<TagInput, "deviceId">;
+      // SDS-UI-34, SDS-UI-123 — POST to the device, or without device
+      showResult(deviceId === null ? await createTagWithoutDevice(input) : await createTag(deviceId, input));
     } else if (loaded !== undefined) {
       // SDS-UI-36 — PUT every item of the loaded TagDto with deviceId
       const { id: _id, ...stored } = loaded;
@@ -205,7 +209,8 @@ export function TagForm() {
   const setItem = <K extends keyof TagFormValues>(item: K, value: TagFormValues[K]) =>
     setValues((current) => ({ ...current, [item]: value }));
 
-  const deviceName = devices.find((device) => device.id === values.deviceId)?.name ?? "";
+  const deviceName =
+    values.deviceId === "" ? texts.noDevice : (devices.find((device) => device.id === values.deviceId)?.name ?? "");
 
   return (
     <PageStack>
@@ -238,9 +243,13 @@ export function TagForm() {
             <FieldError name="deviceId" label={texts.tagItems.deviceId} errors={errors}>
               <Dropdown
                 value={deviceName}
-                selectedOptions={values.deviceId === "" ? [] : [values.deviceId]}
+                selectedOptions={[values.deviceId]}
                 onOptionSelect={(_, data) => setItem("deviceId", data.optionValue ?? "")}
               >
+                {
+                  // SDS-UI-125 — "no device" as first option
+                  <Option value="">{texts.noDevice}</Option>
+                }
                 {devices.map((device) => (
                   <Option key={device.id} value={device.id}>
                     {device.name}

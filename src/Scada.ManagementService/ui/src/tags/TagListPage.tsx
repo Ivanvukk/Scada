@@ -104,8 +104,12 @@ export function TagListPage() {
       createTableColumn<TagDto>({
         columnId: "device",
         renderHeaderCell: () => texts.tagDevice,
-        // SDS-UI-27 — Device name, or "device deleted"
-        renderCell: (tag) => deviceNames.get(tag.deviceId) ?? texts.deviceDeleted,
+        renderCell: (tag) =>
+          // SDS-UI-122 — "no device" for a tag without device
+          tag.deviceId === null
+            ? texts.noDevice
+            : // SDS-UI-27 — Device name, or "device deleted"
+              (deviceNames.get(tag.deviceId) ?? texts.deviceDeleted),
       }),
       createTableColumn<TagDto>({
         columnId: "isEnabled",
