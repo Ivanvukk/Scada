@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { getDevice } from "../api/devicesApi";
 import type { DeviceDto } from "../api/types";
+import { useApiLoad } from "../api/useApiLoad";
 import { UnreachableBanner } from "../errors/UnreachableBanner";
 import { useResultFeedback } from "../errors/useResultFeedback";
 import { PageHeader, PageStack } from "../PageHeader";
@@ -24,27 +25,26 @@ export function DeviceDetailPage() {
   const [device, setDevice] = useState<DeviceDto | undefined>(undefined);
   const [notFound, setNotFound] = useState(false);
 
+  // SDS-UI-18, SDS-UI-130 — Load GET /api/devices/{deviceId}, unless the save returned it
+  const { result } = useApiLoad(() => (saved?.id === deviceId ? undefined : getDevice(deviceId)), [deviceId, saved]);
+
   useEffect(() => {
     // SDS-UI-20, SDS-UI-22 — Show the DeviceDto that the save returned
     if (saved?.id === deviceId) {
       setDevice(saved);
+    }
+  }, [deviceId, saved]);
+
+  useEffect(() => {
+    if (result === undefined) {
       return;
     }
-    let active = true;
-    void getDevice(deviceId).then((result) => {
-      if (!active) {
-        return;
-      }
-      report(result);
-      if (result.kind === "ok") {
-        setDevice(result.value);
-      }
-      setNotFound(result.kind === "notFound");
-    });
-    return () => {
-      active = false;
-    };
-  }, [deviceId, saved, report]);
+    report(result);
+    if (result.kind === "ok") {
+      setDevice(result.value);
+    }
+    setNotFound(result.kind === "notFound");
+  }, [result, report]);
 
   return (
     <PageStack>

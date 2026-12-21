@@ -264,3 +264,34 @@ describe("TagListPage", () => {
     expect(await screen.findByText(texts.configurationUnreachable)).toBeTruthy();
   });
 });
+
+describe("TagListPage device change", () => {
+  it("FDS-UI-05.7, SDS-UI-127, SDS-UI-128 keeps the tags of the selected device when a late answer for the previous selection arrives", async () => {
+    const otherTag = { ...named("PRESS_2_TEMP", 2), deviceId: otherDevice.id };
+    let answerAll: (response: Response) => void = () => {};
+    stubRoutes({ "GET /api/devices": () => json(200, [device, otherDevice]) });
+    const routed = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) =>
+        url === "/api/tags"
+          ? new Promise<Response>((resolve) => {
+              answerAll = resolve;
+            })
+          : url === `/api/devices/${otherDevice.id}/tags`
+            ? Promise.resolve(json(200, [otherTag]))
+            : routed(url, init),
+      ),
+    );
+    renderAt("/tags");
+
+    fireEvent.click(screen.getByRole("combobox", { name: texts.tagDevice }));
+    fireEvent.click(await screen.findByRole("option", { name: "Press 2" }));
+    expect(await shownNames()).toEqual(["PRESS_2_TEMP"]);
+
+    answerAll(json(200, [tag, otherTag]));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(await shownNames()).toEqual(["PRESS_2_TEMP"]);
+  });
+});

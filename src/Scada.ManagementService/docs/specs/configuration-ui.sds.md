@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [configuration-ui.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.10.0
-last_updated: 2026-12-20
+version: 0.12.0
+last_updated: 2026-12-21
 ---
 
 # Configuration UI — Software Design
@@ -33,6 +33,7 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-12** (FDS-UI-11.1) [PROPOSED] The client shall map a rejected `fetch` call, which means no response, to `unreachable`.
 - **SDS-UI-56** (FDS-UI-11.2, 11.3) [PROPOSED] The client shall map a status from `500` to `599`, and any other status that no other line maps, to `serverError`.
 - **SDS-UI-13** (FDS-UI-02.4, 05.5) [PROPOSED] Module `api/enums.ts` shall map each integer value of `DeviceType` to its name, mirroring the enum of `Scada.Domain`.
+- **SDS-UI-127** (FDS-UI-02.2, 03.3, 05.1, 05.3, 05.5, 05.7, 06.3, 06.5) Hook `useApiLoad(fetcher, deps)` in `api/useApiLoad.ts` shall return `{ result, reload }`, fetch on each `deps` change unless the fetcher returns `undefined`, and ignore a response superseded by a newer request or unmount.
 
 ### Device screens
 - **SDS-UI-14** (FDS-UI-02.1, 02.4) [PROPOSED] Component `DeviceListPage` shall load `GET /api/devices` and show each device with name, device type name, and enabled flag as "Yes" or "No" in a Fluent `DataGrid`.
@@ -142,6 +143,9 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-38** (FDS-UI-07.1, 07.4) [PROPOSED] After the Process engineer confirms in `ConfirmDialog`, which names the tag, `TagListPage` shall send `DELETE /api/tags/{tagId}` and reload the list.
 - **SDS-UI-39** (FDS-UI-07.2) [PROPOSED] `TagListPage` shall show the text that the tag does not exist if the delete result is `notFound`.
 - **SDS-UI-40** (FDS-UI-07.3) [PROPOSED] A device delete in `DeviceListPage` shall send no tag request, so `TagListPage` keeps showing the tags from `GET /api/tags` (verified by test only).
+- **SDS-UI-128** (FDS-UI-05.1, 05.7) `TagListPage` shall load the tags of SDS-UI-26 and SDS-UI-28 with `useApiLoad`, with the selected device as a dependency.
+- **SDS-UI-129** (FDS-UI-05.5, 06.5) `TagListPage` and `TagForm` shall load `GET /api/devices` for the device names and the device selector with `useApiLoad`.
+- **SDS-UI-130** (FDS-UI-02.2, 03.3, 05.3, 06.3) `DeviceForm`, `TagForm`, `DeviceDetailPage`, and `TagDetailPage` shall load their item by id with `useApiLoad`, with the route id as a dependency.
 
 ### Errors
 - **SDS-UI-41** (FDS-UI-10.1) [PROPOSED] Component `ErrorSummary` shall list every message of a `configurationErrors` result above the form in a Fluent `MessageBar` of intent `error`.
@@ -204,3 +208,5 @@ type ApiResult<T> =
 - 0.8.0 2026-12-20 @ivu — Owner decisions for tags: SDS-UI-28 "All devices" default, 40 test-only, new 103 to 109 (headers, readable values, Cancel).
 - 0.9.0 2026-12-20 @ivu — Owner decisions for TagForm: SDS-UI-33 struck, new 110 to 120 (enum names, Dropdowns, no device required, tag not found per FDS-UI-06.8, layout, null numbers). SDS-UI-09 also cites 06.8.
 - 0.10.0 2026-12-20 @ivu — Owner decision: tag without device, SDS-UI-115 struck, new SDS-UI-121 to 126, SDS-UI-06 and 27 amended.
+- 0.11.0 2026-12-21 @ivu — Owner decision 2026-12-21, architecture review A15: new SDS-UI-127 to 130 (`useApiLoad` hook and its use in the loads).
+- 0.12.0 2026-12-21 @ivu — Implementation details from the architecture-review runs, owner decision 2026-12-21 (127).

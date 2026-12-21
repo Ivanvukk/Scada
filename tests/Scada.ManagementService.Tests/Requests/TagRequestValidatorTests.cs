@@ -45,7 +45,7 @@ public sealed class TagRequestValidatorTests
         var errors = Check("""{ "description": "no required items" }""");
 
         Assert.Equal(["address", "dataType", "name", "tagType"], errors.Keys.Order(StringComparer.Ordinal));
-        Assert.All(errors.Values, messages => Assert.Equal([DeviceRequestValidator.Required], messages));
+        Assert.All(errors.Values, messages => Assert.Equal([JsonItemChecks.Required], messages));
     }
 
     [Theory]

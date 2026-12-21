@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [device-configuration.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.6.0
+version: 0.7.0
 last_updated: 2026-12-21
 ---
 
@@ -55,6 +55,8 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-26** (FDS-CFG-05.6, 05.12, 05.13) [PROPOSED] `DeviceRequestValidator` shall add an error on item `name` if a non-archived `Device` with another `Id` has a name that is equal by ordinal comparison.
 - **SDS-CFG-27** (FDS-CFG-05.6, 05.12, 05.13) [PROPOSED] The table `devices` shall have a case-sensitive unique index on `Name` filtered by `"ArchivedAt" IS NULL`, so a violation is reported as the error of SDS-CFG-26.
 - **SDS-CFG-28** (FDS-CFG-01.9) [PROPOSED] `ConfigurationMapper` shall build a `Device` from a new instance and copy only the items present in the request, so omitted items hold the defaults of the Notes.
+- **SDS-CFG-70** (FDS-CFG-05.1, 05.5, 05.10, 05.11) The JSON item checks for presence, JSON type, and `Enum.IsDefined` shall be internal static methods of `Requests/JsonItemChecks.cs`, used by `DeviceRequestValidator` and `TagRequestValidator`.
+- **SDS-CFG-71** (FDS-CFG-01.6, 02.6, 05.2, 05.6, 05.7, 05.12, 07.5) The results `Unprocessable`, `DeviceNotFound`, and the name-conflict mapping shall be internal static members of `Endpoints/ConfigurationResults.cs`, used by the device, tag, and configuration endpoints.
 
 ### Group 2 — Tag CRUD
 
@@ -80,7 +82,7 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-44** (FDS-CFG-04.2) [PROPOSED] The tag enabled handler shall change only `IsEnabled` and `UpdatedAt`.
 
 #### Tag configuration errors
-- **SDS-CFG-45** (FDS-CFG-05.1, 05.5, 05.9, 05.10, 05.11) [PROPOSED] `TagRequestValidator` shall check only that `name`, `tagType`, `dataType`, and `address` are present, each item has its JSON type, and each enumeration item passes `Enum.IsDefined`.
+- **SDS-CFG-45** (FDS-CFG-05.1, 05.5, 05.9, 05.10, 05.11) `TagRequestValidator` shall check only that `name`, `tagType`, `dataType`, and `address` are present, each item has its JSON type, each enumeration item passes `Enum.IsDefined`, and `deviceId` is validated on update only.
 - **SDS-CFG-46** (FDS-CFG-05.7, 05.12) [PROPOSED] `TagRequestValidator` shall add an error on item `name` if any `Tag` with another `Id` has a name that is equal by ordinal comparison, whatever the state of its device.
 - **SDS-CFG-47** (FDS-CFG-05.7, 05.12) [PROPOSED] A unique-index violation of SDS-CFG-32 shall give the error of SDS-CFG-46.
 - **SDS-CFG-48** (FDS-CFG-02.13) [PROPOSED] `ConfigurationMapper` shall build a `Tag` from a new instance and copy only the items present in the request, so omitted items hold the defaults of the Notes.
@@ -93,22 +95,22 @@ ManagementService [PROPOSED] is a new ASP.NET Core minimal-API project (`src/Sca
 - **SDS-CFG-61** (FDS-CFG-02.17) [PROPOSED] `POST /api/tags` shall read and validate its body with `TagRequestValidator` and `ConfigurationMapper` as SDS-CFG-35 does, and ignore a `deviceId` item in the body.
 - **SDS-CFG-62** (FDS-CFG-02.18, 02.19) [PROPOSED] `PUT /api/tags/{tagId}` shall store `DeviceId` as null, or as the given existing device id, so SDS-CFG-40 sets or removes the device with one copy.
 - **SDS-CFG-63** (FDS-CFG-02.20) [PROPOSED] `GET /api/tags` of SDS-CFG-39 shall return tags with `DeviceId` null, because it filters on nothing and joins no `Device`.
-- **SDS-CFG-64** (FDS-CFG-02.21, 07.2) [PROPOSED] The query of SDS-CFG-51 shall compare `Tag.DeviceId == deviceId`, so a tag with `DeviceId` null never enters any configuration document.
+- **SDS-CFG-64** (FDS-CFG-02.21, 07.2) The query of SDS-CFG-51 shall compare `Tag.DeviceId == deviceId`, so a tag with `DeviceId` null never enters any configuration document.
 - **SDS-CFG-65** (FDS-CFG-02.19, 02.22) [PROPOSED] `TagRequestValidator` shall add an error on item `deviceId` if an update request has no `deviceId` property, while an explicit null passes.
 
 ### Group 3 — Configuration endpoint and scale
 
 #### Configuration endpoint
-- **SDS-CFG-50** (FDS-CFG-07.1) [PROPOSED] `GET /api/devices/{deviceId:guid}/configuration` shall be mapped as a minimal-API route in `Endpoints/ConfigurationEndpoint.cs`.
-- **SDS-CFG-51** (FDS-CFG-07.2) [PROPOSED] Record `ConfigurationDocument(DeviceDto Device, IReadOnlyList<TagDto> Tags)` shall be returned with the device and all tags whose `DeviceId` equals the route value.
-- **SDS-CFG-52** (FDS-CFG-07.3) [PROPOSED] The document shall contain disabled devices and disabled tags with `isEnabled` set from `Device.IsEnabled` and `Tag.IsEnabled`.
-- **SDS-CFG-53** (FDS-CFG-07.4) [PROPOSED] The document shall be serialized with `DeviceDto`, `TagDto`, and the options of SDS-CFG-03, so it parses into `Device` and `Tag` with `JsonSerializerDefaults.Web` as in `ManagementServiceConfigurationProvider`.
-- **SDS-CFG-54** (FDS-CFG-07.5) [PROPOSED] The endpoint shall return `404` with a `ProblemDetails` body if the device is missing or archived.
-- **SDS-CFG-55** (FDS-CFG-07.6) [PROPOSED] The endpoint shall read from the database on every call, so no cache is used.
+- **SDS-CFG-50** (FDS-CFG-07.1) `GET /api/devices/{deviceId:guid}/configuration` shall be mapped as a minimal-API route in `Endpoints/ConfigurationEndpoint.cs`.
+- **SDS-CFG-51** (FDS-CFG-07.2) Record `ConfigurationDocument(DeviceDto Device, IReadOnlyList<TagDto> Tags)` shall be returned with the device and all tags whose `DeviceId` equals the route value.
+- **SDS-CFG-52** (FDS-CFG-07.3) The document shall contain disabled devices and disabled tags with `isEnabled` set from `Device.IsEnabled` and `Tag.IsEnabled`.
+- **SDS-CFG-53** (FDS-CFG-07.4) The document shall be serialized with `DeviceDto`, `TagDto`, and the options of SDS-CFG-03, so it parses into `Device` and `Tag` with `JsonSerializerDefaults.Web` as in `ManagementServiceConfigurationProvider`.
+- **SDS-CFG-54** (FDS-CFG-07.5) The endpoint shall return `404` with a `ProblemDetails` body if the device is missing or archived.
+- **SDS-CFG-55** (FDS-CFG-07.6) The endpoint shall read from the database on every call, so no cache is used.
 
 #### Scale
-- **SDS-CFG-56** (FDS-CFG-08.1) [PROPOSED] The service shall enforce no count limit on devices or tags, with the indexes of SDS-CFG-27, 32, and 33 serving the name checks and the tag queries.
-- **SDS-CFG-57** (FDS-CFG-08.2) [PROPOSED] The endpoint shall load the tags with one `AsNoTracking` query projected to `TagDto` with `Select`, so no change tracking cost grows with the tag count.
+- **SDS-CFG-56** (FDS-CFG-08.1) The service shall enforce no count limit on devices or tags, with the indexes of SDS-CFG-27, 32, and 33 serving the name checks and the tag queries.
+- **SDS-CFG-57** (FDS-CFG-08.2) The endpoint shall load the tags with one `AsNoTracking` query projected to `TagDto` with `Select`, so no change tracking cost grows with the tag count.
 
 ## Notes
 
@@ -142,6 +144,7 @@ Test projects [PROPOSED]: `tests/Scada.ManagementService.Tests` (unit, validator
 - ~~**Q-09**~~ Resolved 2026-12-20: only an explicit null removes the device, a missing `deviceId` is a configuration error (FDS-CFG-02.22, SDS-CFG-65).
 
 ## Changelog
+- 0.7.0 2026-12-21 @ivu — Owner decision 2026-12-21, architecture review: new SDS-CFG-70, 71 (shared checks and results), SDS-CFG-45 states `deviceId` on update only, `[PROPOSED]` dropped on 50 to 57 and 64.
 - 0.6.0 2026-12-21 @ivu — Owner decision: device and tag updates return `200` with the stored DTO, as the UI expects (new 68, 69).
 - 0.5.0 2026-12-21 @ivu — Owner decision: `tags` created with nullable `DeviceId` (34 and 59 struck, new 66), 10 struck (new 67, `InitialCreate` creates `devices` only).
 - 0.4.0 2026-12-20 @ivu — Owner decision Q-09: missing `deviceId` on update is an error, explicit null removes the device (new 65).

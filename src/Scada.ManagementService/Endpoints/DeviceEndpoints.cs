@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Scada.ManagementService.Contracts;
 using Scada.ManagementService.Persistence;
 using Scada.ManagementService.Requests;
@@ -38,7 +37,7 @@ internal static class DeviceEndpoints
         // SDS-CFG-25 — 422 before any entity changes
         if (!errors.IsEmpty)
         {
-            return Unprocessable(errors);
+            return ConfigurationResults.Unprocessable(errors);
         }
 
         var device = ConfigurationMapper.ToDevice(body);
@@ -55,7 +54,7 @@ internal static class DeviceEndpoints
     private static async Task<IResult> GetAsync(Guid deviceId, ManagementDbContext db, CancellationToken cancellationToken)
     {
         var device = await db.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
-        return device is null ? DeviceNotFound(deviceId) : TypedResults.Ok(ConfigurationMapper.ToDto(device));
+        return device is null ? ConfigurationResults.DeviceNotFound(deviceId) : TypedResults.Ok(ConfigurationMapper.ToDto(device));
     }
 
     // SDS-CFG-16 — Every device the query filter lets through
@@ -83,7 +82,7 @@ internal static class DeviceEndpoints
         var stored = await db.Devices.FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
         if (stored is null)
         {
-            return DeviceNotFound(deviceId);
+            return ConfigurationResults.DeviceNotFound(deviceId);
         }
 
         var body = await ConfigurationRequestReader.ReadAsync(request, cancellationToken);
@@ -96,7 +95,7 @@ internal static class DeviceEndpoints
         // SDS-CFG-25 — 422 before any entity changes
         if (!errors.IsEmpty)
         {
-            return Unprocessable(errors);
+            return ConfigurationResults.Unprocessable(errors);
         }
 
         ConfigurationMapper.CopyConfiguration(ConfigurationMapper.ToDevice(body), stored);
@@ -117,7 +116,7 @@ internal static class DeviceEndpoints
         var stored = await db.Devices.FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
         if (stored is null)
         {
-            return DeviceNotFound(deviceId);
+            return ConfigurationResults.DeviceNotFound(deviceId);
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -139,7 +138,7 @@ internal static class DeviceEndpoints
         var stored = await db.Devices.FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
         if (stored is null)
         {
-            return DeviceNotFound(deviceId);
+            return ConfigurationResults.DeviceNotFound(deviceId);
         }
 
         stored.IsEnabled = body.IsEnabled;
@@ -157,26 +156,10 @@ internal static class DeviceEndpoints
             await db.SaveChangesAsync(cancellationToken);
             return null;
         }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        catch (DbUpdateException exception) when (ConfigurationResults.NameConflict(
+            exception, DeviceConfiguration.NameIndex, DeviceItems.Name, DeviceRequestValidator.NameTaken) is { } errors)
         {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: DeviceConfiguration.NameIndex,
-        })
-        {
-            var errors = new ConfigurationErrors();
-            errors.Add(DeviceItems.Name, DeviceRequestValidator.NameTaken);
-            return Unprocessable(errors);
+            return ConfigurationResults.Unprocessable(errors);
         }
     }
-
-    // SDS-CFG-23 — Errors listed in ValidationProblemDetails with status 422
-    internal static IResult Unprocessable(ConfigurationErrors errors) =>
-        Results.ValidationProblem(errors.ToDictionary(), statusCode: StatusCodes.Status422UnprocessableEntity);
-
-    // SDS-CFG-19 — 404 ProblemDetails for a missing or archived device
-    internal static IResult DeviceNotFound(Guid deviceId) =>
-        TypedResults.Problem(
-            statusCode: StatusCodes.Status404NotFound,
-            title: "Device not found",
-            detail: $"No device with id {deviceId} exists.");
 }

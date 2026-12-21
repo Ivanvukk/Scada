@@ -24,7 +24,7 @@ internal static class ConfigurationEndpoint
         var device = await db.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
         if (device is null)
         {
-            return DeviceEndpoints.DeviceNotFound(deviceId);
+            return ConfigurationResults.DeviceNotFound(deviceId);
         }
 
         // SDS-CFG-56, SDS-CFG-57, SDS-CFG-64 — One untracked projected query, null-device tags never match

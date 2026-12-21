@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.ManagementService.Contracts;
+using Scada.ManagementService.Endpoints;
 using Scada.ManagementService.IntegrationTests.Rig;
 using Scada.ManagementService.Persistence;
 using Scada.ManagementService.Requests;
@@ -132,7 +134,7 @@ public sealed class TagRequestValidatorTests(PostgresFixture postgres) : IAsyncL
         await StoreTagAsync(name);
 
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => StoreTagAsync(name));
-        var errors = TagRequestValidator.NameConflict(exception)!.ToDictionary();
+        var errors = ConfigurationResults.NameConflict(exception, TagConfiguration.NameIndex, TagItems.Name, TagRequestValidator.NameTaken)!.ToDictionary();
 
         Assert.Equal(["name"], errors.Keys);
         Assert.Equal([TagRequestValidator.NameTaken], errors["name"]);
@@ -144,7 +146,7 @@ public sealed class TagRequestValidatorTests(PostgresFixture postgres) : IAsyncL
     {
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => StoreTagAsync(UniqueName(), Guid.NewGuid()));
 
-        Assert.Null(TagRequestValidator.NameConflict(exception));
+        Assert.Null(ConfigurationResults.NameConflict(exception, TagConfiguration.NameIndex, TagItems.Name, TagRequestValidator.NameTaken));
     }
 
     [Fact]
@@ -209,7 +211,7 @@ public sealed class TagRequestValidatorTests(PostgresFixture postgres) : IAsyncL
         var errors = (await ValidateAsync(Body(tag.Name), tag.Id)).ToDictionary();
 
         Assert.Equal(["deviceId"], errors.Keys);
-        Assert.Equal([DeviceRequestValidator.Required], errors["deviceId"]);
+        Assert.Equal([JsonItemChecks.Required], errors["deviceId"]);
     }
 
     [Fact]

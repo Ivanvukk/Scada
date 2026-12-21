@@ -1,11 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Scada.Domain.Tags;
 using Scada.ManagementService.Contracts;
 using Scada.ManagementService.Persistence;
-using static Scada.ManagementService.Requests.DeviceRequestValidator;
+using static Scada.ManagementService.Requests.JsonItemChecks;
 
 namespace Scada.ManagementService.Requests;
 
@@ -38,26 +37,6 @@ internal sealed class TagRequestValidator(ManagementDbContext db)
             await CheckDeviceAsync(body, errors, cancellationToken);
         }
 
-        return errors;
-    }
-
-    /// <summary>
-    /// The name error of a save that violated the unique index on tag names, or null for any other failure.
-    /// </summary>
-    // SDS-CFG-47 — Tag name index violation as the name error
-    public static ConfigurationErrors? NameConflict(DbUpdateException exception)
-    {
-        if (exception.InnerException is not PostgresException
-            {
-                SqlState: PostgresErrorCodes.UniqueViolation,
-                ConstraintName: TagConfiguration.NameIndex,
-            })
-        {
-            return null;
-        }
-
-        var errors = new ConfigurationErrors();
-        errors.Add(TagItems.Name, NameTaken);
         return errors;
     }
 

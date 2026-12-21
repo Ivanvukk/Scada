@@ -46,7 +46,7 @@ public sealed class DeviceRequestValidatorTests
         var errors = Check("""{ "description": "no required items" }""");
 
         Assert.Equal(["deviceType", "name", "settings"], errors.Keys.Order(StringComparer.Ordinal));
-        Assert.All(errors.Values, messages => Assert.Equal([DeviceRequestValidator.Required], messages));
+        Assert.All(errors.Values, messages => Assert.Equal([JsonItemChecks.Required], messages));
     }
 
     [Theory]

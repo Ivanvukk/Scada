@@ -5,6 +5,7 @@ import { getDevices } from "../api/devicesApi";
 import { dataAccessNames, dataTypeNames, tagTypeNames } from "../api/enums";
 import { getTag } from "../api/tagsApi";
 import type { DeviceDto, TagDto } from "../api/types";
+import { useApiLoad } from "../api/useApiLoad";
 import { UnreachableBanner } from "../errors/UnreachableBanner";
 import { useResultFeedback } from "../errors/useResultFeedback";
 import { PageHeader, PageStack } from "../PageHeader";
@@ -79,28 +80,26 @@ export function TagDetailPage() {
     });
   }, [report]);
 
-  // SDS-UI-32 — Load GET /api/tags/{tagId}
+  // SDS-UI-32, SDS-UI-130 — Load GET /api/tags/{tagId}, unless the save returned it
+  const { result: tagResult } = useApiLoad(() => (saved?.id === tagId ? undefined : getTag(tagId)), [tagId, saved]);
+
   useEffect(() => {
     // SDS-UI-34, SDS-UI-36 — Show the TagDto that the save returned
     if (saved?.id === tagId) {
       setTag(saved);
+    }
+  }, [tagId, saved]);
+
+  useEffect(() => {
+    if (tagResult === undefined) {
       return;
     }
-    let active = true;
-    void getTag(tagId).then((result) => {
-      if (!active) {
-        return;
-      }
-      report(result);
-      if (result.kind === "ok") {
-        setTag(result.value);
-      }
-      setNotFound(result.kind === "notFound");
-    });
-    return () => {
-      active = false;
-    };
-  }, [tagId, saved, report]);
+    report(tagResult);
+    if (tagResult.kind === "ok") {
+      setTag(tagResult.value);
+    }
+    setNotFound(tagResult.kind === "notFound");
+  }, [tagResult, report]);
 
   const items = Object.keys(texts.tagItems) as (keyof typeof texts.tagItems)[];
   return (

@@ -37,7 +37,7 @@ internal static class TagEndpoints
     {
         if (!await db.Devices.AnyAsync(d => d.Id == deviceId, cancellationToken))
         {
-            return DeviceEndpoints.DeviceNotFound(deviceId);
+            return ConfigurationResults.DeviceNotFound(deviceId);
         }
 
         return await CreateAsync(deviceId, request, db, validator, cancellationToken);
@@ -69,7 +69,7 @@ internal static class TagEndpoints
         // SDS-CFG-25 — 422 before any entity changes
         if (!errors.IsEmpty)
         {
-            return DeviceEndpoints.Unprocessable(errors);
+            return ConfigurationResults.Unprocessable(errors);
         }
 
         var tag = ConfigurationMapper.ToTag(body);
@@ -95,7 +95,7 @@ internal static class TagEndpoints
     {
         if (!await db.Devices.AnyAsync(d => d.Id == deviceId, cancellationToken))
         {
-            return DeviceEndpoints.DeviceNotFound(deviceId);
+            return ConfigurationResults.DeviceNotFound(deviceId);
         }
 
         var tags = await db.Tags.AsNoTracking().Where(t => t.DeviceId == deviceId).ToListAsync(cancellationToken);
@@ -134,7 +134,7 @@ internal static class TagEndpoints
         // SDS-CFG-25 — 422 before any entity changes
         if (!errors.IsEmpty)
         {
-            return DeviceEndpoints.Unprocessable(errors);
+            return ConfigurationResults.Unprocessable(errors);
         }
 
         ConfigurationMapper.CopyConfiguration(ConfigurationMapper.ToTag(body), stored);
@@ -194,12 +194,12 @@ internal static class TagEndpoints
         }
         catch (DbUpdateException exception)
         {
-            if (TagRequestValidator.NameConflict(exception) is not { } errors)
+            if (ConfigurationResults.NameConflict(exception, TagConfiguration.NameIndex, TagItems.Name, TagRequestValidator.NameTaken) is not { } errors)
             {
                 throw;
             }
 
-            return DeviceEndpoints.Unprocessable(errors);
+            return ConfigurationResults.Unprocessable(errors);
         }
     }
 

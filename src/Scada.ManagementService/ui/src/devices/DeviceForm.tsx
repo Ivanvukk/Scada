@@ -18,6 +18,7 @@ import { defaultSettings, defaultSettingsText } from "../api/defaultSettings";
 import { createDevice, getDevice, updateDevice, type DeviceInput } from "../api/devicesApi";
 import { deviceAuthenticationNames, deviceTypeNames } from "../api/enums";
 import type { DeviceDto } from "../api/types";
+import { useApiLoad } from "../api/useApiLoad";
 import { ErrorSummary } from "../errors/ErrorSummary";
 import { FieldError } from "../errors/FieldError";
 import { UnreachableBanner } from "../errors/UnreachableBanner";
@@ -153,27 +154,22 @@ export function DeviceForm() {
   const [notFound, setNotFound] = useState(false);
   const [picking, setPicking] = useState(false);
 
-  // SDS-UI-21 — Load GET /api/devices/{deviceId} on the edit route
+  // SDS-UI-21, SDS-UI-130 — Load GET /api/devices/{deviceId} on the edit route
+  const { result: deviceResult } = useApiLoad(
+    () => (deviceId === undefined ? undefined : getDevice(deviceId)),
+    [deviceId],
+  );
   useEffect(() => {
-    if (deviceId === undefined) {
+    if (deviceResult === undefined) {
       return;
     }
-    let active = true;
-    void getDevice(deviceId).then((result) => {
-      if (!active) {
-        return;
-      }
-      report(result);
-      if (result.kind === "ok") {
-        setLoaded(result.value);
-        setValues(toValues(result.value));
-      }
-      setNotFound(result.kind === "notFound");
-    });
-    return () => {
-      active = false;
-    };
-  }, [deviceId, report]);
+    report(deviceResult);
+    if (deviceResult.kind === "ok") {
+      setLoaded(deviceResult.value);
+      setValues(toValues(deviceResult.value));
+    }
+    setNotFound(deviceResult.kind === "notFound");
+  }, [deviceResult, report]);
 
   // SDS-UI-44, SDS-UI-45 — Show only the result, keep the entered values
   const showResult = (result: ApiResult<DeviceDto>) => {

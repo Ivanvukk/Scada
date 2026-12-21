@@ -15,11 +15,12 @@ import {
   createTableColumn,
   type TableColumnDefinition,
 } from "@fluentui/react-components";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { getDevices } from "../api/devicesApi";
 import { deleteTag, getDeviceTags, getTags } from "../api/tagsApi";
 import type { DeviceDto, TagDto } from "../api/types";
+import { useApiLoad } from "../api/useApiLoad";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { UnreachableBanner } from "../errors/UnreachableBanner";
 import { useResultFeedback } from "../errors/useResultFeedback";
@@ -40,29 +41,33 @@ export function TagListPage() {
   const [toDelete, setToDelete] = useState<TagDto | undefined>(undefined);
   const [tagNotFound, setTagNotFound] = useState(false);
 
-  // SDS-UI-27 — Load GET /api/devices for the device names
+  // SDS-UI-27, SDS-UI-129 — Load GET /api/devices for the device names
+  const { result: devicesResult } = useApiLoad(getDevices, []);
   useEffect(() => {
-    void getDevices().then((result) => {
-      report(result);
-      if (result.kind === "ok") {
-        setDevices(result.value);
-      }
-    });
-  }, [report]);
-
-  // SDS-UI-26, SDS-UI-28 — Load GET /api/tags or the tags of the selected device
-  const load = useCallback(async () => {
-    const result = selectedDeviceId === "" ? await getTags() : await getDeviceTags(selectedDeviceId);
-    report(result);
-    if (result.kind === "ok") {
-      // SDS-UI-29 — Sort by name in the browser, ordinal
-      setTags([...result.value].sort((a, b) => compareOrdinal(a.name, b.name)));
+    if (devicesResult === undefined) {
+      return;
     }
-  }, [report, selectedDeviceId]);
+    report(devicesResult);
+    if (devicesResult.kind === "ok") {
+      setDevices(devicesResult.value);
+    }
+  }, [devicesResult, report]);
 
+  // SDS-UI-26, SDS-UI-28, SDS-UI-128 — Load GET /api/tags or the tags of the selected device
+  const { result: tagsResult, reload } = useApiLoad(
+    () => (selectedDeviceId === "" ? getTags() : getDeviceTags(selectedDeviceId)),
+    [selectedDeviceId],
+  );
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (tagsResult === undefined) {
+      return;
+    }
+    report(tagsResult);
+    if (tagsResult.kind === "ok") {
+      // SDS-UI-29 — Sort by name in the browser, ordinal
+      setTags([...tagsResult.value].sort((a, b) => compareOrdinal(a.name, b.name)));
+    }
+  }, [tagsResult, report]);
 
   // SDS-UI-38, SDS-UI-39 — DELETE after confirmation, reload or show not found
   const confirmDelete = async () => {
@@ -75,7 +80,7 @@ export function TagListPage() {
     const result = await deleteTag(tag.id);
     report(result);
     if (result.kind === "ok") {
-      await load();
+      reload();
     } else if (result.kind === "notFound") {
       setTagNotFound(true);
     }

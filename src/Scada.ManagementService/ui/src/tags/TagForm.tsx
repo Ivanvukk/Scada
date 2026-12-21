@@ -16,6 +16,7 @@ import { getDevices } from "../api/devicesApi";
 import { dataAccessNames, dataTypeNames, tagTypeNames } from "../api/enums";
 import { createTag, createTagWithoutDevice, getTag, updateTag, type TagInput } from "../api/tagsApi";
 import type { DeviceDto, TagDto } from "../api/types";
+import { useApiLoad } from "../api/useApiLoad";
 import { ErrorSummary } from "../errors/ErrorSummary";
 import { FieldError } from "../errors/FieldError";
 import { UnreachableBanner } from "../errors/UnreachableBanner";
@@ -142,38 +143,32 @@ export function TagForm() {
   const [deviceNotFound, setDeviceNotFound] = useState(false);
   const [tagNotFound, setTagNotFound] = useState(false);
 
-  // SDS-UI-113 — Load GET /api/devices for the device selector
+  // SDS-UI-113, SDS-UI-129 — Load GET /api/devices for the device selector
+  const { result: devicesResult } = useApiLoad(getDevices, []);
   useEffect(() => {
-    void getDevices().then((result) => {
-      report(result);
-      if (result.kind === "ok") {
-        setDevices(result.value);
-      }
-    });
-  }, [report]);
-
-  // SDS-UI-35 — Load GET /api/tags/{tagId} on the edit route
-  useEffect(() => {
-    if (tagId === undefined) {
+    if (devicesResult === undefined) {
       return;
     }
-    let active = true;
-    void getTag(tagId).then((result) => {
-      if (!active) {
-        return;
-      }
-      report(result);
-      // SDS-UI-116 — Tag-not-found text on a notFound load
-      setTagNotFound(result.kind === "notFound");
-      if (result.kind === "ok") {
-        setLoaded(result.value);
-        setValues(toValues(result.value));
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [tagId, report]);
+    report(devicesResult);
+    if (devicesResult.kind === "ok") {
+      setDevices(devicesResult.value);
+    }
+  }, [devicesResult, report]);
+
+  // SDS-UI-35, SDS-UI-130 — Load GET /api/tags/{tagId} on the edit route
+  const { result: tagResult } = useApiLoad(() => (tagId === undefined ? undefined : getTag(tagId)), [tagId]);
+  useEffect(() => {
+    if (tagResult === undefined) {
+      return;
+    }
+    report(tagResult);
+    // SDS-UI-116 — Tag-not-found text on a notFound load
+    setTagNotFound(tagResult.kind === "notFound");
+    if (tagResult.kind === "ok") {
+      setLoaded(tagResult.value);
+      setValues(toValues(tagResult.value));
+    }
+  }, [tagResult, report]);
 
   // SDS-UI-44, SDS-UI-45 — Show only the result, keep the entered values
   const showResult = (result: ApiResult<TagDto>) => {
