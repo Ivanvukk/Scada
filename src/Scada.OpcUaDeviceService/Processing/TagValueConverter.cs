@@ -62,6 +62,45 @@ public static class TagValueConverter
     }
 
     /// <summary>
+    /// Converts a server value with the value kind converter of <paramref name="kind"/>, or as <see cref="TryConvert(Variant, DataType, out object?)"/>
+    /// when <paramref name="kind"/> is <c>null</c>, the value is null, or the value has a shape the converter does not take.
+    /// </summary>
+    /// <param name="value">Value as received from the server.</param>
+    /// <param name="dataType">Data type configured for the tag.</param>
+    /// <param name="kind">Value kind converter of the tag, or <c>null</c>.</param>
+    /// <param name="result">Converted value, <c>null</c> for a null value or on failure.</param>
+    /// <returns><c>false</c> on a conversion failure.</returns>
+    // SDS-CMP-56 — Converter chosen by the tag's value kind
+    internal static bool TryConvert(Variant value, DataType dataType, ValueKind? kind, out object? result)
+    {
+        if (kind is null || value.IsNull || value.TypeInfo.ValueRank != ValueRanks.Scalar)
+        {
+            return TryConvert(value, dataType, out result);
+        }
+
+        var boxed = value.AsBoxedObject();
+        switch (kind.Type)
+        {
+            case ValueKindType.Enumeration:
+                return EnumerationConverter.TryConvert(boxed, kind.Names, out result);
+            case ValueKindType.OptionSet:
+                return OptionSetConverter.TryConvert(boxed, kind.Names, out result);
+            case ValueKindType.MultiState:
+                return MultiStateConverter.TryConvert(boxed, kind.Names, out result);
+            // SDS-CMP-52 — Duration published as the double in milliseconds
+            case ValueKindType.Duration when boxed is double milliseconds:
+                result = double.IsFinite(milliseconds) ? milliseconds : null;
+                return result is not null;
+            // SDS-CMP-53 — Image ByteString as byte[], written as Base64
+            case ValueKindType.Image when boxed is ByteString bytes:
+                result = bytes.ToArray();
+                return true;
+            default:
+                return TryConvert(value, dataType, out result);
+        }
+    }
+
+    /// <summary>
     /// Converts a CLR value to the CLR type of <paramref name="dataType"/>.
     /// </summary>
     /// <param name="source">CLR value to convert.</param>
@@ -87,6 +126,8 @@ public static class TagValueConverter
             result = dataType switch
             {
                 DataType.Byte or DataType.Int16 or DataType.Int32 or DataType.Int64 => ToInteger(source, dataType),
+                // SDS-OPC-381 — Unsigned types take the integer path
+                DataType.UInt16 or DataType.UInt32 or DataType.UInt64 => ToInteger(source, dataType),
                 // SDS-OPC-87 — Non-integer types use Convert.ChangeType, invariant culture
                 _ => Convert.ChangeType(source, ToClrType(dataType), CultureInfo.InvariantCulture)
             };
@@ -311,6 +352,10 @@ public static class TagValueConverter
         DataType.Byte => (object)checked((byte)rounded),
         DataType.Int16 => checked((short)rounded),
         DataType.Int32 => checked((int)rounded),
+        // SDS-OPC-381 — Checked narrowing to ushort, uint, ulong
+        DataType.UInt16 => checked((ushort)rounded),
+        DataType.UInt32 => checked((uint)rounded),
+        DataType.UInt64 => checked((ulong)rounded),
         _ => checked((long)rounded)
     };
 
@@ -321,6 +366,10 @@ public static class TagValueConverter
         DataType.Byte => (object)checked((byte)rounded),
         DataType.Int16 => checked((short)rounded),
         DataType.Int32 => checked((int)rounded),
+        // SDS-OPC-381 — Checked narrowing to ushort, uint, ulong
+        DataType.UInt16 => checked((ushort)rounded),
+        DataType.UInt32 => checked((uint)rounded),
+        DataType.UInt64 => checked((ulong)rounded),
         _ => checked((long)rounded)
     };
 
@@ -332,6 +381,10 @@ public static class TagValueConverter
         DataType.Int16 => typeof(short),
         DataType.Int32 => typeof(int),
         DataType.Int64 => typeof(long),
+        // SDS-OPC-381 — Unsigned types map to ushort, uint, ulong
+        DataType.UInt16 => typeof(ushort),
+        DataType.UInt32 => typeof(uint),
+        DataType.UInt64 => typeof(ulong),
         DataType.Float => typeof(float),
         DataType.Double => typeof(double),
         DataType.String => typeof(string),

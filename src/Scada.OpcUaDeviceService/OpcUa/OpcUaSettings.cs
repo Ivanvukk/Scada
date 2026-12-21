@@ -1,3 +1,5 @@
+using Scada.OpcUaDeviceService.OpcUa.Security;
+
 namespace Scada.OpcUaDeviceService.OpcUa;
 
 /// <summary>
@@ -66,7 +68,7 @@ public sealed class OpcUaSettings
     /// <summary>
     /// Interface profile of the device, <see cref="InterfaceProfile.None"/> when not set.
     /// </summary>
-    // SDS-EMAP-01 — Interface profile, None when not set
+    // SDS-CMP-01 — Interface profile, None when not set
     public InterfaceProfile InterfaceProfile { get; set; } = InterfaceProfile.None;
 
     /// <summary>
@@ -104,6 +106,18 @@ public sealed class OpcUaSettings
         if (!Enum.IsDefined(SecurityMode))
         {
             errors.Add($"SecurityMode '{SecurityMode}' is not None, Sign, or SignAndEncrypt.");
+        }
+
+        // SDS-CMP-02 — Defined interface profile, error lists the enum names
+        if (!Enum.IsDefined(InterfaceProfile))
+        {
+            errors.Add($"InterfaceProfile '{InterfaceProfile}' is not one of {string.Join(", ", Enum.GetNames<InterfaceProfile>())}.");
+        }
+
+        // SDS-EMAP-107 — Non-null security policy must be a defined value
+        if (SecurityPolicy is { } policy && !Enum.IsDefined(policy))
+        {
+            errors.Add($"SecurityPolicy '{policy}' is not Basic256.");
         }
 
         // SDS-OPC-267 — Silence limit above the 1000 ms keep-alive interval

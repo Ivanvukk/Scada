@@ -370,7 +370,7 @@ public sealed class TagValueConverterTests
     {
         var names = Enum.GetNames<DataType>();
 
-        Assert.Equal(nameof(DataType.Json), names[^1]);
+        Assert.Equal(nameof(DataType.Json), names[(int)DataType.String + 1]);
         Assert.Equal((int)DataType.String + 1, (int)DataType.Json);
     }
 
@@ -492,5 +492,118 @@ public sealed class TagValueConverterTests
         Assert.Equal((byte)255, Convert(255.0, DataType.Byte));
         AssertFails(-1, DataType.Byte);
         AssertFails(256, DataType.Byte);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "SDS-OPC-380")]
+    [Trait("Requirement", "SDS-OPC-381")]
+    public void Unsigned_types_are_appended_after_Json_and_convert_to_unsigned_CLR_types()
+    {
+        Assert.Equal(9, (int)DataType.UInt16);
+        Assert.Equal(10, (int)DataType.UInt32);
+        Assert.Equal(11, (int)DataType.UInt64);
+        Assert.Equal((ushort)65535, Convert(65535, DataType.UInt16));
+        Assert.Equal(4294967295u, Convert(4294967295L, DataType.UInt32));
+        Assert.Equal(42ul, Convert("42", DataType.UInt64));
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-OPC-14.8")]
+    [Trait("Requirement", "SDS-OPC-381")]
+    [InlineData(2.5, DataType.UInt16, 3ul)]
+    [InlineData(2.4, DataType.UInt32, 2ul)]
+    [InlineData(-0.4, DataType.UInt64, 0ul)]
+    [InlineData(65534.5, DataType.UInt16, 65535ul)]
+    public void Unsigned_types_round_half_away_from_zero(double source, DataType dataType, ulong expected)
+    {
+        Assert.Equal(expected, System.Convert.ToUInt64(Convert(source, dataType), CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-OPC-14.7")]
+    [Trait("Requirement", "SDS-OPC-381")]
+    [InlineData(-1, DataType.UInt16)]
+    [InlineData(-0.5, DataType.UInt32)]
+    [InlineData(-1, DataType.UInt64)]
+    [InlineData(65535.5, DataType.UInt16)]
+    [InlineData(4294967296.0, DataType.UInt32)]
+    [InlineData(18446744073709551616.0, DataType.UInt64)]
+    public void Unsigned_value_out_of_range_is_a_conversion_failure(double source, DataType dataType)
+    {
+        AssertFails(source, dataType);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "FDS-OPC-14.7")]
+    [Trait("Requirement", "SDS-OPC-381")]
+    public void UInt64_converts_values_above_Int64_max_up_to_UInt64_max()
+    {
+        Assert.Equal(ulong.MaxValue, Convert(ulong.MaxValue, DataType.UInt64));
+        Assert.Equal(ulong.MaxValue, Convert("18446744073709551615", DataType.UInt64));
+        Assert.Equal(9223372036854775808ul, Convert(9223372036854775808m, DataType.UInt64));
+        AssertFails("18446744073709551616", DataType.UInt64);
+        AssertFails(long.MinValue, DataType.UInt64);
+        AssertFails(ulong.MaxValue, DataType.UInt32);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "SDS-OPC-381")]
+    public void Server_UInt64_variant_above_Int64_max_converts_to_UInt64()
+    {
+        Assert.True(TagValueConverter.TryConvert(new Variant(ulong.MaxValue), DataType.UInt64, out var result));
+        Assert.Equal(ulong.MaxValue, result);
+    }
+
+    private static readonly IReadOnlyDictionary<long, string> NoNames = new Dictionary<long, string>();
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-04.4")]
+    [Trait("Requirement", "SDS-CMP-52")]
+    [Trait("Requirement", "SDS-CMP-56")]
+    public void Duration_is_published_as_the_double_in_milliseconds()
+    {
+        Assert.True(TagValueConverter.TryConvert(new Variant(1500.25), DataType.Int32, new ValueKind(ValueKindType.Duration, NoNames), out var result));
+
+        Assert.Equal(1500.25, result);
+        Assert.Equal("1500.25", System.Text.Json.JsonSerializer.Serialize(result));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-04.5")]
+    [Trait("Requirement", "SDS-CMP-53")]
+    [Trait("Requirement", "SDS-CMP-56")]
+    public void Image_byte_string_is_published_as_a_base64_string()
+    {
+        var value = Variant.From(new ByteString(new byte[] { 0x89, 0x50, 0x4E, 0x47 }));
+
+        Assert.True(TagValueConverter.TryConvert(value, DataType.String, new ValueKind(ValueKindType.Image, NoNames), out var result));
+
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, Assert.IsType<byte[]>(result));
+        Assert.Equal("\"iVBORw==\"", System.Text.Json.JsonSerializer.Serialize(result, Scada.OpcUaDeviceService.Messaging.MessageSerializer.Options));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-04.7")]
+    [Trait("Requirement", "SDS-CMP-46")]
+    [Trait("Requirement", "SDS-CMP-56")]
+    public void Enumeration_kind_publishes_the_json_object_instead_of_the_data_type_conversion()
+    {
+        var kind = new ValueKind(ValueKindType.Enumeration, new Dictionary<long, string> { [1] = "Production" });
+
+        Assert.True(TagValueConverter.TryConvert(new Variant(1), DataType.Int32, kind, out var result));
+
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "value": 1, "name": "Production" }"""), Assert.IsType<JsonObject>(result)));
+    }
+
+    [Fact]
+    [Trait("Requirement", "SDS-CMP-56")]
+    public void Without_a_value_kind_the_data_type_conversion_applies()
+    {
+        Assert.True(TagValueConverter.TryConvert(new Variant(1), DataType.Int32, null, out var result));
+
+        Assert.Equal(1, result);
     }
 }

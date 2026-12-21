@@ -1,5 +1,6 @@
 using Scada.Domain.Devices;
 using Scada.OpcUaDeviceService.Configuration;
+using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 

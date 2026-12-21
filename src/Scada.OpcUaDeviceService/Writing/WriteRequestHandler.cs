@@ -2,6 +2,8 @@ using System.Threading.Channels;
 using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Diagnostics;
+using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.Messaging;
 
 namespace Scada.OpcUaDeviceService.Writing;

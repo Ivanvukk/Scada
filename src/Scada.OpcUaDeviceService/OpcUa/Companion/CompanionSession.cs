@@ -1,0 +1,596 @@
+using System.Collections.Concurrent;
+using System.Threading.Channels;
+using Opc.Ua;
+using Opc.Ua.Client;
+using Opc.Ua.Client.Subscriptions;
+using Scada.OpcUaDeviceService.Diagnostics;
+using Scada.OpcUaDeviceService.Messaging;
+
+namespace Scada.OpcUaDeviceService.OpcUa.Companion;
+
+/// <summary>
+/// Companion part of one OPC UA session. <see cref="OpcUaConnection"/> creates it only for a device
+/// whose interface profile is not <see cref="InterfaceProfile.None"/>, and it ends with the session.
+/// </summary>
+// SDS-CMP-06 — Only starter of discovery and event items
+internal sealed class CompanionSession
+{
+    // Cancelled when the session ends, so no discovery outlives its session.
+    private readonly CancellationTokenSource _sessionEnd = new();
+    // Token of _sessionEnd, read without touching the source after End disposed it.
+    private readonly CancellationToken _sessionEndToken;
+    // SDS-CMP-114 — One gate for every discovery of the session
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    // SDS-CMP-36, SDS-CMP-37 — Interface of each event and NodeVersion item
+    private readonly ConcurrentDictionary<string, InterfaceWatch> _watchesByItemName = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<NodeId, InterfaceWatch> _watchesByInterface = new();
+    // SDS-CMP-37 — NodeVersion items that delivered their first notification
+    private readonly ConcurrentDictionary<string, byte> _notifiedItems = new(StringComparer.Ordinal);
+    // SDS-CMP-58, SDS-CMP-127 — Interface name of each event item
+    private readonly ConcurrentDictionary<string, string> _eventItems = new(StringComparer.Ordinal);
+    // SDS-CMP-134 — Received events in arrival order, one reader
+    private readonly Channel<QueuedEvent> _events = Channel.CreateUnbounded<QueuedEvent>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Task _eventReader;
+    private readonly InterfaceDiscovery _discovery;
+    private readonly Func<DiscoveryResult, CancellationToken, ValueTask> _publish;
+    private readonly Func<EventMessage, CancellationToken, ValueTask> _publishEvent;
+    private readonly INodeCache _nodeCache;
+    private readonly NamespaceTable _namespaceUris;
+    private readonly ILogger _logger;
+    private readonly Guid _deviceId;
+    private readonly string _deviceName;
+    private readonly Action _onFailed;
+    // SDS-CMP-69 — Subscription of the event items, set once all are added
+    private ISubscription? _eventSubscription;
+    // SDS-CMP-69 — 1 once ConditionRefresh has started
+    private int _refreshStarted;
+    // SDS-CMP-131 — 1 once an event setup failure ended the connection
+    private int _failed;
+    // SDS-CMP-115 — 1 while a model change waits for one more discovery
+    private int _pending;
+    // SDS-CMP-119 — 1 once End has run
+    private int _ended;
+
+    /// <summary>
+    /// Creates the companion part of a new session.
+    /// </summary>
+    /// <param name="profile">Companion profile of the device.</param>
+    /// <param name="discovery">Discovery over the established session.</param>
+    /// <param name="publish">Publishes a completed discovery result.</param>
+    /// <param name="publishEvent">Publishes one event message.</param>
+    /// <param name="nodeCache">Node cache of the session, for the event type tests and names.</param>
+    /// <param name="namespaceUris">Namespace table of the session.</param>
+    /// <param name="logger">Logger for failed and ended discoveries, refused watch items, and event failures.</param>
+    /// <param name="deviceId">Id of the served device.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="onFailed">Ends the connection after an event setup failure.</param>
+    // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137 — Profile, discovery, and publish callbacks fixed at construction
+    internal CompanionSession(CompanionProfile profile, InterfaceDiscovery discovery, Func<DiscoveryResult, CancellationToken, ValueTask> publish,
+        Func<EventMessage, CancellationToken, ValueTask> publishEvent, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger,
+        Guid deviceId, string deviceName, Action onFailed)
+    {
+        Profile = profile;
+        _discovery = discovery;
+        _publish = publish;
+        _publishEvent = publishEvent;
+        _nodeCache = nodeCache;
+        _namespaceUris = namespaceUris;
+        _logger = logger;
+        _deviceId = deviceId;
+        _deviceName = deviceName;
+        _onFailed = onFailed;
+        _sessionEndToken = _sessionEnd.Token;
+        // SDS-CMP-134 — The one task that reads the event queue
+        _eventReader = Task.Run(ReadEventsAsync, CancellationToken.None);
+    }
+
+    /// <summary>The companion profile of the device.</summary>
+    // SDS-CMP-04 — Profile the session's discovery uses
+    internal CompanionProfile Profile { get; }
+
+    /// <summary>The event reader, which completes once <see cref="End"/> has run and the queued events are drained.</summary>
+    internal Task EventReader => _eventReader;
+
+    /// <summary>
+    /// Runs the first discovery in the background, adds the items that repeat it, and hands its result to the publish callback.
+    /// </summary>
+    /// <param name="subscription">Subscription of the session, for the event and NodeVersion items.</param>
+    /// <returns>A task that completes when the discovery, its publish, and any pending repeat have ended. It never faults.</returns>
+    // SDS-CMP-06, SDS-CMP-28, SDS-CMP-41 — Discover once per session, then publish
+    internal Task StartDiscovery(ISubscription subscription) => Task.Run(() => RunUnderGateAsync(subscription), CancellationToken.None);
+
+    /// <summary>
+    /// Repeats the discovery of the Interface of an event item when a model change names a node of one of its containers.
+    /// </summary>
+    /// <param name="itemName">Name of the monitored item that delivered the event.</param>
+    /// <param name="fields">Event fields, the Changes field of GeneralModelChangeEventType first.</param>
+    /// <returns>A task that completes when the event of an event item is handled, or when the discoveries it ran have ended,
+    /// at once when another discovery takes the rerun. It never faults.</returns>
+    // SDS-CMP-36 — Repeat when a model change names a container node
+    internal Task OnEvent(string? itemName, ArrayOf<Variant> fields)
+    {
+        // SDS-CMP-63, SDS-CMP-134 — Event item events queued, mapped off the SDK thread
+        if (itemName is not null && _eventItems.TryGetValue(itemName, out var interfaceName))
+        {
+            return QueueEvent(interfaceName, fields);
+        }
+
+        if (itemName is null || !_watchesByItemName.TryGetValue(itemName, out var watch) || fields.Count == 0
+            || !fields.Span[0].TryGetStructure(out ArrayOf<ModelChangeStructureDataType> changes))
+        {
+            return Task.CompletedTask;
+        }
+
+        foreach (var change in changes.Span)
+        {
+            if (change is not null && watch.ContainerNodes.Contains(change.Affected))
+            {
+                return RepeatAsync();
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Repeats the discovery of the Interface of a NodeVersion item on each change after its first notification.
+    /// </summary>
+    /// <param name="itemName">Name of the monitored item that delivered the value.</param>
+    /// <returns>A task that completes when the discoveries it ran have ended, at once when another discovery takes the rerun. It never faults.</returns>
+    // SDS-CMP-37 — Repeat on each NodeVersion change after the first notification
+    internal Task OnDataChange(string? itemName)
+    {
+        if (itemName is null || !_watchesByItemName.ContainsKey(itemName) || _notifiedItems.TryAdd(itemName, 0))
+        {
+            return Task.CompletedTask;
+        }
+
+        return RepeatAsync();
+    }
+
+    /// <summary>
+    /// Ends the companion part with its session, cancels a running discovery, and releases its resources.
+    /// A second call does nothing.
+    /// </summary>
+    // SDS-CMP-06, SDS-CMP-119 — Cancel, then dispose once no discovery holds the gate
+    internal void End()
+    {
+        if (Interlocked.Exchange(ref _ended, 1) == 1)
+        {
+            return;
+        }
+
+        _sessionEnd.Cancel();
+        // SDS-CMP-134 — The reader drains the queue and exits
+        _events.Writer.TryComplete();
+        if (TryEnterGate())
+        {
+            DisposeResources();
+        }
+    }
+
+    /// <summary>
+    /// Forgets a model change or NodeVersion item that the server rejected.
+    /// </summary>
+    /// <param name="itemName">Name of the rejected monitored item.</param>
+    /// <returns><c>true</c> the first time for a model change or NodeVersion item of this session, otherwise <c>false</c>.</returns>
+    // SDS-CMP-40 — Server-rejected watch item reported once
+    internal bool TryForgetRejectedWatch(string itemName) => _watchesByItemName.TryRemove(itemName, out _);
+
+    /// <summary>
+    /// Checks the event items after the subscription applied its items: ends the connection when one is rejected,
+    /// and starts the condition refresh once all are created.
+    /// </summary>
+    // SDS-CMP-69, SDS-CMP-127, SDS-CMP-131 — Refresh once all event items are Created
+    internal void CheckEventItems()
+    {
+        if (Volatile.Read(ref _eventSubscription) is not { } subscription || _eventItems.IsEmpty || Volatile.Read(ref _failed) == 1)
+        {
+            return;
+        }
+
+        foreach (var (itemName, interfaceName) in _eventItems)
+        {
+            if (!subscription.MonitoredItems.TryGetMonitoredItemByName(itemName, out var item) || item is null)
+            {
+                return;
+            }
+
+            if (item.Created)
+            {
+                continue;
+            }
+
+            // SDS-CMP-127 — Item the server did not create
+            if (item.Error is { } error && StatusCode.IsBad(error.StatusCode))
+            {
+                RejectEventItem(interfaceName, error.StatusCode);
+            }
+
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _refreshStarted, 1) == 0)
+        {
+            _ = Task.Run(() => RefreshConditionsAsync(subscription), CancellationToken.None);
+        }
+    }
+
+    // SDS-CMP-114, SDS-CMP-115 — First discovery, then one rerun per pending flag
+    private async Task RunUnderGateAsync(ISubscription? subscription)
+    {
+        while (TryEnterGate())
+        {
+            try
+            {
+                if (subscription is not null)
+                {
+                    await RunDiscoveryAsync(subscription);
+                    subscription = null;
+                }
+
+                while (!_sessionEndToken.IsCancellationRequested && Interlocked.Exchange(ref _pending, 0) == 1)
+                {
+                    await RunDiscoveryAsync(null);
+                }
+            }
+            finally
+            {
+                ExitGate();
+            }
+
+            // A change that set the flag after the last check and found the gate taken runs here.
+            if (Volatile.Read(ref _pending) == 0 || _sessionEndToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
+    // SDS-CMP-42, SDS-CMP-116 — Failed discovery logged at Error, ended one at Information
+    private async Task RunDiscoveryAsync(ISubscription? subscription)
+    {
+        var sessionEnd = _sessionEndToken;
+        if (sessionEnd.IsCancellationRequested)
+        {
+            return;
+        }
+
+        DiscoveryResult result;
+        try
+        {
+            result = await _discovery.DiscoverAsync(sessionEnd);
+        }
+        // SDS-CMP-116 — Session ended while DiscoverAsync ran
+        catch (Exception) when (sessionEnd.IsCancellationRequested)
+        {
+            OpcUaLog.DiscoveryEnded(_logger, _deviceName);
+            return;
+        }
+        // SDS-OPC-141, SDS-CMP-42 — A failed discovery is logged, never rethrown
+        catch (Exception ex)
+        {
+            LogFailure(ex);
+            return;
+        }
+
+        try
+        {
+            if (subscription is not null)
+            {
+                AddItems(subscription, result);
+            }
+            else
+            {
+                UpdateWatches(result);
+            }
+
+            await _publish(result, sessionEnd);
+        }
+        catch (OperationCanceledException) when (sessionEnd.IsCancellationRequested)
+        {
+            // The session ended.
+        }
+        // SDS-OPC-141 — A failed publish is logged, never rethrown
+        catch (Exception ex)
+        {
+            LogFailure(ex);
+        }
+    }
+
+    // SDS-CMP-42 — Failed discovery or publish at Error
+    private void LogFailure(Exception exception) => OpcUaLog.DiscoveryFailed(_logger, exception, _deviceName);
+
+    // SDS-CMP-36, SDS-CMP-37, SDS-CMP-130 — Model change, NodeVersion, and event items per Interface
+    private void AddItems(ISubscription subscription, DiscoveryResult result)
+    {
+        foreach (var info in result.Interfaces)
+        {
+            var watch = new InterfaceWatch { ContainerNodes = info.ContainerNodes };
+            _watchesByInterface[info.NodeId] = watch;
+            // SDS-CMP-36, SDS-CMP-113 — One companion/ model change item per Interface
+            var eventItemName = "companion/ModelChange/" + info.NodeId;
+            if (subscription.TryAddMonitoredItem(eventItemName, info.NodeId,
+                options => options with { AttributeId = Attributes.EventNotifier, Filter = ModelChangeFilter() }, out _))
+            {
+                _watchesByItemName[eventItemName] = watch;
+            }
+            else
+            {
+                // SDS-CMP-40 — Refused model change item logged
+                OpcUaLog.ModelWatchRejected(_logger, _deviceName);
+            }
+
+            foreach (var nodeVersion in info.NodeVersions)
+            {
+                // SDS-CMP-37, SDS-CMP-113 — One companion/ item per container NodeVersion
+                var itemName = "companion/NodeVersion/" + nodeVersion;
+                if (subscription.TryAddMonitoredItem(itemName, nodeVersion, options => options with { AttributeId = Attributes.Value }, out _))
+                {
+                    _watchesByItemName[itemName] = watch;
+                }
+                else
+                {
+                    // SDS-CMP-40 — Refused NodeVersion item logged
+                    OpcUaLog.ModelWatchRejected(_logger, _deviceName);
+                }
+            }
+
+            AddEventItem(subscription, info);
+        }
+
+        // SDS-CMP-69, SDS-CMP-136 — Items may be applied before the last add
+        Volatile.Write(ref _eventSubscription, subscription);
+        CheckEventItems();
+    }
+
+    // SDS-CMP-58, SDS-CMP-67 — One event item per Interface on this session's subscription
+    private void AddEventItem(ISubscription subscription, InterfaceInfo info)
+    {
+        var itemName = "companion/Events/" + info.NodeId;
+        var filter = EventFilterFactory.Create(Profile, _namespaceUris);
+        if (subscription.TryAddMonitoredItem(itemName, info.NodeId,
+            options => options with { AttributeId = Attributes.EventNotifier, Filter = filter }, out _))
+        {
+            _eventItems[itemName] = info.Name;
+        }
+        else
+        {
+            // SDS-CMP-127, SDS-CMP-138 — Item the client refused, without a server status
+            RejectEventItem(info.Name, StatusCodes.Bad);
+        }
+    }
+
+    // SDS-CMP-127, SDS-CMP-131 — Log the rejected event item, then end the connection
+    private void RejectEventItem(string interfaceName, StatusCode statusCode)
+    {
+        if (Interlocked.Exchange(ref _failed, 1) == 0)
+        {
+            OpcUaLog.EventItemRejected(_logger, _deviceName, interfaceName, statusCode);
+            _onFailed();
+        }
+    }
+
+    // SDS-CMP-69, SDS-CMP-132, SDS-CMP-133, SDS-CMP-131 — ConditionRefresh, unsupported continues, other failures end
+    private async Task RefreshConditionsAsync(ISubscription subscription)
+    {
+        var sessionEnd = _sessionEndToken;
+        try
+        {
+            await subscription.ConditionRefreshAsync(sessionEnd);
+        }
+        catch (Exception) when (sessionEnd.IsCancellationRequested)
+        {
+            // The session ended.
+        }
+        // SDS-CMP-132 — Server without condition refresh, the session continues
+        catch (ServiceResultException ex) when (OpcUaMapper.IsConditionRefreshNotSupported(ex.StatusCode))
+        {
+            OpcUaLog.ConditionRefreshNotSupported(_logger, _deviceName, ex.StatusCode);
+        }
+        // SDS-CMP-133 — A throw or a Bad result arrives as an exception
+        catch (Exception ex)
+        {
+            if (Interlocked.Exchange(ref _failed, 1) == 0)
+            {
+                _logger.LogError(ex, "Condition refresh of device {DeviceName} failed with status {StatusCode}", _deviceName,
+                    (ex as ServiceResultException)?.StatusCode);
+                _onFailed();
+            }
+        }
+    }
+
+    // SDS-CMP-134 — Queue in arrival order without blocking the SDK thread
+    private Task QueueEvent(string interfaceName, ArrayOf<Variant> fields)
+    {
+        var handled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return _events.Writer.TryWrite(new QueuedEvent(interfaceName, fields, handled)) ? handled.Task : Task.CompletedTask;
+    }
+
+    // SDS-CMP-134 — One reader handles the events in arrival order
+    private async Task ReadEventsAsync()
+    {
+        await foreach (var queued in _events.Reader.ReadAllAsync(CancellationToken.None))
+        {
+            if (!_sessionEndToken.IsCancellationRequested)
+            {
+                await HandleEventAsync(queued.InterfaceName, queued.Fields);
+            }
+
+            queued.Handled.TrySetResult();
+        }
+    }
+
+    // SDS-CMP-63, SDS-CMP-129 — Map and publish one event, drop it on failure
+    private async Task HandleEventAsync(string interfaceName, ArrayOf<Variant> fields)
+    {
+        var sessionEnd = _sessionEndToken;
+        try
+        {
+            if (!fields.Span[EventFilterFactory.EventTypeField].TryGetValue(out NodeId eventType))
+            {
+                throw new InvalidOperationException("The event has no EventType.");
+            }
+
+            // SDS-CMP-63 — Other event types, such as RefreshStartEventType, are ignored
+            if (!await IsRequestedAsync(eventType, sessionEnd))
+            {
+                return;
+            }
+
+            // SDS-CMP-135 — EventTypeName is the BrowseName from the node cache
+            var typeNode = await _nodeCache.GetNodeAsync(eventType, sessionEnd);
+            var typeName = typeNode.BrowseName.Name ?? throw new InvalidOperationException("The event type has no BrowseName.");
+            var message = CreateEventMessage(_deviceId, interfaceName, fields, typeName, _namespaceUris);
+            await _publishEvent(message, sessionEnd);
+        }
+        catch (Exception) when (sessionEnd.IsCancellationRequested)
+        {
+            // The session ended.
+        }
+        // SDS-CMP-129 — Logged and dropped, never rethrown
+        catch (Exception ex)
+        {
+            OpcUaLog.EventDropped(_logger, ex, _deviceName, interfaceName);
+        }
+    }
+
+    // SDS-CMP-63, SDS-CMP-135 — A profile event type or one of its subtypes
+    private async ValueTask<bool> IsRequestedAsync(NodeId eventType, CancellationToken cancellationToken)
+    {
+        foreach (var requested in Profile.EventTypes)
+        {
+            var requestedId = ExpandedNodeId.ToNodeId(requested, _namespaceUris);
+            if (!requestedId.IsNull && await _nodeCache.IsTypeOfAsync(eventType, requestedId, cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Builds the event message of one received event.
+    /// </summary>
+    /// <param name="deviceId">Id of the served device.</param>
+    /// <param name="interfaceName">BrowseName of the Interface of the event item.</param>
+    /// <param name="fields">Event fields in the order of the <see cref="EventFilterFactory"/> field indexes.</param>
+    /// <param name="eventTypeName">BrowseName of the event type.</param>
+    /// <param name="namespaceUris">Namespace table of the session.</param>
+    /// <returns>The event message.</returns>
+    /// <exception cref="InvalidOperationException">The event lacks EventId, EventType, Time, or Severity.</exception>
+    // SDS-CMP-63, SDS-CMP-125 — One event message from the selected fields
+    internal static EventMessage CreateEventMessage(Guid deviceId, string interfaceName, ArrayOf<Variant> fields, string eventTypeName,
+        NamespaceTable namespaceUris)
+    {
+        var span = fields.Span;
+        if (!span[EventFilterFactory.EventIdField].TryGetValue(out ByteString eventId)
+            || !span[EventFilterFactory.EventTypeField].TryGetValue(out NodeId eventType)
+            || !span[EventFilterFactory.TimeField].TryGetValue(out DateTimeUtc time)
+            || !span[EventFilterFactory.SeverityField].TryGetValue(out ushort severity))
+        {
+            throw new InvalidOperationException("The event lacks one of EventId, EventType, Time, or Severity.");
+        }
+
+        string? message = span[EventFilterFactory.MessageField].TryGetValue(out LocalizedText text) && !text.IsNull ? text.Text : null;
+        string? sourceName = span[EventFilterFactory.SourceNameField].TryGetValue(out string? source) ? source : null;
+        string? conditionId = span[EventFilterFactory.ConditionIdField].TryGetValue(out NodeId condition) && !condition.IsNull
+            ? ToNsuString(condition, namespaceUris)
+            : null;
+        return new EventMessage(deviceId, interfaceName, Convert.ToBase64String(eventId.Span), ToNsuString(eventType, namespaceUris),
+            eventTypeName, DateTime.SpecifyKind(time.ToDateTime(), DateTimeKind.Utc), severity, message, sourceName, conditionId);
+    }
+
+    // SDS-CMP-125 — NodeId with its namespace URI instead of its index
+    private static string ToNsuString(NodeId nodeId, NamespaceTable namespaceUris)
+        => new ExpandedNodeId(nodeId, namespaceUris.GetString(nodeId.NamespaceIndex)).ToString();
+
+    // SDS-CMP-36 — Container nodes of the latest discovery
+    private void UpdateWatches(DiscoveryResult result)
+    {
+        foreach (var info in result.Interfaces)
+        {
+            if (_watchesByInterface.TryGetValue(info.NodeId, out var watch))
+            {
+                watch.ContainerNodes = info.ContainerNodes;
+            }
+        }
+    }
+
+    // SDS-CMP-36 — Changes field of GeneralModelChangeEventType events only
+    private static EventFilter ModelChangeFilter()
+    {
+        var filter = new EventFilter();
+        filter.AddSelectClause(ObjectTypeIds.GeneralModelChangeEventType, new QualifiedName(BrowseNames.Changes));
+        var where = new ContentFilter();
+        where.Push(FilterOperator.OfType, Variant.From(ObjectTypeIds.GeneralModelChangeEventType));
+        filter.WhereClause = where;
+        return filter;
+    }
+
+    // SDS-CMP-36, SDS-CMP-37, SDS-CMP-115 — Pending flag, then a discovery when the gate is free
+    private Task RepeatAsync()
+    {
+        if (_sessionEndToken.IsCancellationRequested)
+        {
+            return Task.CompletedTask;
+        }
+
+        Volatile.Write(ref _pending, 1);
+        return Task.Run(() => RunUnderGateAsync(null), CancellationToken.None);
+    }
+
+    // SDS-CMP-114, SDS-CMP-119 — Takes the free gate, false once it is disposed
+    private bool TryEnterGate()
+    {
+        try
+        {
+            return _gate.Wait(0, CancellationToken.None);
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    // SDS-CMP-114, SDS-CMP-119 — Releases the gate, or disposes when the session ended
+    private void ExitGate()
+    {
+        if (Volatile.Read(ref _ended) == 0)
+        {
+            _gate.Release();
+            // End ran between the check and the release, and found the gate taken.
+            if (Volatile.Read(ref _ended) == 0 || !TryEnterGate())
+            {
+                return;
+            }
+        }
+
+        DisposeResources();
+    }
+
+    // SDS-CMP-119 — Called only by the holder of the gate after End
+    private void DisposeResources()
+    {
+        _sessionEnd.Dispose();
+        _gate.Dispose();
+    }
+
+    /// <summary>
+    /// One received event of an event item, waiting for the reader.
+    /// </summary>
+    /// <param name="InterfaceName">BrowseName of the Interface of the event item.</param>
+    /// <param name="Fields">Event fields in the order of the <see cref="EventFilterFactory"/> field indexes.</param>
+    /// <param name="Handled">Completed once the reader handled or skipped the event.</param>
+    private readonly record struct QueuedEvent(string InterfaceName, ArrayOf<Variant> Fields, TaskCompletionSource Handled);
+
+    /// <summary>
+    /// Repeat discovery state of one Interface.
+    /// </summary>
+    private sealed class InterfaceWatch
+    {
+        /// <summary>Containers and their children found by the latest discovery.</summary>
+        public volatile IReadOnlySet<NodeId> ContainerNodes = new HashSet<NodeId>();
+    }
+}

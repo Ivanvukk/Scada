@@ -3,7 +3,7 @@ namespace Scada.OpcUaDeviceService.OpcUa;
 /// <summary>
 /// Defines the interface profile of a device: the companion specification whose behaviour the service applies.
 /// </summary>
-// SDS-EMAP-01 — Interface profile values None and Euromap77
+// SDS-CMP-01 — Interface profile values None and Euromap77
 public enum InterfaceProfile
 {
     /// <summary>

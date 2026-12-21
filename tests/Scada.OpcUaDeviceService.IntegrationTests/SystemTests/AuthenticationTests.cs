@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Scada.Domain.Devices;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
+using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 using Xunit.Abstractions;
 using static Scada.OpcUaDeviceService.IntegrationTests.SystemTests.SystemTestKit;

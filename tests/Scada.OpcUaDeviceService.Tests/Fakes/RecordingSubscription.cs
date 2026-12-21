@@ -16,7 +16,9 @@ internal sealed class RecordingSubscription
     private readonly List<(string Name, MonitoredItemOptions Options)> _added = [];
     private readonly Dictionary<string, IMonitoredItem> _items = [];
     private readonly List<uint> _removed = [];
+    private readonly TaskCompletionSource _conditionRefreshCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private uint _nextClientHandle = 1;
+    private int _conditionRefreshes;
 
     public RecordingSubscription()
     {
@@ -24,11 +26,12 @@ internal sealed class RecordingSubscription
         ((Proxy)(object)collection).Handler = OnCollectionCall;
         Items = collection;
         var subscription = DispatchProxy.Create<ISubscription, Proxy>();
-        ((Proxy)(object)subscription).Handler = (method, _) => method.Name switch
+        ((Proxy)(object)subscription).Handler = (method, args) => method.Name switch
         {
             "get_MonitoredItems" => collection,
             "get_CurrentKeepAliveCount" => CurrentKeepAliveCount,
             "get_CurrentPublishingInterval" => CurrentPublishingInterval,
+            nameof(ISubscription.ConditionRefreshAsync) => OnConditionRefresh((CancellationToken)args[0]!),
             _ => throw new NotSupportedException(method.Name)
         };
         Subscription = subscription;
@@ -49,6 +52,25 @@ internal sealed class RecordingSubscription
 
     /// <summary>When true, every add is refused as <c>TryAdd</c> returning false.</summary>
     public bool Refuse { get; set; }
+
+    /// <summary>When false, every added item is not created yet until <see cref="Create"/> is called for it.</summary>
+    public bool CreateOnAdd { get; set; } = true;
+
+    /// <summary>Number of <c>ConditionRefreshAsync</c> calls.</summary>
+    public int ConditionRefreshes => Volatile.Read(ref _conditionRefreshes);
+
+    /// <summary>Outcome of each <c>ConditionRefreshAsync</c> call, completed by default.</summary>
+    public Func<CancellationToken, ValueTask> ConditionRefresh { get; set; } = _ => ValueTask.CompletedTask;
+
+    /// <summary>Completes on the first <c>ConditionRefreshAsync</c> call.</summary>
+    public Task ConditionRefreshCalled => _conditionRefreshCalled.Task;
+
+    /// <summary>Marks the item <paramref name="name"/> as created by the server.</summary>
+    public void Create(string name)
+    {
+        var item = _items[name];
+        _items[name] = new FakeMonitoredItem(name, clientHandle: item.ClientHandle);
+    }
 
     /// <summary>Revised keep-alive count reported by the subscription.</summary>
     public uint CurrentKeepAliveCount { get; set; } = 2;
@@ -76,7 +98,7 @@ internal sealed class RecordingSubscription
                     }
 
                     _added.Add((name, ((IOptionsMonitor<MonitoredItemOptions>)args[1]!).CurrentValue));
-                    var item = new FakeMonitoredItem(name, clientHandle: _nextClientHandle++);
+                    var item = new FakeMonitoredItem(name, clientHandle: _nextClientHandle++, created: CreateOnAdd);
                     _items[name] = item;
                     args[2] = item;
                     return true;
@@ -99,6 +121,13 @@ internal sealed class RecordingSubscription
             default:
                 throw new NotSupportedException(method.Name);
         }
+    }
+
+    private ValueTask OnConditionRefresh(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _conditionRefreshes);
+        _conditionRefreshCalled.TrySetResult();
+        return ConditionRefresh(cancellationToken);
     }
 
     /// <summary>Forwards every interface call to <see cref="Handler"/>.</summary>

@@ -5,6 +5,7 @@ using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
+using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 using Xunit.Abstractions;
 using static Scada.OpcUaDeviceService.IntegrationTests.SystemTests.SystemTestKit;

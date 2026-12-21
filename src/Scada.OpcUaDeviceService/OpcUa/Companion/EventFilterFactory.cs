@@ -1,0 +1,66 @@
+using Opc.Ua;
+
+namespace Scada.OpcUaDeviceService.OpcUa.Companion;
+
+/// <summary>
+/// Builds the event filter of the event items of a companion profile.
+/// </summary>
+internal static class EventFilterFactory
+{
+    /// <summary>Index of the EventId field in the selected event fields.</summary>
+    internal const int EventIdField = 0;
+
+    /// <summary>Index of the EventType field in the selected event fields.</summary>
+    internal const int EventTypeField = 1;
+
+    /// <summary>Index of the Time field in the selected event fields.</summary>
+    internal const int TimeField = 2;
+
+    /// <summary>Index of the Severity field in the selected event fields.</summary>
+    internal const int SeverityField = 3;
+
+    /// <summary>Index of the Message field in the selected event fields.</summary>
+    internal const int MessageField = 4;
+
+    /// <summary>Index of the SourceName field in the selected event fields.</summary>
+    internal const int SourceNameField = 5;
+
+    /// <summary>Index of the NodeId of the condition instance in the selected event fields.</summary>
+    internal const int ConditionIdField = 6;
+
+    /// <summary>
+    /// Creates the event filter of the event types of a profile.
+    /// </summary>
+    /// <param name="profile">Companion profile whose event types are requested.</param>
+    /// <param name="namespaceUris">Namespace table of the session.</param>
+    /// <returns>A filter whose fields are in the order of the field index constants.</returns>
+    internal static EventFilter Create(CompanionProfile profile, NamespaceTable namespaceUris)
+    {
+        var filter = new EventFilter();
+        // SDS-CMP-60 — EventId, EventType, Time, Severity, Message, SourceName of BaseEventType
+        filter.AddSelectClause(ObjectTypeIds.BaseEventType, new QualifiedName(BrowseNames.EventId));
+        filter.AddSelectClause(ObjectTypeIds.BaseEventType, new QualifiedName(BrowseNames.EventType));
+        filter.AddSelectClause(ObjectTypeIds.BaseEventType, new QualifiedName(BrowseNames.Time));
+        filter.AddSelectClause(ObjectTypeIds.BaseEventType, new QualifiedName(BrowseNames.Severity));
+        filter.AddSelectClause(ObjectTypeIds.BaseEventType, new QualifiedName(BrowseNames.Message));
+        filter.AddSelectClause(ObjectTypeIds.BaseEventType, new QualifiedName(BrowseNames.SourceName));
+        // SDS-CMP-62 — NodeId attribute of the condition instance
+        filter.AddSelectClause(ObjectTypeIds.ConditionType, string.Empty, Attributes.NodeId);
+        filter.WhereClause = WhereClause(profile, namespaceUris);
+        return filter;
+    }
+
+    // SDS-CMP-59 — One OfType per profile event type, combined with Or
+    private static ContentFilter WhereClause(CompanionProfile profile, NamespaceTable namespaceUris)
+    {
+        var where = new ContentFilter();
+        ContentFilterElement? combined = null;
+        foreach (var eventType in profile.EventTypes)
+        {
+            var ofType = where.Push(FilterOperator.OfType, Variant.From(ExpandedNodeId.ToNodeId(eventType, namespaceUris)));
+            combined = combined is null ? ofType : where.Push(FilterOperator.Or, Variant.FromStructure(combined), Variant.FromStructure(ofType));
+        }
+
+        return where;
+    }
+}

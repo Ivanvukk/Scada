@@ -9,23 +9,23 @@ using static Scada.OpcUaDeviceService.IntegrationTests.SystemTests.SystemTestKit
 namespace Scada.OpcUaDeviceService.IntegrationTests.SystemTests;
 
 /// <summary>
-/// EUROMAP 77 namespace URI addressing (FDS-EMAP-01) against OPC PLC, whose test namespace is named by its URI.
+/// EUROMAP 77 namespace URI addressing (FDS-CMP-01) against OPC PLC, whose test namespace is named by its URI.
 /// </summary>
 [Collection(RigCollection.Name)]
 [Trait("Category", "System")]
 public sealed class NamespaceUriAddressTests(RigFixture rig, ITestOutputHelper output)
 {
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-01.1")]
-    [Trait("Requirement", "FDS-EMAP-01.2")]
-    [Trait("Requirement", "FDS-EMAP-01.3")]
-    [Trait("Requirement", "FDS-EMAP-01.4")]
-    [Trait("Requirement", "FDS-EMAP-01.5")]
-    [Trait("Requirement", "SDS-EMAP-13")]
-    [Trait("Requirement", "SDS-EMAP-14")]
-    [Trait("Requirement", "SDS-EMAP-15")]
-    [Trait("Requirement", "SDS-EMAP-16")]
-    [Trait("Requirement", "SDS-EMAP-17")]
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "FDS-CMP-01.2")]
+    [Trait("Requirement", "FDS-CMP-01.3")]
+    [Trait("Requirement", "FDS-CMP-01.4")]
+    [Trait("Requirement", "FDS-CMP-01.5")]
+    [Trait("Requirement", "SDS-CMP-13")]
+    [Trait("Requirement", "SDS-CMP-14")]
+    [Trait("Requirement", "SDS-CMP-17")]
+    [Trait("Requirement", "SDS-CMP-18")]
+    [Trait("Requirement", "SDS-CMP-19")]
     public async Task Namespace_uri_tag_publishes_values_and_an_unknown_uri_is_published_Bad_and_logged()
     {
         await using var client = await rig.ConnectTestClientAsync();

@@ -3,8 +3,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
+using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Opc.Ua.Client.Subscriptions;
 
 namespace Scada.OpcUaDeviceService.IntegrationTests.OpcUa;
@@ -101,24 +104,25 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
     [InlineData(InterfaceProfile.None, false)]
     [InlineData(InterfaceProfile.Euromap77, true)]
     [Trait("Requirement", "FDS-EMAP-11.3")]
-    [Trait("Requirement", "FDS-EMAP-11.4")]
-    [Trait("Requirement", "FDS-EMAP-11.5")]
-    [Trait("Requirement", "SDS-EMAP-02")]
-    [Trait("Requirement", "SDS-EMAP-03")]
+    [Trait("Requirement", "FDS-CMP-11.4")]
+    [Trait("Requirement", "FDS-CMP-11.5")]
+    [Trait("Requirement", "SDS-CMP-05")]
+    [Trait("Requirement", "SDS-CMP-06")]
+    [Trait("Requirement", "SDS-OPC-376")]
     public async Task Connected_session_has_a_euromap_part_only_for_the_euromap77_profile(InterfaceProfile profile, bool expected)
     {
         await using var client = await rig.ConnectTestClientAsync();
         await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100, InterfaceProfile = profile },
             [Tag(client, "Scalar.Int32", 100)]);
 
-        Assert.Equal(expected, connection.Connection.EuromapSession is not null);
+        Assert.Equal(expected, connection.Connection.CompanionSession is not null);
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-01.1")]
-    [Trait("Requirement", "FDS-EMAP-01.2")]
-    [Trait("Requirement", "SDS-EMAP-13")]
-    [Trait("Requirement", "SDS-EMAP-14")]
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "FDS-CMP-01.2")]
+    [Trait("Requirement", "SDS-CMP-13")]
+    [Trait("Requirement", "SDS-CMP-14")]
     public async Task Namespace_uri_address_is_monitored_at_the_namespace_index_of_the_session()
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -134,11 +138,12 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.1")]
-    [Trait("Requirement", "FDS-EMAP-01.1")]
-    [Trait("Requirement", "FDS-EMAP-01.2")]
-    [Trait("Requirement", "SDS-OPC-352")]
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "FDS-CMP-01.2")]
     [Trait("Requirement", "SDS-OPC-358")]
-    [Trait("Requirement", "SDS-EMAP-105")]
+    [Trait("Requirement", "SDS-OPC-377")]
+    [Trait("Requirement", "SDS-CMP-109")]
+    [Trait("Requirement", "SDS-CMP-110")]
     public async Task Write_to_a_namespace_uri_output_tag_reaches_the_node_at_the_namespace_index_of_the_session()
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -163,8 +168,48 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
         await using var client = await rig.ConnectTestClientAsync();
         var tag = Tag(client, "Scalar.Int32", 100);
         tag.TagType = TagType.Output;
-        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
         tag.Address = "nsu=urn:scada-test:not-on-server;s=Scalar.Int32";
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            connection.Connection.WriteAsync(tag, new Opc.Ua.Variant(1), CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-16.1")]
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "SDS-OPC-377")]
+    [Trait("Requirement", "SDS-CMP-110")]
+    [Trait("Requirement", "SDS-OPC-372")]
+    public async Task Write_uses_the_node_id_stored_at_add_without_resolving_the_address_again()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = Tag(client, "Scalar.Int32", 100);
+        tag.TagType = TagType.Output;
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
+        // An address that resolves to no node in this session: a write that resolved it again would throw.
+        tag.Address = "imm=IMM_1/Status/State";
+
+        var status = await connection.Connection.WriteAsync(tag, new Opc.Ua.Variant(-7654321), CancellationToken.None);
+
+        Assert.True(Opc.Ua.StatusCode.IsGood(status), $"write status {status}");
+        var read = await client.ReadAsync(client.TestNode("Scalar.Int32"));
+        Assert.Equal(-7654321, read.WrappedValue.AsBoxedObject());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-16.1")]
+    [Trait("Requirement", "FDS-CMP-02.3")]
+    [Trait("Requirement", "SDS-CMP-110")]
+    [Trait("Requirement", "SDS-OPC-353")]
+    public async Task Write_to_a_browse_path_that_does_not_resolve_throws_InvalidOperationException()
+    {
+        await using var client = await rig.ConnectTestClientAsync();
+        var tag = Tag(client, "Scalar.Int32", 100);
+        tag.TagType = TagType.Output;
+        // OPC PLC has no IMM interface, so the browse path resolves to no node when the tag is added.
+        tag.Address = "imm=IMM_1/Status/State";
+        await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100 }, [tag]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             connection.Connection.WriteAsync(tag, new Opc.Ua.Variant(1), CancellationToken.None));

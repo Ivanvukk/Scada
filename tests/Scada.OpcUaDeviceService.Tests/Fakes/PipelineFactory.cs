@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Opc.Ua;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Processing;
 
 namespace Scada.OpcUaDeviceService.Tests.Fakes;

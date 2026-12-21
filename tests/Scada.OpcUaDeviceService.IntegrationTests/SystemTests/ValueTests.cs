@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Opc.Ua;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 using Xunit.Abstractions;
 
@@ -163,6 +164,8 @@ public sealed class ValueTests(RigFixture rig, ITestOutputHelper output)
     [Trait("Requirement", "FDS-OPC-14.19")]
     [Trait("Requirement", "FDS-OPC-14.20")]
     [Trait("Requirement", "FDS-OPC-14.22")]
+    [Trait("Requirement", "FDS-CMP-04.8")]
+    [Trait("Requirement", "SDS-CMP-44")]
     public async Task Server_defined_structure_is_published_as_a_JSON_object_named_by_its_fields()
     {
         await using var client = await rig.ConnectTestClientAsync();

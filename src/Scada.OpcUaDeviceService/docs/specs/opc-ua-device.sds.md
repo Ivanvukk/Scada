@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.28.0
-last_updated: 2026-12-17
+version: 0.32.0
+last_updated: 2026-12-21
 ---
 
 # OPC UA device service — Software Design
@@ -21,12 +21,12 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **Retry delay** [PROPOSED]**:** the worker's wait before loading the configuration again after a load failure (also a failed reload with a loaded configuration, which keeps the state) or while `Misconfigured` (SDS-OPC-133, 134, 184, 208, 293).
 - **Command override** [PROPOSED]**:** the last start command (start override) or stop command (stop override) received since process start, held in memory by `OpcUaDeviceWorker`. A start override never overrides `Device.IsEnabled` false (SDS-OPC-06, 200).
 - **Configuration checks:** after each configuration load, the device type check (SDS-OPC-204), the validation of SDS-OPC-13, and the credential check (SDS-OPC-205), in that order, whether or not the device is enabled.
-- **Integer type:** `Tag.DataType` `Byte` (`System.Byte`, SDS-OPC-253), `Int16`, `Int32`, or `Int64` on reads, and a `BuiltInType` from `SByte` to `UInt64` on writes.
+- **Integer type:** `Tag.DataType` `Byte` (`System.Byte`, SDS-OPC-253), `Int16`, `Int32`, `Int64`, `UInt16`, `UInt32`, or `UInt64` on reads, and a `BuiltInType` from `SByte` to `UInt64` on writes.
 - **Non-finite value:** as in the FDS, a `float` or `double` for which `double.IsFinite` is false.
 - **Last server contact:** as in the FDS, held in `OpcUaConnection.LastServerContact` [PROPOSED].
 - **Bad publication:** one `TagValueChanged` with `Quality.Bad` and a `null` value per tag passed to `TagValuePipeline.PublishAllBadAsync` (SDS-OPC-162, 212).
 - **Tag-error path:** `TagValuePipeline.PublishTagErrorAsync` [PROPOSED] (SDS-OPC-74).
-- **Per-tag add routine:** `OpcUaConnection.AddTagAsync` [PROPOSED] (SDS-OPC-185).
+- **Per-tag add routine:** `MonitoredTags.AddTagAsync` (SDS-OPC-185).
 - **Queued value:** one `QueuedTagValue` (`Processing/QueuedTagValue.cs`), holding a ready-to-publish `TagValueChanged` and the UTC `ReceivedAt` of its notification.
 - **Value channel:** the bounded `Channel<QueuedTagValue>` of `TagValuePipeline`, from `OnDataChangeNotificationAsync` to the value reader. It is the FDS value queue.
 - **Value reader, Bad reader:** the two reader tasks of `TagValuePipeline`, one for the value channel and one for the priority channel.
@@ -172,6 +172,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-66** (FDS-OPC-10.1) `ConnectAsync` shall create exactly one `ISubscription` with `ManagedSession.AddSubscription` and add every active tag to it through `AddTagAsync`.
 - **SDS-OPC-67** (FDS-OPC-10.2) The subscription options shall set `PublishingInterval` from `OpcUaSettings.PublishingInterval` and `PublishingEnabled` to true.
 - **SDS-OPC-307** (FDS-OPC-10.2) The subscription option `LifetimeCount` [PROPOSED] shall be the larger of 3 × `KeepAliveCount` (SDS-OPC-165) and `OpcUaSettings.SessionTimeout` divided by `PublishingInterval`, rounded up.
+- **SDS-OPC-368** (FDS-OPC-06.1, 06.2, 06.3, 08.4, 08.5, 10.2, 22.5, 23.9, 23.10) `SubscriptionSettings` (`OpcUa/SubscriptionSettings.cs`, internal static class) shall hold the subscription and session option calculation of SDS-OPC-37 to 39, 67, 158, 165, 286, 306, and 307, called by `OpcUaConnection`.
 - **SDS-OPC-68** (FDS-OPC-10.3) Each monitored item's options shall set `SamplingInterval` from `Tag.ScanRate`.
 - **SDS-OPC-69** (FDS-OPC-10.4) `DeadbandFilter.Reset` shall be called before monitored items are added and on every `ConnectionState.Connected` event.
 - ~~**SDS-OPC-70**~~ Removed in 0.7.0 — FDS-OPC-10.5 struck, queue size is per device (SDS-OPC-258).
@@ -181,7 +182,15 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-72** (FDS-OPC-10.7) Each monitored item shall use `TagAddressResolver.Resolve(Tag.Address, NamespaceUris)` as its node with attribute `Value`.
 - ~~**SDS-OPC-316**~~ Removed in 0.21.0 — under SDS-OPC-309 the SDK never reactivates a session, so `RefreshValuesOnRecovery` never fires, replaced by SDS-OPC-328.
 - **SDS-OPC-328** (FDS-OPC-10.4) Each `ConnectAsync` shall create a new subscription with new monitored items through `AddTagAsync`, whose first notification is published regardless of `DeadbandFilter` because SDS-OPC-69 reset it.
-- **SDS-OPC-185** (FDS-OPC-05.2, 10.1, 10.3, 10.7, 11.1, 11.4) `OpcUaConnection.AddTagAsync` [PROPOSED] shall be the only routine that adds a monitored item, called by both `ConnectAsync` and `ApplyTagsAsync`.
+- **SDS-OPC-185** (FDS-OPC-05.2, 10.1, 10.3, 10.7, 11.1, 11.4) `MonitoredTags.AddTagAsync` shall be the only routine that adds a monitored item, called by both `ConnectAsync` and `ApplyTagsAsync`.
+- **SDS-OPC-369** (FDS-OPC-05.2, 10.1) `MonitoredTags` (`OpcUa/MonitoredTags.cs`) shall be created per session by `OpcUaConnection.ConnectAsync` with the constructor arguments of the Notes entry "MonitoredTags constructor".
+- **SDS-OPC-370** (FDS-OPC-05.2, 10.1, 10.3) `MonitoredTags` shall hold the tag diff and its caches, `ApplyTagsAsync`, and `AddTagAsync`.
+- **SDS-OPC-371** (FDS-OPC-10.3, 11.1, 16.3) `MonitoredTags` shall hold the output data type read through the passed `IAsyncTypeTable`, the value kind read switched on by its flag, the tag error publishing, and the item options.
+- **SDS-OPC-372** (FDS-OPC-05.2, 10.1, 23.7) `OpcUaConnection` shall keep the session lifecycle, the SDK callbacks, and the watchdog, record server contact, and delegate to `MonitoredTags.ProcessValues` and `MonitoredTags.ReportRejectedItems` for the tags.
+- **SDS-OPC-373** (FDS-OPC-10.1) `OpcUaConnection` shall have no internal settable test seam, so tests construct `MonitoredTags` instead.
+- **SDS-OPC-374** (FDS-OPC-05.2) `MonitoredTags.IsChanged` shall compare one record projection of the monitored `Tag` properties instead of comparing them one by one.
+- **SDS-OPC-375** (FDS-CMP-04.6) `NodeReader` shall return an internal `AnalogItem` record, not the wire type, which the discovery result mapping converts.
+- **SDS-OPC-376** (FDS-CMP-03.8) `OpcUaConnection`, `internal` because the delegate uses internal types, shall receive a delegate that publishes a discovery result instead of the concrete `DiscoveryResultPublisher`.
 - ~~**SDS-OPC-192**~~ Removed in 0.3.0 — filtering runs before the queue, no filter generation needed.
 - ~~**SDS-OPC-193**~~ Removed in 0.3.0 — filtering runs before the queue, no filter generation needed.
 - ~~**SDS-OPC-194**~~ Removed in 0.3.0 — filtering runs before the queue, no filter generation needed.
@@ -233,6 +242,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-321** (FDS-OPC-14.19) `OpcUaConnection.ConnectAsync` shall call `ComplexTypeSystem.LoadAsync` [PROPOSED] on each new session, so server-defined structures decode to `BaseComplexType` instances without a configured type.
 - **SDS-OPC-322** (FDS-OPC-14.19) The csproj shall reference `OPCFoundation.NetStandard.Opc.Ua.Client.ComplexTypes` 2.0.3, which provides the complex type loading, although `OPCFoundation.NetStandard.Opc.Ua.Client` 2.0.3 already has `DefaultComplexTypeSystemFactory`.
 - **SDS-OPC-329** (FDS-OPC-20.11) When `ComplexTypeSystem.LoadAsync` cannot load the definition of a structure data type, `OpcUaLog.StructureTypeLoadFailed` [PROPOSED] shall log an Error with `{DeviceName}` and `{DataTypeName}` (see SDS-OPC-141).
+- **SDS-OPC-367** (FDS-OPC-14.19, 20.11) `ComplexTypeLoader` (`OpcUa/Nodes/ComplexTypeLoader.cs`) shall hold the type loading of SDS-OPC-321 and the load-failure logging of SDS-OPC-329, called by `OpcUaConnection.ConnectAsync`.
 - **SDS-OPC-323** (FDS-OPC-14.20, 14.21) The JSON mapping of SDS-OPC-319, 320, and 343 shall recurse over each element and field, so nested structures, arrays, and arrays of structures become nested JSON.
 - **SDS-OPC-345** (FDS-OPC-14.24) `TagValueConverter.ContainsStructure` [PROPOSED] shall report whether a `Variant` holds an `ExtensionObject` or `IEncodeable`, as a scalar or as an array element.
 - **SDS-OPC-346** (FDS-OPC-14.24) `TagValuePipeline` shall keep a `ConcurrentDictionary<Guid, bool>` [PROPOSED] of tag ids already warned, beside `_lastBadPublishedAt`, in memory only.
@@ -253,6 +263,8 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-242** (FDS-OPC-14.9) `TagValueConverter.TryConvert` shall report a conversion failure when its `float` or `double` result is non-finite, which covers strings such as `"NaN"` and `"Infinity"`.
 - **SDS-OPC-252** (FDS-OPC-14.1) For an integer type, `TagValueConverter` shall convert a `bool` value to 1 for true and 0 for false.
 - **SDS-OPC-253** (FDS-OPC-14.1, 14.7) `TagValueConverter` shall map `DataType.Byte` to `System.Byte`, so values outside 0 to 255 are out of range.
+- **SDS-OPC-380** (FDS-OPC-14.1) `Scada.Domain.Tags.DataType` shall gain the members `UInt16`, `UInt32`, and `UInt64` after `Json`, as values 9 to 11.
+- **SDS-OPC-381** (FDS-OPC-14.1, 14.7, 14.8) `TagValueConverter` shall convert `UInt16`, `UInt32`, and `UInt64` as integer types, with checked conversion to `ushort`, `uint`, and `ulong`.
 - **SDS-OPC-269** (FDS-OPC-14.1, 14.7) The XML doc comment of `DataType.Byte` in `Scada.Domain/Tags/DataType.cs` shall change from "8-bit signed" to "8-bit unsigned (`System.Byte`, 0 to 255)".
 - **SDS-OPC-255** (FDS-OPC-14.10) When `LinearScaler.TryScale` returns a non-finite result, `TagValueProcessor.Evaluate` shall treat it as a conversion failure, which SDS-OPC-90 publishes with `Quality.Bad` and a `null` value.
 - **SDS-OPC-362** (FDS-OPC-12.1, 12.4, 14.1, 14.3, 14.10, 14.23) `TagValueProcessor.Evaluate(Tag, DataValue, DateTime)` [PROPOSED] (`Processing/TagValueProcessor.cs`, `internal static`) shall return a `readonly record struct` with converted value, scaled value, quality, timestamp, and structure-not-convertible flag (see docs/opc-ua-device-refactoring.md R5b).
@@ -324,8 +336,9 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 
 - **SDS-OPC-106** (FDS-OPC-16.1) `WriteRequestConsumer` [PROPOSED] shall consume `WriteValueRequest` from queue `scada.device.{Device:Id}.write` and reply to `ReplyTo` with the request's `CorrelationId` (ADR-0002).
 - **SDS-OPC-107** (FDS-OPC-16.1) `OpcUaConnection.WriteAsync` [PROPOSED] shall call the Write service with one `WriteValue` for the tag's `NodeId`, attribute `Value`, and the converted `Variant`.
-- **SDS-OPC-352** (FDS-OPC-16.1) `OpcUaConnection.WriteAsync` shall resolve the tag address with `TagAddressResolver.Resolve` over the namespace table of the current session, as `AddTagAsync` does (see docs/opc-ua-device-refactoring.md R2).
-- **SDS-OPC-353** (FDS-OPC-16.1) If `TagAddressResolver.Resolve` returns `NodeId.Null`, then `OpcUaConnection.WriteAsync` shall throw `InvalidOperationException`, as it does with no open session.
+- ~~**SDS-OPC-352**~~ Replaced by SDS-OPC-377 (owner decision 2026-12-21, architecture review A3).
+- **SDS-OPC-377** (FDS-OPC-16.1) `OpcUaConnection.WriteAsync` shall use the `NodeId` that `MonitoredTags` stored for the tag, without resolving the address again (see SDS-CMP-110).
+- **SDS-OPC-353** (FDS-OPC-16.1) If `MonitoredTags` holds no `NodeId` for the tag, then `OpcUaConnection.WriteAsync` shall throw `InvalidOperationException`, as it does with no open session.
 - **SDS-OPC-358** (FDS-OPC-16.1) `IOpcUaTagWriter` [PROPOSED] (`OpcUa/IOpcUaTagWriter.cs`) shall hold `OutputDataTypes` and `WriteAsync`, with `IOpcUaConnection` extending it (see docs/opc-ua-device-refactoring.md R4).
 - **SDS-OPC-359** (FDS-OPC-16.1) `WriteRequestHandler` shall reach the connection through `OpcUaDeviceWorker.TagWriter` [PROPOSED], typed `IOpcUaTagWriter?`, instead of through `IOpcUaConnection`.
 - **SDS-OPC-108** (FDS-OPC-16.6) `WriteRequestHandler` [PROPOSED] shall reject a request whose `TagId` is not in the loaded configuration with reason `UnknownTag`.
@@ -334,7 +347,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-111** (FDS-OPC-16.2) `WriteRequestHandler` shall reject a request for a tag with `DataAccess.ReadOnly` with reason `ReadOnly`.
 - **SDS-OPC-112** (FDS-OPC-16.5) `WriteRequestHandler` shall reject a request while `OpcUaDeviceWorker.State` is not `Connected` with reason `NotConnected`.
 - **SDS-OPC-113** (FDS-OPC-16.10) `WriteRequestHandler` shall reject a request whose receipt time minus `RequestTimestamp` exceeds 5000 ms with reason `RequestTooOld` (see FDS Q-35).
-- **SDS-OPC-114** (FDS-OPC-16.3) For an Output tag, `AddTagAsync` shall read the node's `DataType` attribute and fill `OpcUaConnection.OutputDataTypes` [PROPOSED] before `Connected` is raised (see Q-12).
+- **SDS-OPC-114** (FDS-OPC-16.3) For an Output tag, `AddTagAsync` shall read the node's `DataType` attribute through the passed `IAsyncTypeTable` and fill `MonitoredTags.OutputDataTypes` before `Connected` is raised (see Q-12).
 - **SDS-OPC-115** (FDS-OPC-16.3) `WriteRequestHandler` shall convert the request value to the cached `BuiltInType` with `WriteValueConverter` [PROPOSED] and `CultureInfo.InvariantCulture`, except as SDS-OPC-220 and 222 state.
 - **SDS-OPC-116** (FDS-OPC-16.8) `WriteRequestHandler` shall reject a request whose value `WriteValueConverter` cannot convert with reason `ConversionFailed`.
 - **SDS-OPC-117** (FDS-OPC-16.15) `WriteRequestHandler` shall start the write cutoff of each request at its receipt, timed with the injected `TimeProvider` (see SDS Q-28).
@@ -411,7 +424,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-135** (FDS-OPC-19.3) The `ExecuteAsync` loop shall catch every exception except cancellation by `stoppingToken`, so the hosted service never ends early.
 - **SDS-OPC-136** (FDS-OPC-19.4) `OpcUaConnection.CloseAsync` shall wrap `ManagedSession.CloseAsync` in a `try`/`catch` block that logs the exception at Error.
 - **SDS-OPC-137** (FDS-OPC-19.5) `OpcUaConnection.CloseAsync` shall not rethrow a close failure.
-- **SDS-OPC-138** (FDS-OPC-19.6) `OnDataChangeNotificationAsync` shall wrap the processing of each value in its own `try`/`catch` block and continue with the next value after logging.
+- **SDS-OPC-138** (FDS-OPC-19.6) `OnDataChangeNotificationAsync` shall call `MonitoredTags.ProcessValues`, which wraps the processing of each value in its own `try`/`catch` block and continues with the next value after logging.
 - **SDS-OPC-198** (FDS-OPC-19.6) `PublishBatchAsync` shall catch the publish or confirmation failure of each message on its own and continue with the other messages of the batch after logging.
 - **SDS-OPC-184** (FDS-OPC-19.1, 19.2) The retry delay shall start at 5000 ms and take `Device.ReconnectPeriod` only after a load whose `ReconnectPeriod` is > 0.
 
@@ -468,6 +481,8 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-212** (FDS-OPC-23.11) `OpcUaDeviceWorker` shall pass to `PublishAllBadAsync` the active tags of the last configuration that passed the configuration checks, and an empty list before one has (see FDS Q-43).
 - **SDS-OPC-162** (FDS-OPC-23.11) `PublishAllBadAsync` shall `TryWrite` one Bad `TagValueChanged` per passed tag into an unbounded priority channel and return a task that completes only when the broker has confirmed every one.
 - **SDS-OPC-251** (FDS-OPC-23.2, 23.3, 23.11) If a Bad message stays unconfirmed, then the task of `PublishAllBadAsync` shall stay incomplete, leaving only the bounded waits of SDS-OPC-163 and 164 to end a wait for it.
+- **SDS-OPC-378** (FDS-OPC-23.11) `OpcUaDeviceWorker._activeTags` shall be written with `Volatile.Write` and read with `Volatile.Read`, as `_loadedTags` is.
+- **SDS-OPC-379** (FDS-OPC-23.7) `OpcUaConnection` shall dispose `_watchdogStop` when its session ends.
 - **SDS-OPC-163** (FDS-OPC-23.2) On a stop command, `OpcUaDeviceWorker` shall await the confirmation of `PublishAllBadAsync` for at most 1000 ms before calling `OpcUaConnection.CloseAsync`.
 - **SDS-OPC-164** (FDS-OPC-23.3) On `stoppingToken` cancellation, `OpcUaDeviceWorker` shall await the confirmation of `PublishAllBadAsync` for at most 1000 ms, then call `OpcUaConnection.CloseAsync`.
 - **SDS-OPC-165** (FDS-OPC-23.9) The subscription option `KeepAliveCount` shall be max(1, 1000 / `PublishingInterval`) in integer division (see FDS Q-38).
@@ -500,6 +515,10 @@ AMQP `timestamp` (SDS-OPC-299) holds whole seconds by the AMQP standard. The bod
 Configuration response (SDS-OPC-297): `device.settings` is a JSON object written as a string, because `Device.Settings` is a string. The ManagementService spec fixes this shape for both sides.
 
 Value path: SDK callback `OnDataChangeNotificationAsync` → `TagValuePipeline.Process` (convert → filter → scale, CPU only) → `TagValuePipeline.TryWrite` (broker-down check, episode end) → value channel of `QueuedTagValue` (`DropOldest`, `itemDropped` → drop counters) → value reader → `RabbitMqTagValuePublisher.PublishBatchAsync` (batched confirms). Only broker I/O sits behind the value channel. Bad publications: `SetState` → `PublishAllBadAsync(tags, timestamp)` → priority channel → Bad reader.
+
+Watchdog stop (SDS-OPC-379): `DetachSession` sets `_watchdogStop` to null before it disposes it, so no test can observe the disposal.
+
+MonitoredTags constructor (SDS-OPC-369): `MonitoredTags(NamespaceTable namespaceUris, IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes, IAsyncTypeTable typeTree, bool readValueKinds, OpcUaSettings? settings, string deviceName, TagValuePipeline pipeline, Action<string?> unknownItem, ILogger logger)`. `readValueKinds` is true when the interface profile is not `None`.
 
 Structure type loading (SDS-OPC-321) runs before the connection state handler is attached, as the owner accepted. A loss during a long load is caught only by the silence watchdog (SDS-OPC-265).
 
@@ -618,3 +637,7 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.26.0 2026-12-17 @ivu — Follows FDS 0.24.0: standard structures as JSON (320 narrowed to `IStructure`, added 343, 344, 323 cites 343), one Warning per tag on a structure that cannot convert (345 … 348, Q-44), intro names FDS 0.24.0, Changelog order made oldest first.
 - 0.27.0 2026-12-17 @ivu — Q-44 resolved by the owner: once per tag per service run (FDS 0.25.0). Owner declined removing warned tags on tag removal.
 - 0.28.0 2026-12-17 @ivu — Owner-accepted refactorings R1 to R5, design only: broker set-up and device id (349 … 351, 102, 195, 336), write path (352, 353, 358, 359, 72, 73), worker (354 … 357), tag rules (360, 361), value processing (362 … 364, 79, 255, 326), numeric check (365, 366, 85).
+- 0.29.0 2026-12-21 @ivu — Owner decision: OpcUaConnection split, new 367 and 368, no existing line changed.
+- 0.30.0 2026-12-21 @ivu — Owner decisions, architecture review: `MonitoredTags` (new 369 … 374, 185 and 114 and Terms reworded), `AnalogItem` and publish delegate (375, 376), 352 replaced by 377 (353 reworded), `Volatile` (378), `_watchdogStop` (379).
+- 0.31.0 2026-12-21 @ivu — Implementation details from the architecture-review runs, owner decision 2026-12-21 (369, 371, 372, 376, 114, 138, Notes, `[PROPOSED]` dropped on built items).
+- 0.32.0 2026-12-21 @ivu — Owner decision 2026-12-21: unsigned data types, new SDS-OPC-380, 381, Integer type term extended, Notes entry "Watchdog stop".

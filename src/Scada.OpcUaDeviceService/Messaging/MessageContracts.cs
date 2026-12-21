@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
+using Scada.OpcUaDeviceService.OpcUa;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
@@ -127,6 +128,56 @@ public static class MessageContracts
     public static string DeviceStateRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
 
     /// <summary>
+    /// Exchange that receives every discovery result message (ADR-0002 amendment 11).
+    /// </summary>
+    // SDS-CMP-41, SDS-CMP-120 — Topic exchange scada.device-discovery
+    public const string DeviceDiscoveryExchange = "scada.device-discovery";
+
+    /// <summary>
+    /// Exchange type of <see cref="DeviceDiscoveryExchange"/>.
+    /// </summary>
+    // SDS-CMP-120 — Exchange type topic
+    public const string DeviceDiscoveryExchangeType = "topic";
+
+    /// <summary>
+    /// Whether <see cref="DeviceDiscoveryExchange"/> is declared durable.
+    /// </summary>
+    // SDS-CMP-120 — Durable exchange
+    public const bool DeviceDiscoveryExchangeDurable = true;
+
+    /// <summary>
+    /// Returns the routing key of a discovery result message for one device.
+    /// </summary>
+    /// <param name="deviceId">Id of the served device.</param>
+    // SDS-CMP-41 — Routing key device.{deviceId}
+    public static string DeviceDiscoveryRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
+
+    /// <summary>
+    /// Exchange that receives every event message (ADR-0002 amendment 12).
+    /// </summary>
+    // SDS-CMP-126 — Topic exchange scada.device-events
+    public const string DeviceEventsExchange = "scada.device-events";
+
+    /// <summary>
+    /// Exchange type of <see cref="DeviceEventsExchange"/>.
+    /// </summary>
+    // SDS-CMP-126 — Exchange type topic
+    public const string DeviceEventsExchangeType = "topic";
+
+    /// <summary>
+    /// Whether <see cref="DeviceEventsExchange"/> is declared durable.
+    /// </summary>
+    // SDS-CMP-126 — Durable exchange
+    public const bool DeviceEventsExchangeDurable = true;
+
+    /// <summary>
+    /// Returns the routing key of an event message for one device.
+    /// </summary>
+    /// <param name="deviceId">Id of the served device.</param>
+    // SDS-CMP-126 — Routing key device.{deviceId}
+    public static string DeviceEventsRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
+
+    /// <summary>
     /// Content type of every message body.
     /// </summary>
     // SDS-OPC-97 — UTF-8 JSON bodies
@@ -176,6 +227,90 @@ public sealed record DeviceCommandMessage(Guid DeviceId);
 /// <param name="Timestamp">UTC time of the state change or heartbeat.</param>
 // SDS-OPC-244 — Body deviceId, state as integer, configurationOutdated, timestamp
 public sealed record DeviceStateMessage(Guid DeviceId, DeviceState State, bool ConfigurationOutdated, DateTime Timestamp);
+
+/// <summary>
+/// Discovery result message, sent after each completed discovery with the complete result for the device (ADR-0002 amendment 11).
+/// The body is the same for every companion profile.
+/// </summary>
+/// <param name="DeviceId">Id of the served device.</param>
+/// <param name="Timestamp">UTC time at which the discovery completed.</param>
+/// <param name="Profile">Interface profile of the device, written as its integer value.</param>
+/// <param name="Facets">Facet profile URIs of the companion profile that the server lists in ServerProfileArray.</param>
+/// <param name="Interfaces">Every Interface found.</param>
+/// <param name="AnalogItems">Every active tag whose node is an analog item.</param>
+// SDS-CMP-120, SDS-CMP-121 — Body deviceId, timestamp, profile, facets, interfaces, analogItems
+public sealed record DiscoveryResultMessage(
+    Guid DeviceId,
+    DateTime Timestamp,
+    InterfaceProfile Profile,
+    IReadOnlyList<string> Facets,
+    IReadOnlyList<DiscoveredInterface> Interfaces,
+    IReadOnlyList<DiscoveredAnalogItem> AnalogItems);
+
+/// <summary>
+/// One Interface in a <see cref="DiscoveryResultMessage"/>.
+/// </summary>
+/// <param name="Name">BrowseName of the Interface.</param>
+/// <param name="Identification">One member per identification property the server provides, named by its BrowseName in camelCase.</param>
+/// <param name="Placeholders">BrowseNames of the present placeholder instances, keyed by container BrowseName as written.</param>
+/// <param name="NestedPlaceholders">Nested instances as <c>&lt;instance&gt;/&lt;nested&gt;</c>, keyed by container BrowseName as written.</param>
+// SDS-CMP-122 — Interface with placeholders keyed by container BrowseName
+public sealed record DiscoveredInterface(
+    string Name,
+    IReadOnlyDictionary<string, object?> Identification,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Placeholders,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> NestedPlaceholders);
+
+/// <summary>
+/// One analog item in a <see cref="DiscoveryResultMessage"/>.
+/// </summary>
+/// <param name="TagId">Id of the tag.</param>
+/// <param name="EngineeringUnits">EngineeringUnits of the node, or <c>null</c> when the server does not provide it.</param>
+/// <param name="EuRange">EURange of the node, or <c>null</c> when the server does not provide it.</param>
+// SDS-CMP-123 — Analog item tagId, engineeringUnits, euRange
+public sealed record DiscoveredAnalogItem(Guid TagId, DiscoveredEngineeringUnits? EngineeringUnits, DiscoveredRange? EuRange);
+
+/// <summary>
+/// EngineeringUnits of an analog item.
+/// </summary>
+/// <param name="DisplayName">Display name of the unit.</param>
+/// <param name="UnitId">Unit id of the unit.</param>
+// SDS-CMP-123 — Engineering units displayName, unitId
+public sealed record DiscoveredEngineeringUnits(string DisplayName, int UnitId);
+
+/// <summary>
+/// EURange of an analog item.
+/// </summary>
+/// <param name="Low">Low limit.</param>
+/// <param name="High">High limit.</param>
+// SDS-CMP-123 — Range low, high
+public sealed record DiscoveredRange(double Low, double High);
+
+/// <summary>
+/// Event message, sent for each event or condition received from an Interface (ADR-0002 amendment 12).
+/// </summary>
+/// <param name="DeviceId">Id of the served device.</param>
+/// <param name="InterfaceName">BrowseName of the Interface whose event item received the event.</param>
+/// <param name="EventId">OPC UA EventId as base64.</param>
+/// <param name="EventType">NodeId of the event type in <c>nsu=</c> form.</param>
+/// <param name="EventTypeName">BrowseName of the event type.</param>
+/// <param name="Time">UTC time of the event.</param>
+/// <param name="Severity">OPC UA severity from 1 to 1000.</param>
+/// <param name="Message">Text of the event message, or <c>null</c> when the server sends none.</param>
+/// <param name="SourceName">SourceName field, or <c>null</c> when the server sends none.</param>
+/// <param name="ConditionId">NodeId of the condition instance in <c>nsu=</c> form, or <c>null</c> for an event that is no Condition.</param>
+// SDS-CMP-125 — Body of ADR-0002 amendment 12
+public sealed record EventMessage(
+    Guid DeviceId,
+    string InterfaceName,
+    string EventId,
+    string EventType,
+    string EventTypeName,
+    DateTime Time,
+    ushort Severity,
+    string? Message,
+    string? SourceName,
+    string? ConditionId);
 
 /// <summary>
 /// Write request from TagService on the write queue of the device.

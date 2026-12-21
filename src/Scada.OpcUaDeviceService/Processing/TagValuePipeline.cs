@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using Opc.Ua;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa;
 
@@ -124,9 +125,22 @@ public sealed class TagValuePipeline : BackgroundService
     /// <returns>The value to queue, or <c>null</c> when change filtering suppresses it.</returns>
     // SDS-OPC-91, SDS-OPC-363 — Convert, change-filter, and scale in that order
     public QueuedTagValue? Process(Tag tag, DataValue value, DateTime publishTime, DateTime receivedAt)
+        => Process(tag, value, publishTime, receivedAt, null);
+
+    /// <summary>
+    /// Converts, change-filters and scales one server value with the value kind converter of the tag.
+    /// </summary>
+    /// <param name="tag">Tag the value belongs to.</param>
+    /// <param name="value">Value as received from the server.</param>
+    /// <param name="publishTime">Publish time of the notification, used when the value has no source timestamp.</param>
+    /// <param name="receivedAt">UTC time at which the notification was received.</param>
+    /// <param name="kind">Value kind converter of the tag, or <c>null</c>.</param>
+    /// <returns>The value to queue, or <c>null</c> when change filtering suppresses it.</returns>
+    // SDS-CMP-56 — Value kind passed on to the conversion
+    internal QueuedTagValue? Process(Tag tag, DataValue value, DateTime publishTime, DateTime receivedAt, ValueKind? kind)
     {
         // SDS-OPC-363 — Pure processing in TagValueProcessor
-        var evaluation = TagValueProcessor.Evaluate(tag, value, publishTime);
+        var evaluation = TagValueProcessor.Evaluate(tag, value, publishTime, kind);
 
         // SDS-OPC-347 — One Warning per tag for an unconvertible structure
         if (evaluation.StructureNotConvertible && _structureWarned.TryAdd(tag.Id, true))
