@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
@@ -102,24 +103,24 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
     [InlineData(InterfaceProfile.None, false)]
     [InlineData(InterfaceProfile.Euromap77, true)]
     [Trait("Requirement", "FDS-EMAP-11.3")]
-    [Trait("Requirement", "FDS-EMAP-11.4")]
-    [Trait("Requirement", "FDS-EMAP-11.5")]
-    [Trait("Requirement", "SDS-EMAP-02")]
-    [Trait("Requirement", "SDS-EMAP-03")]
+    [Trait("Requirement", "FDS-CMP-11.4")]
+    [Trait("Requirement", "FDS-CMP-11.5")]
+    [Trait("Requirement", "SDS-CMP-05")]
+    [Trait("Requirement", "SDS-CMP-06")]
     public async Task Connected_session_has_a_euromap_part_only_for_the_euromap77_profile(InterfaceProfile profile, bool expected)
     {
         await using var client = await rig.ConnectTestClientAsync();
         await using var connection = await ConnectAsync(new OpcUaSettings { PublishingInterval = 100, InterfaceProfile = profile },
             [Tag(client, "Scalar.Int32", 100)]);
 
-        Assert.Equal(expected, connection.Connection.EuromapSession is not null);
+        Assert.Equal(expected, connection.Connection.CompanionSession is not null);
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-01.1")]
-    [Trait("Requirement", "FDS-EMAP-01.2")]
-    [Trait("Requirement", "SDS-EMAP-13")]
-    [Trait("Requirement", "SDS-EMAP-14")]
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "FDS-CMP-01.2")]
+    [Trait("Requirement", "SDS-CMP-13")]
+    [Trait("Requirement", "SDS-CMP-14")]
     public async Task Namespace_uri_address_is_monitored_at_the_namespace_index_of_the_session()
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -135,11 +136,11 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.1")]
-    [Trait("Requirement", "FDS-EMAP-01.1")]
-    [Trait("Requirement", "FDS-EMAP-01.2")]
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "FDS-CMP-01.2")]
     [Trait("Requirement", "SDS-OPC-352")]
     [Trait("Requirement", "SDS-OPC-358")]
-    [Trait("Requirement", "SDS-EMAP-105")]
+    [Trait("Requirement", "SDS-CMP-15")]
     public async Task Write_to_a_namespace_uri_output_tag_reaches_the_node_at_the_namespace_index_of_the_session()
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -173,9 +174,9 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.1")]
-    [Trait("Requirement", "FDS-EMAP-02.1")]
-    [Trait("Requirement", "SDS-EMAP-137")]
-    [Trait("Requirement", "SDS-EMAP-18")]
+    [Trait("Requirement", "FDS-CMP-02.1")]
+    [Trait("Requirement", "SDS-CMP-16")]
+    [Trait("Requirement", "SDS-CMP-20")]
     public async Task Write_to_a_browse_path_output_tag_reaches_the_translated_node()
     {
         await using var client = await rig.ConnectTestClientAsync();
@@ -196,8 +197,8 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-16.1")]
-    [Trait("Requirement", "FDS-EMAP-02.3")]
-    [Trait("Requirement", "SDS-EMAP-137")]
+    [Trait("Requirement", "FDS-CMP-02.3")]
+    [Trait("Requirement", "SDS-CMP-16")]
     [Trait("Requirement", "SDS-OPC-353")]
     public async Task Write_to_a_browse_path_that_does_not_resolve_throws_InvalidOperationException()
     {

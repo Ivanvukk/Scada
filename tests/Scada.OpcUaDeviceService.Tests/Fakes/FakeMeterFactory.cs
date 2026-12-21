@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Scada.Domain.Devices;
+using Scada.OpcUaDeviceService.Diagnostics;
 
 namespace Scada.OpcUaDeviceService.Tests.Fakes;
 

@@ -13,13 +13,13 @@ internal static class EnumerationConverter
     /// </summary>
     /// <param name="definition">EnumDefinition of the data type.</param>
     /// <returns>The name per integer value.</returns>
-    // SDS-EMAP-34 — Names from the EnumDefinition of the data type
+    // SDS-CMP-45 — Names from the EnumDefinition of the data type
     internal static IReadOnlyDictionary<long, string> Names(EnumDefinition definition)
     {
         var names = new Dictionary<long, string>();
         foreach (var field in definition.Fields.Span)
         {
-            // SDS-EMAP-35 — Field without a name left out
+            // SDS-CMP-46 — Field without a name left out
             if (!string.IsNullOrEmpty(field.Name))
             {
                 names[field.Value] = field.Name;
@@ -36,7 +36,7 @@ internal static class EnumerationConverter
     /// <param name="names">Name per integer value.</param>
     /// <param name="result">The JSON object, <c>null</c> on failure.</param>
     /// <returns><c>false</c> when the value is not an integer.</returns>
-    // SDS-EMAP-35 — JSON object with value and name
+    // SDS-CMP-46 — JSON object with value and name
     internal static bool TryConvert(object? value, IReadOnlyDictionary<long, string> names, out object? result)
     {
         result = null;

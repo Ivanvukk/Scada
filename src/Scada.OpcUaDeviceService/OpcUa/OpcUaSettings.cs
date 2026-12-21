@@ -1,3 +1,5 @@
+using Scada.OpcUaDeviceService.OpcUa.Security;
+
 namespace Scada.OpcUaDeviceService.OpcUa;
 
 /// <summary>
@@ -66,7 +68,7 @@ public sealed class OpcUaSettings
     /// <summary>
     /// Interface profile of the device, <see cref="InterfaceProfile.None"/> when not set.
     /// </summary>
-    // SDS-EMAP-01 — Interface profile, None when not set
+    // SDS-CMP-01 — Interface profile, None when not set
     public InterfaceProfile InterfaceProfile { get; set; } = InterfaceProfile.None;
 
     /// <summary>
@@ -106,7 +108,7 @@ public sealed class OpcUaSettings
             errors.Add($"SecurityMode '{SecurityMode}' is not None, Sign, or SignAndEncrypt.");
         }
 
-        // SDS-EMAP-106 — Interface profile must be a defined value
+        // SDS-CMP-02 — Interface profile must be a defined value
         if (!Enum.IsDefined(InterfaceProfile))
         {
             errors.Add($"InterfaceProfile '{InterfaceProfile}' is not None or Euromap77.");

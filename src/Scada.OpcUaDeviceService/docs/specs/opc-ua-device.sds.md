@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.28.0
+version: 0.29.0
 last_updated: 2026-12-17
 ---
 
@@ -172,6 +172,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-66** (FDS-OPC-10.1) `ConnectAsync` shall create exactly one `ISubscription` with `ManagedSession.AddSubscription` and add every active tag to it through `AddTagAsync`.
 - **SDS-OPC-67** (FDS-OPC-10.2) The subscription options shall set `PublishingInterval` from `OpcUaSettings.PublishingInterval` and `PublishingEnabled` to true.
 - **SDS-OPC-307** (FDS-OPC-10.2) The subscription option `LifetimeCount` [PROPOSED] shall be the larger of 3 × `KeepAliveCount` (SDS-OPC-165) and `OpcUaSettings.SessionTimeout` divided by `PublishingInterval`, rounded up.
+- **SDS-OPC-368** (FDS-OPC-06.1, 06.2, 06.3, 08.4, 08.5, 10.2, 22.5, 23.9, 23.10) `SubscriptionSettings` (`OpcUa/SubscriptionSettings.cs`, internal static class) shall hold the subscription and session option calculation of SDS-OPC-37 to 39, 67, 158, 165, 286, 306, and 307, called by `OpcUaConnection`.
 - **SDS-OPC-68** (FDS-OPC-10.3) Each monitored item's options shall set `SamplingInterval` from `Tag.ScanRate`.
 - **SDS-OPC-69** (FDS-OPC-10.4) `DeadbandFilter.Reset` shall be called before monitored items are added and on every `ConnectionState.Connected` event.
 - ~~**SDS-OPC-70**~~ Removed in 0.7.0 — FDS-OPC-10.5 struck, queue size is per device (SDS-OPC-258).
@@ -233,6 +234,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-321** (FDS-OPC-14.19) `OpcUaConnection.ConnectAsync` shall call `ComplexTypeSystem.LoadAsync` [PROPOSED] on each new session, so server-defined structures decode to `BaseComplexType` instances without a configured type.
 - **SDS-OPC-322** (FDS-OPC-14.19) The csproj shall reference `OPCFoundation.NetStandard.Opc.Ua.Client.ComplexTypes` 2.0.3, which provides the complex type loading, although `OPCFoundation.NetStandard.Opc.Ua.Client` 2.0.3 already has `DefaultComplexTypeSystemFactory`.
 - **SDS-OPC-329** (FDS-OPC-20.11) When `ComplexTypeSystem.LoadAsync` cannot load the definition of a structure data type, `OpcUaLog.StructureTypeLoadFailed` [PROPOSED] shall log an Error with `{DeviceName}` and `{DataTypeName}` (see SDS-OPC-141).
+- **SDS-OPC-367** (FDS-OPC-14.19, 20.11) `ComplexTypeLoader` (`OpcUa/Nodes/ComplexTypeLoader.cs`) shall hold the type loading of SDS-OPC-321 and the load-failure logging of SDS-OPC-329, called by `OpcUaConnection.ConnectAsync`.
 - **SDS-OPC-323** (FDS-OPC-14.20, 14.21) The JSON mapping of SDS-OPC-319, 320, and 343 shall recurse over each element and field, so nested structures, arrays, and arrays of structures become nested JSON.
 - **SDS-OPC-345** (FDS-OPC-14.24) `TagValueConverter.ContainsStructure` [PROPOSED] shall report whether a `Variant` holds an `ExtensionObject` or `IEncodeable`, as a scalar or as an array element.
 - **SDS-OPC-346** (FDS-OPC-14.24) `TagValuePipeline` shall keep a `ConcurrentDictionary<Guid, bool>` [PROPOSED] of tag ids already warned, beside `_lastBadPublishedAt`, in memory only.
@@ -618,3 +620,4 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.26.0 2026-12-17 @ivu — Follows FDS 0.24.0: standard structures as JSON (320 narrowed to `IStructure`, added 343, 344, 323 cites 343), one Warning per tag on a structure that cannot convert (345 … 348, Q-44), intro names FDS 0.24.0, Changelog order made oldest first.
 - 0.27.0 2026-12-17 @ivu — Q-44 resolved by the owner: once per tag per service run (FDS 0.25.0). Owner declined removing warned tags on tag removal.
 - 0.28.0 2026-12-17 @ivu — Owner-accepted refactorings R1 to R5, design only: broker set-up and device id (349 … 351, 102, 195, 336), write path (352, 353, 358, 359, 72, 73), worker (354 … 357), tag rules (360, 361), value processing (362 … 364, 79, 255, 326), numeric check (365, 366, 85).
+- 0.29.0 2026-12-21 @ivu — Owner decision: OpcUaConnection split, new 367 and 368, no existing line changed.

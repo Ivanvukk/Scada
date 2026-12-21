@@ -105,7 +105,7 @@ Found but **not planned** (no owner decision to change them):
 **Do not:** add classes, a command-handler interface, or a state-machine library. Do not change the order in which commands, reload timers, and connection completion are checked.
 
 **Done when:**
-- `grep -c "goto case" OpcUaDeviceWorker.cs` gives 0.
+- `grep -c "goto case" Hosting/OpcUaDeviceWorker.cs` gives 0.
 - One wait method serves `Step.LoadFailed` and `Step.Misconfigured`.
 - All worker unit tests and the system tests for start, stop, and reload pass without changes to their assertions.
 

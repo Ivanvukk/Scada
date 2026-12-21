@@ -16,8 +16,8 @@ public sealed class EnumerationConverterTests
     };
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.4")]
-    [Trait("Requirement", "SDS-EMAP-34")]
+    [Trait("Requirement", "FDS-CMP-04.1")]
+    [Trait("Requirement", "SDS-CMP-45")]
     public void Names_are_taken_from_the_enum_definition_of_the_data_type()
     {
         var names = EnumerationConverter.Names(Definition());
@@ -26,9 +26,9 @@ public sealed class EnumerationConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.4")]
-    [Trait("Requirement", "FDS-EMAP-04.12")]
-    [Trait("Requirement", "SDS-EMAP-35")]
+    [Trait("Requirement", "FDS-CMP-04.1")]
+    [Trait("Requirement", "FDS-CMP-04.7")]
+    [Trait("Requirement", "SDS-CMP-46")]
     public void Enumeration_value_is_published_as_a_json_object_with_value_and_name()
     {
         Assert.True(EnumerationConverter.TryConvert(2, EnumerationConverter.Names(Definition()), out var result));
@@ -37,8 +37,8 @@ public sealed class EnumerationConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.12")]
-    [Trait("Requirement", "SDS-EMAP-35")]
+    [Trait("Requirement", "FDS-CMP-04.7")]
+    [Trait("Requirement", "SDS-CMP-46")]
     public void Enumeration_value_without_a_defined_name_has_a_null_name()
     {
         Assert.True(EnumerationConverter.TryConvert(7, EnumerationConverter.Names(Definition()), out var result));
@@ -47,7 +47,7 @@ public sealed class EnumerationConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "SDS-EMAP-35")]
+    [Trait("Requirement", "SDS-CMP-46")]
     public void Non_integer_enumeration_value_is_a_conversion_failure()
     {
         Assert.False(EnumerationConverter.TryConvert("Running", EnumerationConverter.Names(Definition()), out var result));
@@ -57,8 +57,8 @@ public sealed class EnumerationConverterTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [Trait("Requirement", "FDS-EMAP-04.12")]
-    [Trait("Requirement", "SDS-EMAP-35")]
+    [Trait("Requirement", "FDS-CMP-04.7")]
+    [Trait("Requirement", "SDS-CMP-46")]
     public void Enumeration_field_without_a_name_is_published_with_a_null_name(string? fieldName)
     {
         var definition = new EnumDefinition { Fields = new[] { new EnumField { Value = 5, Name = fieldName! } } };

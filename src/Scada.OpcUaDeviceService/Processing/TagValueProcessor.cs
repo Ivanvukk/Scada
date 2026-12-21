@@ -28,7 +28,7 @@ internal static class TagValueProcessor
         var structureNotConvertible = false;
 
         // SDS-OPC-90 — Conversion failure becomes Bad with no value
-        // SDS-EMAP-41 — EUROMAP 77 converter when the tag has a value kind
+        // SDS-CMP-56 — EUROMAP 77 converter when the tag has a value kind
         if (!TagValueConverter.TryConvert(value.WrappedValue, tag.DataType, kind, out var converted))
         {
             converted = null;

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Opc.Ua;
 using RabbitMQ.Client;
 using Scada.OpcUaDeviceService.Messaging;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 
@@ -14,21 +15,28 @@ public sealed class DiscoveryResultPublisherTests
 {
     private static readonly Guid DeviceId = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
 
-    private static ImmDiscoveryResult AdrExampleResult() => new(
-        new FacetSet(true, false, false),
+    private static readonly FacetSet BasicOnly = new([new ProfileFacet(EuromapIds.BasicFacet, Mandatory: true)]);
+
+    private static readonly Dictionary<string, IReadOnlyList<string>> NoPlaceholders = new();
+
+    private static DiscoveryResult AdrExampleResult() => new(
+        BasicOnly,
         [
-            new ImmInfo(
+            new InterfaceInfo(
                 new NodeId("IMM_Acme_12345", 5),
                 "IMM_Acme_12345",
                 new Dictionary<string, object?> { ["Manufacturer"] = "Acme", ["Model"] = "X200", ["SerialNumber"] = "12345" },
-                ["Mould_1"],
-                ["InjectionUnit_1", "InjectionUnit_2"],
-                ["PowerUnit_1"],
-                ["TemperatureZone_1"])
+                new Dictionary<string, IReadOnlyList<string>>
+                {
+                    [EuromapIds.Moulds.Name] = ["Mould_1"],
+                    [EuromapIds.InjectionUnits.Name] = ["InjectionUnit_1", "InjectionUnit_2"],
+                    [EuromapIds.PowerUnits.Name] = ["PowerUnit_1"]
+                },
+                new Dictionary<string, IReadOnlyList<string>> { [EuromapIds.InjectionUnits.Name] = ["TemperatureZone_1"] })
         ]);
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-03.10")]
+    [Trait("Requirement", "FDS-CMP-03.8")]
     [Trait("Requirement", "SDS-EMAP-32")]
     [Trait("Requirement", "SDS-EMAP-101")]
     [Trait("Requirement", "SDS-EMAP-125")]
@@ -61,7 +69,7 @@ public sealed class DiscoveryResultPublisherTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-03.10")]
+    [Trait("Requirement", "FDS-CMP-03.8")]
     [Trait("Requirement", "SDS-EMAP-32")]
     [Trait("Requirement", "SDS-EMAP-101")]
     [Trait("Requirement", "SDS-EMAP-125")]
@@ -80,8 +88,8 @@ public sealed class DiscoveryResultPublisherTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
+    [Trait("Requirement", "FDS-CMP-04.6")]
+    [Trait("Requirement", "SDS-CMP-55")]
     public void Analog_items_handed_over_are_the_analogItems_of_the_message()
     {
         var item = new DiscoveredAnalogItem(DeviceId, new DiscoveredEngineeringUnits("°C", 4408652), null);
@@ -96,12 +104,46 @@ public sealed class DiscoveryResultPublisherTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-03.3")]
+    [Trait("Requirement", "FDS-CMP-03.8")]
+    [Trait("Requirement", "FDS-EMAP-10.7")]
+    [Trait("Requirement", "FDS-EMAP-10.8")]
+    [Trait("Requirement", "SDS-EMAP-153")]
+    public void The_three_facet_booleans_are_set_from_the_FacetSet()
+    {
+        var facets = new FacetSet([
+            new ProfileFacet(EuromapIds.JobsFacet, Mandatory: false),
+            new ProfileFacet(EuromapIds.ProductionDatasetManagementFacet, Mandatory: false)]);
+
+        var message = DiscoveryResultPublisher.CreateMessage(DeviceId, DateTime.UnixEpoch, new DiscoveryResult(facets, []), []);
+
+        Assert.Equal(new DiscoveredFacets(Basic: false, Jobs: true, ProductionDatasetManagement: true), message.Facets);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-03.13")]
+    [Trait("Requirement", "SDS-EMAP-123")]
+    public void Temperature_zones_of_injection_units_come_before_those_of_moulds()
+    {
+        var nested = new Dictionary<string, IReadOnlyList<string>>
+        {
+            [EuromapIds.Moulds.Name] = ["Mould_1/TemperatureZone_1"],
+            [EuromapIds.InjectionUnits.Name] = ["InjectionUnit_1/TemperatureZone_1"]
+        };
+        var result = new DiscoveryResult(BasicOnly, [new InterfaceInfo(NodeId.Null, "IMM_1", new Dictionary<string, object?>(), NoPlaceholders, nested)]);
+
+        var message = DiscoveryResultPublisher.CreateMessage(DeviceId, DateTime.UnixEpoch, result, []);
+
+        Assert.Equal(["InjectionUnit_1/TemperatureZone_1", "Mould_1/TemperatureZone_1"], Assert.Single(message.ImmInterfaces).TemperatureZones);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.3")]
     [Trait("Requirement", "SDS-EMAP-32")]
     public void MachineInformation_members_are_named_by_BrowseName_in_camel_case_with_their_values()
     {
-        var result = new ImmDiscoveryResult(new FacetSet(true, false, false),
-            [new ImmInfo(NodeId.Null, "IMM_1", new Dictionary<string, object?> { ["RevisionCounter"] = 3L, ["DeviceManual"] = null }, [], [], [], [])]);
+        var result = new DiscoveryResult(BasicOnly,
+            [new InterfaceInfo(NodeId.Null, "IMM_1", new Dictionary<string, object?> { ["RevisionCounter"] = 3L, ["DeviceManual"] = null }, NoPlaceholders,
+                NoPlaceholders)]);
 
         var json = JsonSerializer.Serialize(DiscoveryResultPublisher.CreateMessage(DeviceId, DateTime.UnixEpoch, result, []), MessageSerializer.Options);
 
@@ -111,8 +153,8 @@ public sealed class DiscoveryResultPublisherTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-03.10")]
-    [Trait("Requirement", "SDS-EMAP-31")]
+    [Trait("Requirement", "FDS-CMP-03.8")]
+    [Trait("Requirement", "SDS-CMP-41")]
     [Trait("Requirement", "SDS-EMAP-101")]
     public void Discovery_results_go_to_durable_topic_exchange_scada_device_discovery_with_routing_key_device_id()
     {
@@ -123,8 +165,8 @@ public sealed class DiscoveryResultPublisherTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-03.11")]
-    [Trait("Requirement", "SDS-EMAP-110")]
+    [Trait("Requirement", "FDS-CMP-03.9")]
+    [Trait("Requirement", "SDS-CMP-43")]
     public void Discovery_results_are_published_transient_with_delivery_mode_1()
     {
         // The publisher sends every message with these properties, as the tag value publisher does.
@@ -135,8 +177,8 @@ public sealed class DiscoveryResultPublisherTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-03.11")]
-    [Trait("Requirement", "SDS-EMAP-110")]
+    [Trait("Requirement", "FDS-CMP-03.9")]
+    [Trait("Requirement", "SDS-CMP-43")]
     public async Task Discovery_result_is_dropped_without_error_while_the_broker_connection_is_not_open()
     {
         var log = new ListLogger<DiscoveryResultPublisher>();

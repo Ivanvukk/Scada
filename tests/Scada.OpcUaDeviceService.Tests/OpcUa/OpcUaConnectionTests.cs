@@ -11,6 +11,7 @@ using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Messaging;
+using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Tests.Fakes;
@@ -90,60 +91,6 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         var options = ItemOptions(new OpcUaSettings());
 
         Assert.Equal((defaults.QueueSize, defaults.DiscardOldest), (options.QueueSize, options.DiscardOldest));
-    }
-
-    public static TheoryData<OpcUaSecurityMode, MessageSecurityMode> SecurityModes() => new()
-    {
-        { OpcUaSecurityMode.None, MessageSecurityMode.None },
-        { OpcUaSecurityMode.Sign, MessageSecurityMode.Sign },
-        { OpcUaSecurityMode.SignAndEncrypt, MessageSecurityMode.SignAndEncrypt }
-    };
-
-    [Theory]
-    [MemberData(nameof(SecurityModes))]
-    [Trait("Requirement", "FDS-OPC-06.1")]
-    [Trait("Requirement", "SDS-OPC-37")]
-    public void Session_connects_to_the_configured_endpoint_with_the_configured_security_mode(OpcUaSecurityMode mode, MessageSecurityMode expected)
-    {
-        var settings = new OpcUaSettings { EndpointUrl = "opc.tcp://plc01:4840", SecurityMode = mode };
-
-        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), settings);
-
-        Assert.Equal(("opc.tcp://plc01:4840", expected), (arguments.EndpointUrl, arguments.SecurityMode));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-08.4")]
-    [Trait("Requirement", "FDS-OPC-08.5")]
-    [Trait("Requirement", "SDS-OPC-306")]
-    public void Session_checks_the_endpoint_host_name_against_the_server_certificate()
-    {
-        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), new OpcUaSettings());
-
-        Assert.True(arguments.CheckDomain);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-06.2")]
-    [Trait("Requirement", "SDS-OPC-38")]
-    public void Session_requests_the_configured_session_timeout()
-    {
-        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), new OpcUaSettings { SessionTimeout = 45000 });
-
-        Assert.Equal(TimeSpan.FromMilliseconds(45000), arguments.SessionTimeout);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-06.3")]
-    [Trait("Requirement", "SDS-OPC-39")]
-    public void Session_is_named_scada_followed_by_the_device_name()
-    {
-        var device = FakeDeviceConfigurationProvider.ValidDevice();
-        device.Name = "Boiler_7";
-
-        var arguments = OpcUaConnection.SessionArguments(device, new OpcUaSettings());
-
-        Assert.Equal("Scada.Boiler_7", arguments.SessionName);
     }
 
     [Fact]
@@ -376,36 +323,6 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
     private static Tag ValidTag() => new() { Id = Guid.NewGuid(), Name = "T", Address = "ns=2;s=Level", ScanRate = 250 };
 
-    [Theory]
-    [InlineData(100, 10u)]
-    [InlineData(300, 3u)]
-    [InlineData(500, 2u)]
-    [InlineData(1000, 1u)]
-    [InlineData(3000, 1u)]
-    [Trait("Requirement", "FDS-OPC-23.9")]
-    [Trait("Requirement", "SDS-OPC-165")]
-    public void Keep_alive_count_requests_at_most_1000_ms_or_one_publishing_interval(int publishingInterval, uint expected)
-    {
-        Assert.Equal(expected, OpcUaConnection.KeepAliveCount(publishingInterval));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-10.2")]
-    [Trait("Requirement", "FDS-OPC-22.5")]
-    [Trait("Requirement", "FDS-OPC-23.9")]
-    [Trait("Requirement", "SDS-OPC-67")]
-    [Trait("Requirement", "SDS-OPC-158")]
-    [Trait("Requirement", "SDS-OPC-165")]
-    public void Subscription_uses_the_configured_publishing_interval_unchanged_and_is_enabled()
-    {
-        var options = OpcUaConnection.CreateSubscriptionOptions(new SubscriptionOptions { PublishingEnabled = false },
-            new OpcUaSettings { PublishingInterval = 250 });
-
-        Assert.Equal(TimeSpan.FromMilliseconds(250), options.PublishingInterval);
-        Assert.True(options.PublishingEnabled);
-        Assert.Equal(4u, options.KeepAliveCount);
-    }
-
     [Fact]
     [Trait("Requirement", "FDS-OPC-10.4")]
     [Trait("Requirement", "SDS-OPC-69")]
@@ -427,27 +344,6 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         await Notify(next, Change(tag, PipelineFactory.Good(new Variant(5.0), _factory.Now)));
 
         Assert.Equal(5.0, Assert.Single(await _factory.Publisher.NextBatchAsync()).Value);
-    }
-
-    [Theory]
-    // 3 × 10 = 30 < 10000 / 100 = 100
-    [InlineData(100, 10000, 100u)]
-    // Rounded up: 10001 / 100 = 100.01
-    [InlineData(100, 10001, 101u)]
-    // 3 × 10 = 30 > 2000 / 100 = 20
-    [InlineData(100, 2000, 30u)]
-    // 3 × 1 = 3 > 1000 / 2000 rounded up = 1
-    [InlineData(2000, 1000, 3u)]
-    [InlineData(1000, 60000, 60u)]
-    [Trait("Requirement", "FDS-OPC-10.2")]
-    [Trait("Requirement", "SDS-OPC-165")]
-    [Trait("Requirement", "SDS-OPC-307")]
-    public void Subscription_lifetime_count_covers_the_session_timeout_and_three_keep_alives(int publishingInterval, int sessionTimeout, uint expected)
-    {
-        var options = OpcUaConnection.CreateSubscriptionOptions(new SubscriptionOptions(),
-            new OpcUaSettings { PublishingInterval = publishingInterval, SessionTimeout = sessionTimeout });
-
-        Assert.Equal(expected, options.LifetimeCount);
     }
 
     [Fact]
@@ -824,7 +720,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         var revised = TimeSpan.FromMilliseconds(revisedPublishingInterval) * revisedKeepAliveCount;
 
         connection.CheckKeepAliveInterval(revisedKeepAliveCount, TimeSpan.FromMilliseconds(revisedPublishingInterval),
-            OpcUaConnection.RequestedKeepAliveInterval(requestedPublishingInterval));
+            SubscriptionSettings.RequestedKeepAliveInterval(requestedPublishingInterval));
 
         Assert.Equal(warnings, log.Count(LogLevel.Warning));
         if (warnings > 0)
@@ -878,32 +774,9 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             outcomes.Select(o => ((string)o.Item1!, (string)o.Item2!, (string)o.Item3!)));
     }
 
-    [Fact]
-    [Trait("Requirement", "FDS-OPC-20.11")]
-    [Trait("Requirement", "SDS-OPC-329")]
-    public async Task Structure_type_left_unloaded_is_logged_at_error_with_device_and_data_type()
-    {
-        var log = new ListLogger<OpcUaConnection>();
-        var connection = CreateConnection(_factory.Create(), logger: log);
-        await Assert.ThrowsAsync<CredentialException>(() => connection.ConnectAsync(UserNameDevice(), new OpcUaSettings(), [], CancellationToken.None));
-        var before = log.Entries.Count;
-        var loaded = new ExpandedNodeId(NodeId.Parse("ns=3;i=1001"));
-        var unloaded = new ExpandedNodeId(NodeId.Parse("ns=3;i=1002"));
-
-        connection.ReportUnloadedStructureTypes([(loaded, "LoadedType"), (unloaded, "BrokenType")], id => id == loaded);
-
-        var (level, _, message) = Assert.Single(log.Entries.Skip(before));
-        Assert.Equal(LogLevel.Error, level);
-        Assert.Contains("BrokenType", message, StringComparison.Ordinal);
-        Assert.Contains("PLC_1", message, StringComparison.Ordinal);
-        var properties = Assert.Single(log.Properties.Skip(before));
-        Assert.Contains(properties, p => p.Key == "DataTypeName" && Equals(p.Value, "BrokenType"));
-        Assert.Contains(properties, p => p.Key == "DeviceName" && Equals(p.Value, "PLC_1"));
-    }
-
     private const string MachineNamespace = "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/";
 
-    private static NamespaceTable NamespacesWith(int extraBefore)
+    internal static NamespaceTable NamespacesWith(int extraBefore)
     {
         var table = new NamespaceTable();
         for (var i = 0; i < extraBefore; i++)
@@ -917,39 +790,15 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
     [Fact]
     [Trait("Requirement", "FDS-EMAP-11.3")]
-    [Trait("Requirement", "FDS-EMAP-11.4")]
-    [Trait("Requirement", "FDS-EMAP-11.5")]
-    [Trait("Requirement", "SDS-EMAP-02")]
-    [Trait("Requirement", "SDS-EMAP-03")]
+    [Trait("Requirement", "FDS-CMP-11.4")]
+    [Trait("Requirement", "FDS-CMP-11.5")]
+    [Trait("Requirement", "SDS-CMP-05")]
+    [Trait("Requirement", "SDS-CMP-06")]
     public void Euromap_session_is_created_only_for_the_euromap77_profile()
     {
-        Assert.NotNull(OpcUaConnection.CreateEuromapSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.Euromap77 }));
-        Assert.Null(OpcUaConnection.CreateEuromapSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.None }));
-        Assert.Null(OpcUaConnection.CreateEuromapSession(new OpcUaSettings()));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-09.1")]
-    [Trait("Requirement", "SDS-EMAP-10")]
-    public void Basic256_security_policy_is_passed_to_the_endpoint_selection()
-    {
-        var settings = new OpcUaSettings { SecurityMode = OpcUaSecurityMode.Sign, SecurityPolicy = OpcUaSecurityPolicy.Basic256 };
-
-        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), settings);
-
-        Assert.Equal((SecurityPolicies.Basic256, MessageSecurityMode.Sign), (arguments.SecurityPolicyUri, arguments.SecurityMode));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-09.4")]
-    [Trait("Requirement", "SDS-EMAP-09")]
-    [Trait("Requirement", "SDS-EMAP-10")]
-    [Trait("Requirement", "SDS-OPC-37")]
-    public void Without_a_security_policy_the_endpoint_selection_keeps_the_null_policy()
-    {
-        var arguments = OpcUaConnection.SessionArguments(FakeDeviceConfigurationProvider.ValidDevice(), new OpcUaSettings());
-
-        Assert.Null(arguments.SecurityPolicyUri);
+        Assert.NotNull(OpcUaConnection.CreateCompanionSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.Euromap77 }));
+        Assert.Null(OpcUaConnection.CreateCompanionSession(new OpcUaSettings { InterfaceProfile = InterfaceProfile.None }));
+        Assert.Null(OpcUaConnection.CreateCompanionSession(new OpcUaSettings()));
     }
 
     [Fact]
@@ -972,7 +821,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-09.4")]
+    [Trait("Requirement", "FDS-CMP-09.1")]
     [Trait("Requirement", "FDS-EMAP-09.5")]
     [Trait("Requirement", "SDS-EMAP-12")]
     public async Task Attempt_start_without_a_security_policy_logs_no_basic256_warning()
@@ -989,10 +838,10 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     [Theory]
     [InlineData(0, 1)]
     [InlineData(3, 4)]
-    [Trait("Requirement", "FDS-EMAP-01.1")]
-    [Trait("Requirement", "FDS-EMAP-01.2")]
-    [Trait("Requirement", "SDS-EMAP-13")]
-    [Trait("Requirement", "SDS-EMAP-14")]
+    [Trait("Requirement", "FDS-CMP-01.1")]
+    [Trait("Requirement", "FDS-CMP-01.2")]
+    [Trait("Requirement", "SDS-CMP-13")]
+    [Trait("Requirement", "SDS-CMP-14")]
     public async Task Namespace_uri_address_is_monitored_at_the_namespace_index_of_the_current_session(int extraBefore, ushort expectedIndex)
     {
         var connection = CreateConnection(_factory.Create());
@@ -1008,12 +857,12 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-01.3")]
-    [Trait("Requirement", "FDS-EMAP-01.4")]
-    [Trait("Requirement", "FDS-EMAP-01.5")]
-    [Trait("Requirement", "SDS-EMAP-15")]
-    [Trait("Requirement", "SDS-EMAP-16")]
-    [Trait("Requirement", "SDS-EMAP-17")]
+    [Trait("Requirement", "FDS-CMP-01.3")]
+    [Trait("Requirement", "FDS-CMP-01.4")]
+    [Trait("Requirement", "FDS-CMP-01.5")]
+    [Trait("Requirement", "SDS-CMP-17")]
+    [Trait("Requirement", "SDS-CMP-18")]
+    [Trait("Requirement", "SDS-CMP-19")]
     [Trait("Requirement", "SDS-OPC-74")]
     public async Task Unknown_namespace_uri_is_logged_published_bad_and_the_other_tags_are_still_monitored()
     {
@@ -1066,11 +915,11 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-02.1")]
-    [Trait("Requirement", "FDS-EMAP-02.2")]
-    [Trait("Requirement", "SDS-EMAP-18")]
-    [Trait("Requirement", "SDS-EMAP-19")]
-    [Trait("Requirement", "SDS-EMAP-112")]
+    [Trait("Requirement", "FDS-CMP-02.1")]
+    [Trait("Requirement", "FDS-CMP-02.2")]
+    [Trait("Requirement", "SDS-CMP-20")]
+    [Trait("Requirement", "SDS-CMP-25")]
+    [Trait("Requirement", "SDS-CMP-22")]
     public async Task Browse_path_is_translated_from_the_imm_interface_and_its_target_is_monitored()
     {
         var (connection, views, _) = BrowsePathConnection(_factory.Create());
@@ -1090,8 +939,8 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-02.2")]
-    [Trait("Requirement", "SDS-EMAP-19")]
+    [Trait("Requirement", "FDS-CMP-02.2")]
+    [Trait("Requirement", "SDS-CMP-25")]
     public async Task Browse_path_is_resolved_again_on_every_add()
     {
         var (connection, views, _) = BrowsePathConnection(_factory.Create());
@@ -1110,8 +959,8 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-02.1")]
-    [Trait("Requirement", "SDS-EMAP-112")]
+    [Trait("Requirement", "FDS-CMP-02.1")]
+    [Trait("Requirement", "SDS-CMP-22")]
     public async Task Imm_interface_is_matched_by_name_ignoring_its_namespace()
     {
         var (connection, views, _) = BrowsePathConnection(_factory.Create());
@@ -1126,9 +975,9 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
     public static TheoryData<string, Action<FakeViewServices>> UnresolvedBrowsePaths() => new()
     {
-        { "SDS-EMAP-112 no IMM interface of that name", v => v.Children.Add(FakeViewServices.Child("IMM_2", 1, new NodeId("IMM_2", 1))) },
+        { "SDS-CMP-22 no IMM interface of that name", v => v.Children.Add(FakeViewServices.Child("IMM_2", 1, new NodeId("IMM_2", 1))) },
         {
-            "SDS-EMAP-112 two IMM interfaces of that name", v =>
+            "SDS-CMP-22 two IMM interfaces of that name", v =>
             {
                 v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
                 v.Children.Add(FakeViewServices.Child("IMM_1", 2, new NodeId("IMM_1", 2)));
@@ -1136,21 +985,21 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             }
         },
         {
-            "SDS-EMAP-20 Bad translate result", v =>
+            "SDS-CMP-26 Bad translate result", v =>
             {
                 v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
                 v.Translation = new BrowsePathResult { StatusCode = StatusCodes.BadNoMatch };
             }
         },
         {
-            "SDS-EMAP-20 two targets", v =>
+            "SDS-CMP-26 two targets", v =>
             {
                 v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
                 v.Translation = FakeViewServices.Targets(StateNode, new NodeId("Other", 1));
             }
         },
         {
-            "SDS-EMAP-20 no target", v =>
+            "SDS-CMP-26 no target", v =>
             {
                 v.Children.Add(FakeViewServices.Child("IMM_1", 1, ImmNode));
                 v.Translation = FakeViewServices.Targets();
@@ -1160,13 +1009,13 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
     [Theory]
     [MemberData(nameof(UnresolvedBrowsePaths))]
-    [Trait("Requirement", "FDS-EMAP-02.3")]
-    [Trait("Requirement", "FDS-EMAP-02.4")]
-    [Trait("Requirement", "FDS-EMAP-02.5")]
-    [Trait("Requirement", "SDS-EMAP-112")]
-    [Trait("Requirement", "SDS-EMAP-20")]
-    [Trait("Requirement", "SDS-EMAP-21")]
-    [Trait("Requirement", "SDS-EMAP-17")]
+    [Trait("Requirement", "FDS-CMP-02.3")]
+    [Trait("Requirement", "FDS-CMP-02.4")]
+    [Trait("Requirement", "FDS-CMP-02.5")]
+    [Trait("Requirement", "SDS-CMP-22")]
+    [Trait("Requirement", "SDS-CMP-26")]
+    [Trait("Requirement", "SDS-CMP-27")]
+    [Trait("Requirement", "SDS-CMP-19")]
     [Trait("Requirement", "SDS-OPC-74")]
     public async Task Unresolved_browse_path_is_logged_published_bad_and_the_other_tags_are_still_monitored(string reason, Action<FakeViewServices> arrange)
     {
@@ -1192,11 +1041,11 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-02.3")]
-    [Trait("Requirement", "FDS-EMAP-02.4")]
-    [Trait("Requirement", "SDS-EMAP-20")]
-    [Trait("Requirement", "SDS-EMAP-21")]
-    [Trait("Requirement", "SDS-EMAP-109")]
+    [Trait("Requirement", "FDS-CMP-02.3")]
+    [Trait("Requirement", "FDS-CMP-02.4")]
+    [Trait("Requirement", "SDS-CMP-26")]
+    [Trait("Requirement", "SDS-CMP-27")]
+    [Trait("Requirement", "SDS-CMP-24")]
     public async Task Browse_path_with_an_unknown_namespace_uri_is_not_resolved_and_not_translated()
     {
         var pipeline = _factory.Create();
@@ -1216,9 +1065,9 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-02.6")]
+    [Trait("Requirement", "FDS-CMP-02.6")]
     [Trait("Requirement", "FDS-OPC-11.1")]
-    [Trait("Requirement", "SDS-EMAP-108")]
+    [Trait("Requirement", "SDS-CMP-23")]
     [Trait("Requirement", "SDS-OPC-73")]
     public async Task Browse_path_with_invalid_syntax_takes_the_invalid_address_path()
     {
@@ -1236,10 +1085,10 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Equal(new TagValueChanged(tag.Id, null, Quality.Bad, _factory.Now), await NextBadAsync());
     }
 
-    private static readonly NodeId KindNode = new("Machine.Value", 1);
-    private static readonly NodeId KindProperty = new("Machine.Value.Property", 1);
+    internal static readonly NodeId KindNode = new("Machine.Value", 1);
+    internal static readonly NodeId KindProperty = new("Machine.Value.Property", 1);
 
-    private static (FakeViewServices Views, FakeAttributeServices Attributes) KindServices(NodeId? variableType = null)
+    internal static (FakeViewServices Views, FakeAttributeServices Attributes) KindServices(NodeId? variableType = null)
     {
         var views = new FakeViewServices();
         if (variableType is not null)
@@ -1250,144 +1099,10 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         return (views, new FakeAttributeServices());
     }
 
-    private static async Task<ValueKind?> ReadKind(FakeViewServices views, FakeAttributeServices attributes)
-        => (await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), Guid.Empty, KindNode, CancellationToken.None)).Kind;
-
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-128")]
-    [Trait("Requirement", "SDS-EMAP-41")]
-    public async Task OptionSetType_variable_gets_the_option_set_converter_with_its_option_set_values()
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.OptionSetType);
-        views.Translation = FakeViewServices.Targets(KindProperty);
-        attributes.Values[KindProperty] = new DataValue(Variant.From((ArrayOf<LocalizedText>)new[] { new LocalizedText("en", "Heating"), new LocalizedText("en", "Cooling") }));
-
-        var kind = await ReadKind(views, attributes);
-
-        Assert.Equal(ValueKindType.OptionSet, kind?.Type);
-        Assert.Equal(new Dictionary<long, string> { [0] = "Heating", [1] = "Cooling" }, kind!.Names);
-        var element = Assert.Single(Assert.Single(views.Translated).RelativePath.Elements.Span.ToArray());
-        Assert.Equal((ReferenceTypeIds.HasProperty, new QualifiedName("OptionSetValues")), (element.ReferenceTypeId, element.TargetName));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.6")]
-    [Trait("Requirement", "SDS-EMAP-131")]
-    [Trait("Requirement", "SDS-EMAP-41")]
-    public async Task MultiStateValueDiscreteType_variable_gets_the_multi_state_converter_with_its_enum_values()
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.MultiStateValueDiscreteType);
-        views.Translation = FakeViewServices.Targets(KindProperty);
-        var entry = new EnumValueType { Value = 3, DisplayName = new LocalizedText("en", "Setup") };
-        attributes.Values[KindProperty] = new DataValue(Variant.From((ArrayOf<ExtensionObject>)new[] { new ExtensionObject(entry, false) }));
-
-        var kind = await ReadKind(views, attributes);
-
-        Assert.Equal(ValueKindType.MultiState, kind?.Type);
-        Assert.Equal(new Dictionary<long, string> { [3] = "Setup" }, kind!.Names);
-        Assert.Equal(new QualifiedName("EnumValues"), Assert.Single(Assert.Single(views.Translated).RelativePath.Elements.Span.ToArray()).TargetName);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-128")]
-    [Trait("Requirement", "SDS-EMAP-129")]
-    public async Task OptionSetType_variable_without_good_option_set_values_keeps_the_option_set_converter_without_names(bool propertyExists)
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.OptionSetType);
-        if (propertyExists)
-        {
-            // The property exists, but its read is Bad.
-            views.Translation = FakeViewServices.Targets(KindProperty);
-        }
-
-        var kind = await ReadKind(views, attributes);
-
-        Assert.Equal(ValueKindType.OptionSet, kind?.Type);
-        Assert.Empty(kind!.Names);
-        Assert.True(TagValueConverter.TryConvert(new Variant((uint)5), DataType.Int32, kind, out var result));
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "value": 5, "names": [] }"""), Assert.IsType<JsonObject>(result)));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [Trait("Requirement", "FDS-EMAP-04.6")]
-    [Trait("Requirement", "SDS-EMAP-131")]
-    [Trait("Requirement", "SDS-EMAP-132")]
-    public async Task MultiStateValueDiscreteType_variable_without_good_enum_values_keeps_the_multi_state_converter_without_names(bool propertyExists)
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.MultiStateValueDiscreteType);
-        if (propertyExists)
-        {
-            // The property exists, but its read is Bad.
-            views.Translation = FakeViewServices.Targets(KindProperty);
-        }
-
-        var kind = await ReadKind(views, attributes);
-
-        Assert.Equal(ValueKindType.MultiState, kind?.Type);
-        Assert.Empty(kind!.Names);
-        Assert.True(TagValueConverter.TryConvert(new Variant(3), DataType.Int32, kind, out var result));
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "value": 3, "name": null }"""), Assert.IsType<JsonObject>(result)));
-    }
-
-    [Theory]
-    [Trait("Requirement", "FDS-EMAP-04.7")]
-    [Trait("Requirement", "FDS-EMAP-04.8")]
-    [Trait("Requirement", "SDS-EMAP-38")]
-    [Trait("Requirement", "SDS-EMAP-39")]
-    [Trait("Requirement", "SDS-EMAP-41")]
-    [InlineData(290u, (int)ValueKindType.Duration)]
-    [InlineData(30u, (int)ValueKindType.Image)]
-    [InlineData(2003u, (int)ValueKindType.Image)]
-    public async Task Duration_and_image_data_types_get_their_converter(uint dataTypeId, int expected)
-    {
-        var (views, attributes) = KindServices();
-        attributes.Values[KindNode] = new DataValue(Variant.From(new NodeId(dataTypeId)));
-
-        var kind = await ReadKind(views, attributes);
-
-        Assert.Equal((ValueKindType)expected, kind?.Type);
-        Assert.Equal(Attributes.DataType, Assert.Single(attributes.Reads).AttributeId);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.4")]
-    [Trait("Requirement", "SDS-EMAP-34")]
-    [Trait("Requirement", "SDS-EMAP-41")]
-    public async Task Enumeration_data_type_gets_the_enumeration_converter_with_its_enum_definition()
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
-        var dataType = new NodeId(3000u, 1);
-        attributes.Values[KindNode] = new DataValue(Variant.From(dataType));
-        var definition = new EnumDefinition { Fields = new[] { new EnumField { Value = 1, Name = "Production" } } };
-        attributes.Values[dataType] = new DataValue(new Variant(new ExtensionObject(definition, false)));
-
-        var kind = await ReadKind(views, attributes);
-
-        Assert.Equal(ValueKindType.Enumeration, kind?.Type);
-        Assert.Equal(new Dictionary<long, string> { [1] = "Production" }, kind!.Names);
-        Assert.Equal((dataType, Attributes.DataTypeDefinition), (attributes.Reads[1].NodeId, attributes.Reads[1].AttributeId));
-    }
-
-    [Fact]
-    [Trait("Requirement", "SDS-EMAP-41")]
-    public async Task Data_type_without_enum_definition_keeps_the_data_type_conversion()
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
-        attributes.Values[KindNode] = new DataValue(Variant.From(DataTypeIds.Double));
-
-        Assert.Null(await ReadKind(views, attributes));
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.12")]
-    [Trait("Requirement", "SDS-EMAP-35")]
-    [Trait("Requirement", "SDS-EMAP-41")]
+    [Trait("Requirement", "FDS-CMP-04.7")]
+    [Trait("Requirement", "SDS-CMP-46")]
+    [Trait("Requirement", "SDS-CMP-56")]
     public async Task Enumeration_tag_of_a_euromap_device_is_published_as_value_and_name()
     {
         var pipeline = _factory.Create();
@@ -1415,7 +1130,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "SDS-EMAP-41")]
+    [Trait("Requirement", "SDS-CMP-56")]
     public async Task Without_attribute_services_no_value_kind_is_read_and_the_data_type_conversion_applies()
     {
         var pipeline = _factory.Create();
@@ -1435,7 +1150,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     // Standard analog VariableType hierarchy: AnalogItemType and AnalogUnitType are subtypes of BaseAnalogType.
-    private static readonly FakeAsyncTypeTable AnalogTypes = CreateAnalogTypes();
+    internal static readonly FakeAsyncTypeTable AnalogTypes = CreateAnalogTypes();
 
     private static FakeAsyncTypeTable CreateAnalogTypes()
     {
@@ -1449,11 +1164,11 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         return new FakeAsyncTypeTable(types);
     }
 
-    private static readonly NodeId UnitsProperty = new("Machine.Value.EngineeringUnits", 1);
-    private static readonly NodeId RangeProperty = new("Machine.Value.EURange", 1);
+    internal static readonly NodeId UnitsProperty = new("Machine.Value.EngineeringUnits", 1);
+    internal static readonly NodeId RangeProperty = new("Machine.Value.EURange", 1);
 
     // The HasTypeDefinition browse returns the first reference, the property translation walks the rest by BrowseName.
-    private static (FakeViewServices Views, FakeAttributeServices Attributes) AnalogServices(NodeId? variableType = null)
+    internal static (FakeViewServices Views, FakeAttributeServices Attributes) AnalogServices(NodeId? variableType = null)
     {
         var views = new FakeViewServices();
         views.ChildrenOf[KindNode] =
@@ -1466,97 +1181,8 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
-    public async Task AnalogItemType_variable_gives_its_engineering_units_and_eu_range_in_one_translate_and_one_read()
-    {
-        var (views, attributes) = AnalogServices();
-        var tagId = Guid.NewGuid();
-        var units = new EUInformation { DisplayName = new LocalizedText("en", "°C"), UnitId = 4408652 };
-        attributes.Values[UnitsProperty] = new DataValue(new Variant(new ExtensionObject(units, false)));
-        attributes.Values[RangeProperty] = new DataValue(new Variant(new ExtensionObject(new Opc.Ua.Range { Low = 0, High = 400 }, false)));
-
-        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
-
-        Assert.Equal(new DiscoveredAnalogItem(tagId, new DiscoveredEngineeringUnits("°C", 4408652), new DiscoveredRange(0, 400)), analogItem);
-        Assert.Equal(2, Assert.Single(views.Translated.GroupBy(p => p.StartingNode)).Count());
-        Assert.Contains(attributes.Reads, r => r.NodeId == UnitsProperty);
-        Assert.Contains(attributes.Reads, r => r.NodeId == RangeProperty);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
-    public async Task Analog_item_without_its_properties_has_null_engineering_units_and_eu_range()
-    {
-        var (views, attributes) = AnalogServices();
-        var tagId = Guid.NewGuid();
-
-        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
-
-        Assert.Equal(new DiscoveredAnalogItem(tagId, null, null), analogItem);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
-    public async Task Variable_of_another_type_is_no_analog_item_and_reads_no_properties()
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
-        attributes.Values[KindNode] = new DataValue(Variant.From(DataTypeIds.Double));
-
-        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), Guid.NewGuid(), KindNode, CancellationToken.None);
-
-        Assert.Null(analogItem);
-        Assert.Empty(views.Translated);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
-    public async Task AnalogUnitType_variable_is_an_analog_item_with_its_engineering_units_and_eu_range()
-    {
-        var (views, attributes) = AnalogServices(VariableTypeIds.AnalogUnitType);
-        var tagId = Guid.NewGuid();
-        var units = new EUInformation { DisplayName = new LocalizedText("en", "bar"), UnitId = 4342098 };
-        attributes.Values[UnitsProperty] = new DataValue(new Variant(new ExtensionObject(units, false)));
-        attributes.Values[RangeProperty] = new DataValue(new Variant(new ExtensionObject(new Opc.Ua.Range { Low = 0, High = 2500 }, false)));
-
-        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
-
-        Assert.Equal(new DiscoveredAnalogItem(tagId, new DiscoveredEngineeringUnits("bar", 4342098), new DiscoveredRange(0, 2500)), analogItem);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
-    public async Task BaseAnalogType_variable_without_its_properties_is_an_analog_item_with_null_properties()
-    {
-        var (views, attributes) = AnalogServices(VariableTypeIds.BaseAnalogType);
-        var tagId = Guid.NewGuid();
-
-        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), tagId, KindNode, CancellationToken.None);
-
-        Assert.Equal(new DiscoveredAnalogItem(tagId, null, null), analogItem);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
-    public async Task Data_item_of_a_non_analog_type_is_no_analog_item_and_reads_no_properties()
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.TwoStateDiscreteType);
-        attributes.Values[KindNode] = new DataValue(Variant.From(DataTypeIds.Boolean));
-
-        var (_, analogItem) = await OpcUaConnection.ReadValueKindAsync(views, attributes, AnalogTypes, NamespacesWith(0), Guid.NewGuid(), KindNode, CancellationToken.None);
-
-        Assert.Null(analogItem);
-        Assert.Empty(views.Translated);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.9")]
-    [Trait("Requirement", "SDS-EMAP-136")]
+    [Trait("Requirement", "FDS-CMP-04.6")]
+    [Trait("Requirement", "SDS-CMP-55")]
     public async Task Analog_items_of_the_session_follow_its_active_tags()
     {
         var pipeline = _factory.Create();
@@ -1580,27 +1206,10 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-133")]
-    public async Task OptionSet_data_type_gets_the_option_set_converter_with_the_names_of_its_definition()
-    {
-        var (views, attributes) = KindServices(VariableTypeIds.BaseDataVariableType);
-        var dataType = new NodeId(3001u, 1);
-        attributes.Values[KindNode] = new DataValue(Variant.From(dataType));
-        var definition = new EnumDefinition { IsOptionSet = true, Fields = new[] { new EnumField { Value = 2, Name = "Heating" } } };
-        attributes.Values[dataType] = new DataValue(new Variant(new ExtensionObject(definition, false)));
-
-        var kind = await ReadKind(views, attributes);
-
-        Assert.Equal(ValueKindType.OptionSet, kind?.Type);
-        Assert.Equal(new Dictionary<long, string> { [2] = "Heating" }, kind!.Names);
-    }
-
-    [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.4")]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "FDS-EMAP-04.6")]
-    [Trait("Requirement", "SDS-EMAP-134")]
+    [Trait("Requirement", "FDS-CMP-04.1")]
+    [Trait("Requirement", "FDS-CMP-04.2")]
+    [Trait("Requirement", "FDS-CMP-04.3")]
+    [Trait("Requirement", "SDS-CMP-57")]
     public async Task Failed_value_kind_read_is_logged_at_error_and_the_tag_keeps_the_data_type_conversion()
     {
         var pipeline = _factory.Create();

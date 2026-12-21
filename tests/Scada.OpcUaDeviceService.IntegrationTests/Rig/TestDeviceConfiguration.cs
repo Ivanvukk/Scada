@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 
 namespace Scada.OpcUaDeviceService.IntegrationTests.Rig;

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
+using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.IntegrationTests.Fakes;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 using Scada.OpcUaDeviceService.Messaging;

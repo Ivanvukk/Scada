@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 
 namespace Scada.OpcUaDeviceService.Messaging;
@@ -9,7 +10,7 @@ namespace Scada.OpcUaDeviceService.Messaging;
 /// Publishes <see cref="DiscoveryResultMessage"/> to the RabbitMQ broker after each completed discovery.
 /// Connects in the background and retries until the broker is reachable. Messages are dropped while it is not.
 /// </summary>
-// SDS-EMAP-31, SDS-EMAP-110 — Discovery result publisher
+// SDS-CMP-41, SDS-CMP-43 — Discovery result publisher
 public sealed class DiscoveryResultPublisher(
     IOptions<RabbitMqOptions> options,
     TimeProvider timeProvider,
@@ -28,26 +29,41 @@ public sealed class DiscoveryResultPublisher(
     /// <param name="result">The discovery result.</param>
     /// <param name="analogItems">Analog items of the active tags of the session.</param>
     /// <returns>The message with the complete result for the device.</returns>
-    // SDS-EMAP-32, SDS-EMAP-136 — Message from the discovery result and analog items
-    internal static DiscoveryResultMessage CreateMessage(Guid deviceId, DateTime timestamp, ImmDiscoveryResult result,
+    // SDS-EMAP-32, SDS-CMP-55 — Message from the discovery result and analog items
+    internal static DiscoveryResultMessage CreateMessage(Guid deviceId, DateTime timestamp, DiscoveryResult result,
         IReadOnlyList<DiscoveredAnalogItem> analogItems)
     {
-        var immInterfaces = new List<DiscoveredImmInterface>(result.ImmInterfaces.Count);
-        foreach (var imm in result.ImmInterfaces)
+        var immInterfaces = new List<DiscoveredImmInterface>(result.Interfaces.Count);
+        foreach (var info in result.Interfaces)
         {
             // SDS-EMAP-32 — machineInformation members named in camelCase
-            var machineInformation = new Dictionary<string, object?>(imm.MachineInformation.Count, StringComparer.Ordinal);
-            foreach (var (name, value) in imm.MachineInformation)
+            var machineInformation = new Dictionary<string, object?>(info.Identification.Count, StringComparer.Ordinal);
+            foreach (var (name, value) in info.Identification)
             {
                 machineInformation[JsonNamingPolicy.CamelCase.ConvertName(name)] = value;
             }
 
-            immInterfaces.Add(new DiscoveredImmInterface(imm.Name, machineInformation, imm.Moulds, imm.InjectionUnits, imm.PowerUnits, imm.TemperatureZones));
+            // SDS-EMAP-32, SDS-EMAP-123 — Placeholder lists, injection unit zones before mould zones
+            immInterfaces.Add(new DiscoveredImmInterface(
+                info.Name,
+                machineInformation,
+                Names(info.Placeholders, EuromapIds.Moulds.Name),
+                Names(info.Placeholders, EuromapIds.InjectionUnits.Name),
+                Names(info.Placeholders, EuromapIds.PowerUnits.Name),
+                [.. Names(info.NestedPlaceholders, EuromapIds.InjectionUnits.Name), .. Names(info.NestedPlaceholders, EuromapIds.Moulds.Name)]));
         }
 
-        // SDS-EMAP-136, SDS-EMAP-125 — analogItems handed over by AddTagAsync
-        return new DiscoveryResultMessage(deviceId, timestamp, result.Facets, immInterfaces, analogItems);
+        // SDS-EMAP-153 — Three facet booleans from the FacetSet
+        var facets = new DiscoveredFacets(
+            result.Facets.Contains(EuromapIds.BasicFacet),
+            result.Facets.Contains(EuromapIds.JobsFacet),
+            result.Facets.Contains(EuromapIds.ProductionDatasetManagementFacet));
+        // SDS-CMP-55, SDS-EMAP-125 — analogItems handed over by AddTagAsync
+        return new DiscoveryResultMessage(deviceId, timestamp, facets, immInterfaces, analogItems);
     }
+
+    private static IReadOnlyList<string> Names(IReadOnlyDictionary<string, IReadOnlyList<string>> byContainer, string container)
+        => byContainer.TryGetValue(container, out var names) ? names : [];
 
     /// <summary>
     /// Publishes one discovery result, or drops it while the broker connection is not open.
@@ -56,12 +72,12 @@ public sealed class DiscoveryResultPublisher(
     /// <param name="result">The completed discovery result.</param>
     /// <param name="analogItems">Analog items of the active tags of the session.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    // SDS-EMAP-31, SDS-EMAP-110 — Transient publish to scada.device-discovery, dropped while down
-    internal async ValueTask PublishAsync(Guid deviceId, ImmDiscoveryResult result, IReadOnlyList<DiscoveredAnalogItem> analogItems,
+    // SDS-CMP-41, SDS-CMP-43 — Transient publish to scada.device-discovery, dropped while down
+    internal async ValueTask PublishAsync(Guid deviceId, DiscoveryResult result, IReadOnlyList<DiscoveredAnalogItem> analogItems,
         CancellationToken cancellationToken)
     {
         var channel = Volatile.Read(ref _channel);
-        // SDS-EMAP-110 — Drop the message while the broker connection is not open
+        // SDS-CMP-43 — Drop the message while the broker connection is not open
         if (Volatile.Read(ref _connection) is not { IsOpen: true } || channel is null)
         {
             return;
@@ -76,7 +92,7 @@ public sealed class DiscoveryResultPublisher(
                 MessageContracts.DeviceDiscoveryExchange,
                 MessageContracts.DeviceDiscoveryRoutingKey(deviceId),
                 mandatory: false,
-                // SDS-EMAP-110 — Delivery mode 1
+                // SDS-CMP-43 — Delivery mode 1
                 MessageContracts.TransientJson(now),
                 JsonSerializer.SerializeToUtf8Bytes(message, MessageSerializer.Options).AsMemory(),
                 cancellationToken);

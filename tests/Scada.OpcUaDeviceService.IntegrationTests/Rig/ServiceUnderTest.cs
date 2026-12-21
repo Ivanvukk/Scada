@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Scada.Domain.Devices;
+using Scada.OpcUaDeviceService.Diagnostics;
+using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.Processing;
 using Xunit.Abstractions;

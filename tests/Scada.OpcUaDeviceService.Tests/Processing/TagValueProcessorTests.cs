@@ -124,8 +124,8 @@ public sealed class TagValueProcessorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.7")]
-    [Trait("Requirement", "SDS-EMAP-38")]
+    [Trait("Requirement", "FDS-CMP-04.4")]
+    [Trait("Requirement", "SDS-CMP-52")]
     public void Duration_value_is_scaled_with_the_configured_range()
     {
         var kind = new ValueKind(ValueKindType.Duration, new Dictionary<long, string>());

@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using Opc.Ua;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa;
 
@@ -135,7 +136,7 @@ public sealed class TagValuePipeline : BackgroundService
     /// <param name="receivedAt">UTC time at which the notification was received.</param>
     /// <param name="kind">EUROMAP 77 converter of the tag, or <c>null</c>.</param>
     /// <returns>The value to queue, or <c>null</c> when change filtering suppresses it.</returns>
-    // SDS-EMAP-41 — Value kind passed on to the conversion
+    // SDS-CMP-56 — Value kind passed on to the conversion
     internal QueuedTagValue? Process(Tag tag, DataValue value, DateTime publishTime, DateTime receivedAt, ValueKind? kind)
     {
         // SDS-OPC-363 — Pure processing in TagValueProcessor

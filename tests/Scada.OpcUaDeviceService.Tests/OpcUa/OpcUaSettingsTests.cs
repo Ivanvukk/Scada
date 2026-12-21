@@ -1,4 +1,5 @@
 using Scada.Domain.Devices;
+using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 
 namespace Scada.OpcUaDeviceService.Tests.OpcUa;
@@ -67,8 +68,8 @@ public sealed class OpcUaSettingsTests
 
     [Fact]
     [Trait("Requirement", "FDS-OPC-02.2")]
-    [Trait("Requirement", "FDS-EMAP-11.1")]
-    [Trait("Requirement", "SDS-EMAP-106")]
+    [Trait("Requirement", "FDS-CMP-11.1")]
+    [Trait("Requirement", "SDS-CMP-02")]
     public void Undefined_interface_profile_is_invalid()
     {
         var settings = Valid();
@@ -81,8 +82,8 @@ public sealed class OpcUaSettingsTests
     [InlineData(InterfaceProfile.None)]
     [InlineData(InterfaceProfile.Euromap77)]
     [Trait("Requirement", "FDS-OPC-02.2")]
-    [Trait("Requirement", "FDS-EMAP-11.1")]
-    [Trait("Requirement", "SDS-EMAP-106")]
+    [Trait("Requirement", "FDS-CMP-11.1")]
+    [Trait("Requirement", "SDS-CMP-02")]
     public void Defined_interface_profile_is_valid(InterfaceProfile profile)
     {
         var settings = Valid();
@@ -178,9 +179,9 @@ public sealed class OpcUaSettingsTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-11.2")]
-    [Trait("Requirement", "FDS-EMAP-09.4")]
-    [Trait("Requirement", "SDS-EMAP-01")]
+    [Trait("Requirement", "FDS-CMP-11.2")]
+    [Trait("Requirement", "FDS-CMP-09.1")]
+    [Trait("Requirement", "SDS-CMP-01")]
     [Trait("Requirement", "SDS-EMAP-09")]
     public void Settings_without_interface_profile_and_security_policy_use_none_and_no_policy()
     {
@@ -194,8 +195,8 @@ public sealed class OpcUaSettingsTests
     [Theory]
     [InlineData("None", InterfaceProfile.None)]
     [InlineData("Euromap77", InterfaceProfile.Euromap77)]
-    [Trait("Requirement", "FDS-EMAP-11.1")]
-    [Trait("Requirement", "SDS-EMAP-01")]
+    [Trait("Requirement", "FDS-CMP-11.1")]
+    [Trait("Requirement", "SDS-CMP-01")]
     public void Interface_profile_is_read_from_the_device_settings_json(string json, InterfaceProfile expected)
     {
         var settings = FromJson($$"""{ "interfaceProfile": "{{json}}" }""");

@@ -13,7 +13,7 @@ internal static class OptionSetConverter
     /// </summary>
     /// <param name="optionSetValues">Value of the OptionSetValues property, one entry per bit.</param>
     /// <returns>The name per bit index.</returns>
-    // SDS-EMAP-128 — Bit names from the OptionSetValues property
+    // SDS-CMP-47 — Bit names from the OptionSetValues property
     internal static IReadOnlyDictionary<long, string> Names(ArrayOf<LocalizedText> optionSetValues)
     {
         var names = new Dictionary<long, string>();
@@ -36,7 +36,7 @@ internal static class OptionSetConverter
     /// </summary>
     /// <param name="definition">EnumDefinition of the data type, with <see cref="EnumDefinition.IsOptionSet"/> true.</param>
     /// <returns>The name per bit index.</returns>
-    // SDS-EMAP-133 — Bit names from the EnumDefinition of an OptionSet data type
+    // SDS-CMP-54 — Bit names from the EnumDefinition of an OptionSet data type
     internal static IReadOnlyDictionary<long, string> Names(EnumDefinition definition)
     {
         var names = new Dictionary<long, string>();
@@ -58,7 +58,7 @@ internal static class OptionSetConverter
     /// <param name="names">Name per bit index.</param>
     /// <param name="result">The JSON object, <c>null</c> on failure.</param>
     /// <returns><c>false</c> when the value is not an unsigned integer.</returns>
-    // SDS-EMAP-129, SDS-EMAP-130 — Value and set-bit names, unsigned integers only
+    // SDS-CMP-48, SDS-CMP-49 — Value and set-bit names, unsigned integers only
     internal static bool TryConvert(object? value, IReadOnlyDictionary<long, string> names, out object? result)
     {
         result = null;

@@ -2,6 +2,7 @@ using Opc.Ua;
 using Opc.Ua.Client;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 
 namespace Scada.OpcUaDeviceService.Tests.OpcUa;

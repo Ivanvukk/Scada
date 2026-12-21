@@ -497,9 +497,9 @@ public sealed class TagValueConverterTests
     private static readonly IReadOnlyDictionary<long, string> NoNames = new Dictionary<long, string>();
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.7")]
-    [Trait("Requirement", "SDS-EMAP-38")]
-    [Trait("Requirement", "SDS-EMAP-41")]
+    [Trait("Requirement", "FDS-CMP-04.4")]
+    [Trait("Requirement", "SDS-CMP-52")]
+    [Trait("Requirement", "SDS-CMP-56")]
     public void Duration_is_published_as_the_double_in_milliseconds()
     {
         Assert.True(TagValueConverter.TryConvert(new Variant(1500.25), DataType.Int32, new ValueKind(ValueKindType.Duration, NoNames), out var result));
@@ -509,9 +509,9 @@ public sealed class TagValueConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.8")]
-    [Trait("Requirement", "SDS-EMAP-39")]
-    [Trait("Requirement", "SDS-EMAP-41")]
+    [Trait("Requirement", "FDS-CMP-04.5")]
+    [Trait("Requirement", "SDS-CMP-53")]
+    [Trait("Requirement", "SDS-CMP-56")]
     public void Image_byte_string_is_published_as_a_base64_string()
     {
         var value = Variant.From(new ByteString(new byte[] { 0x89, 0x50, 0x4E, 0x47 }));
@@ -523,9 +523,9 @@ public sealed class TagValueConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.12")]
-    [Trait("Requirement", "SDS-EMAP-35")]
-    [Trait("Requirement", "SDS-EMAP-41")]
+    [Trait("Requirement", "FDS-CMP-04.7")]
+    [Trait("Requirement", "SDS-CMP-46")]
+    [Trait("Requirement", "SDS-CMP-56")]
     public void Enumeration_kind_publishes_the_json_object_instead_of_the_data_type_conversion()
     {
         var kind = new ValueKind(ValueKindType.Enumeration, new Dictionary<long, string> { [1] = "Production" });
@@ -536,7 +536,7 @@ public sealed class TagValueConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "SDS-EMAP-41")]
+    [Trait("Requirement", "SDS-CMP-56")]
     public void Without_a_value_kind_the_data_type_conversion_applies()
     {
         Assert.True(TagValueConverter.TryConvert(new Variant(1), DataType.Int32, null, out var result));

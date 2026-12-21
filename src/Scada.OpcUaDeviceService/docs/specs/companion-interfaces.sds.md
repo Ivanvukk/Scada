@@ -1,0 +1,207 @@
+---
+title: Companion interfaces
+level: SDS
+area: CMP
+project: Scada.OpcUaDeviceService
+parents: [companion-interfaces.fds.md]
+status: Draft
+owner: "@ivu"
+version: 0.1.0
+last_updated: 2026-12-21
+---
+
+# Companion interfaces — Software Design
+
+FDS 0.1.0 ([companion-interfaces.fds.md](companion-interfaces.fds.md)) is implemented by a [PROPOSED] sub-namespace `Scada.OpcUaDeviceService.OpcUa.Companion`, on the OPC Foundation client SDK 2.0.3 and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md). It extends [opc-ua-device.sds.md](opc-ua-device.sds.md). The names of one companion specification are in its profile SDS, today [euromap77.sds.md](euromap77.sds.md).
+
+## Terms
+
+Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-device.sds.md](opc-ua-device.sds.md) apply.
+
+- **CompanionProfile** [PROPOSED]**:** the sealed record in `OpcUa/Companion/CompanionProfile.cs` that holds the names a companion specification defines, as in the Notes.
+- **CompanionSession** [PROPOSED]**:** the object that `OpcUaConnection.ConnectAsync` creates per session when the interface profile is not `None`, renamed from `EuromapSession`. It owns `InterfaceDiscovery`, the event items, and the `InterfaceWatchdog` instances. It ends with the session.
+- **InterfaceDiscovery** [PROPOSED]**:** the discovery class, renamed from `ImmDiscovery`, built with one `CompanionProfile`.
+- **InterfaceInfo** [PROPOSED]**:** the record of one Interface found by discovery, renamed from `ImmInfo`, with its `NodeId`, name, identification properties, and placeholder instances.
+- **DiscoveryResult** [PROPOSED]**:** the record of one discovery, renamed from `ImmDiscoveryResult`, with the `FacetSet` and the `InterfaceInfo` list.
+- **FacetSet** [PROPOSED]**:** the facets of the profile that `InterfaceDiscovery` finds in ServerProfileArray, replacing the three booleans of the first build.
+- **InterfaceWatchdog** [PROPOSED]**:** the timer of one Interface that resets the watchdog of the server.
+- **ValueKind** [PROPOSED]**:** the per-tag record of which converter (`ValueKindType`) and which names a tag uses, read once per tag by `AddTagAsync`.
+- **ValueKindType** [PROPOSED]**:** the enum of the converter kinds in `Processing/ValueKind.cs`.
+- **Call cutoff** [PROPOSED]**:** 4500 ms after the receipt of a method call request, as the write cutoff of SDS-OPC-117.
+
+## Design
+
+### Profile and gate [phase 1]
+
+- **SDS-CMP-01** (FDS-CMP-11.1, 11.2) `OpcUaSettings.InterfaceProfile` [PROPOSED] shall be an `InterfaceProfile` enum with `None` and one value per `CompanionProfile`, initialised to `None`, read from the device settings JSON.
+- **SDS-CMP-02** (FDS-OPC-02.2, FDS-CMP-11.1) `OpcUaSettings.Validate` shall add an error when `InterfaceProfile` is not a defined `InterfaceProfile` value.
+- **SDS-CMP-03** (FDS-CMP-11.1) `CompanionProfile` shall hold every name that the companion classes need from a companion specification, so no class outside a profile names a specification identifier.
+- **SDS-CMP-04** (FDS-CMP-11.1, 11.3) `CompanionProfiles.For(InterfaceProfile)` [PROPOSED] shall return the `CompanionProfile` of each `InterfaceProfile` value other than `None`.
+- **SDS-CMP-05** (FDS-CMP-11.3) `OpcUaConnection.ConnectAsync` shall create the `CompanionSession` of its session only when `InterfaceProfile` is not `None`.
+- **SDS-CMP-06** (FDS-CMP-11.4, 11.5) `CompanionSession` shall be the only starter of `InterfaceDiscovery` and of the event monitored items, so a device with profile `None` runs neither.
+- **SDS-CMP-07** (FDS-CMP-11.6) [phase 3] `OpcUaDeviceWorker` shall declare and start `MethodCallConsumer` [PROPOSED] only while `InterfaceProfile` is not `None`.
+- **SDS-CMP-08** (FDS-CMP-11.7) [on hold] `OpcUaDeviceWorker` shall declare and start `FileTransferConsumer` [PROPOSED] only while `InterfaceProfile` is not `None`.
+- **SDS-CMP-09** (FDS-CMP-08.13) [on hold] `OpcUaSettings.FileTransferEnabled` [PROPOSED] shall be a `bool` initialised to false.
+- **SDS-CMP-10** (FDS-CMP-08.11) [on hold] While `FileTransferEnabled` is true, `FileTransferHandler` [PROPOSED] shall start the transfer of each valid file transfer request.
+- **SDS-CMP-11** (FDS-CMP-08.12) [on hold] While `FileTransferEnabled` is false, `FileTransferHandler` shall reply `Rejected` with reason `FileTransferOff` and make no call on the server.
+
+### Security policy [phase 1]
+
+- **SDS-CMP-12** (FDS-CMP-09.1) Where `OpcUaSettings.SecurityPolicy` is null, `ConnectAsync` shall keep the null policy of SDS-OPC-37.
+
+### Tag addressing [phase 1]
+
+- **SDS-CMP-13** (FDS-CMP-01.1) `TagAddressResolver` [PROPOSED] shall parse a `Tag.Address` that starts with `nsu=` using `ExpandedNodeId.Parse`.
+- **SDS-CMP-14** (FDS-CMP-01.2) `AddTagAsync` shall convert each parsed address to a `NodeId` with `ExpandedNodeId.ToNodeId` over the namespace table of the current session, in every `ConnectAsync`.
+- **SDS-CMP-15** (FDS-CMP-01.1, 01.2) `OpcUaConnection.WriteAsync` shall resolve the tag address with `TagAddressResolver.Resolve` over the namespace table of the current session, as `AddTagAsync` does (see SDS-OPC-352).
+- **SDS-CMP-16** (FDS-CMP-02.1, 02.3) `OpcUaConnection.WriteAsync` shall resolve a browse path address with `ResolveBrowsePathAsync` of SDS-CMP-20, as `AddTagAsync` does.
+- **SDS-CMP-17** (FDS-CMP-01.3) If `ExpandedNodeId.ToNodeId` returns `NodeId.Null`, then `AddTagAsync` shall send the tag to the tag-error path of SDS-OPC-74.
+- **SDS-CMP-18** (FDS-CMP-01.4) If the namespace URI is missing, then `OpcUaLog.NamespaceUriMissing` [PROPOSED] shall log an Error with `{TagName}`, `{TagId}`, and `{Address}`.
+- **SDS-CMP-19** (FDS-CMP-01.5, 02.5) After the tag-error path, `AddTagAsync` shall return without throwing, as SDS-OPC-73, so the other active tags are added.
+- **SDS-CMP-20** (FDS-CMP-02.1) `NodeReader.ResolveBrowsePathAsync` shall resolve a browse path address with `ISession.TranslateBrowsePathsToNodeIdsAsync`, starting at the Interface found by SDS-CMP-22.
+- **SDS-CMP-21** (FDS-CMP-02.1, 03.8, 04.1, 04.2, 04.3, 04.7) `NodeReader` (`OpcUa/Nodes/NodeReader.cs`, internal static class) shall hold the browse path resolution of SDS-CMP-20 and the value kind and analog item reading of SDS-CMP-47, 50, 55, and 57, called by `OpcUaConnection`.
+- **SDS-CMP-22** (FDS-CMP-02.1, 02.3) `AddTagAsync` shall take as Interface the one child of the DeviceSet object whose `BrowseName.Name` equals the Interface name, ignoring its namespace.
+- **SDS-CMP-23** (FDS-CMP-02.6) `TagAddressResolver` shall parse a browse path address of the syntax `imm=<interface name>/<namespace URI>#<BrowseName>/…` into elements, where an element starting with a URI scheme ends at the first `/` after its `#`.
+- **SDS-CMP-24** (FDS-CMP-02.7) `TagAddressResolver` shall give a plain-name element of a browse path the namespace of the previous element.
+- **SDS-CMP-25** (FDS-CMP-02.2) `AddTagAsync` shall resolve the browse path in every `ConnectAsync` and keep no `NodeId` of a browse path address across sessions.
+- **SDS-CMP-26** (FDS-CMP-02.3) If a `BrowsePathResult` is Bad or has a `Targets` count other than 1, then `AddTagAsync` shall send the tag to the tag-error path of SDS-OPC-74.
+- **SDS-CMP-27** (FDS-CMP-02.4) If a browse path does not resolve, then `OpcUaLog.BrowsePathNotResolved` [PROPOSED] shall log an Error with `{TagName}`, `{TagId}`, and `{Address}`.
+
+### Discovery [phase 1]
+
+- **SDS-CMP-28** (FDS-CMP-03.1) `InterfaceDiscovery.DiscoverAsync` shall browse the hierarchical children of the DeviceSet object of the profile with `ISession.BrowseAsync` on each established session.
+- **SDS-CMP-29** (FDS-CMP-03.2) `InterfaceDiscovery` shall test the type definition of each child with `IAsyncTypeTable.IsTypeOfAsync` of `session.NodeCache.TypeTree` against `CompanionProfile.InterfaceType`, so a subtype qualifies.
+- **SDS-CMP-30** (FDS-CMP-03.3) `InterfaceDiscovery` shall translate the properties of `CompanionProfile.Identification` with `TranslateBrowsePathsToNodeIdsAsync` and read them with `ReadAsync` into `InterfaceInfo`.
+- **SDS-CMP-31** (FDS-CMP-03.3) `InterfaceDiscovery` shall include an identification property in `InterfaceInfo` only when its browse path resolves and its read is Good, and otherwise leave it out.
+- **SDS-CMP-32** (FDS-CMP-03.3) `InterfaceDiscovery` shall map a property value by built-in type: Boolean to boolean, integer types to Int64, Float and Double to number, array or structure to JSON, every other type to string.
+- **SDS-CMP-33** (FDS-CMP-03.10) `InterfaceDiscovery` shall list the children of each `CompanionProfile.Containers` object whose type definition is a subtype of the placeholder type of that container.
+- **SDS-CMP-34** (FDS-CMP-03.4) `InterfaceDiscovery` shall read the IsPresent value of each placeholder instance whose container names an IsPresent property and drop the instance when it is false.
+- **SDS-CMP-35** (FDS-CMP-03.5) `InterfaceDiscovery` shall read `VariableIds.Server_ServerCapabilities_ServerProfileArray` and put each facet of `CompanionProfile.Facets` whose URI the server lists into the `FacetSet`.
+- **SDS-CMP-36** (FDS-CMP-03.6) `CompanionSession` shall call `InterfaceDiscovery.DiscoverAsync` again for an Interface when its GeneralModelChangeEventType event item names a container of the latest discovery or one of its children.
+- **SDS-CMP-37** (FDS-CMP-03.7) `CompanionSession` shall add one data change monitored item per container of the profile on the `Value` attribute of its NodeVersion property and repeat discovery on each change after the first notification.
+- **SDS-CMP-38** (FDS-CMP-03.6, 03.7) `CompanionSession` shall run the discoveries of one Interface one after the other with one `SemaphoreSlim` per Interface.
+- **SDS-CMP-39** (FDS-CMP-03.6) [phase 2] When `CompanionSession` builds the event item of SDS-CMP-58 for an Interface, it shall replace the model change event item of SDS-CMP-36 for that interface.
+- **SDS-CMP-40** (FDS-CMP-03.11) If `TryAddMonitoredItem` returns false or the server rejects the model change item or a NodeVersion item, then `OpcUaLog.ModelWatchRejected` [PROPOSED] shall log an Error with `{DeviceName}` once per rejected item per session.
+- **SDS-CMP-41** (FDS-CMP-03.8) After each completed `DiscoverAsync`, `DiscoveryResultPublisher` [PROPOSED] shall publish a `DiscoveryResultMessage` to topic exchange `scada.device-discovery` (ADR-0002 amendment 10) with routing key `device.{deviceId}`.
+- **SDS-CMP-42** (FDS-CMP-03.8) If `DiscoverAsync` fails, then `CompanionSession` shall log the failure at severity Error as SDS-OPC-141 does and publish no `DiscoveryResultMessage`.
+- **SDS-CMP-43** (FDS-CMP-03.9) `DiscoveryResultPublisher` shall publish with delivery mode 1 and drop the message while the broker connection is down, as the tag value publisher does.
+
+### Value kinds [phase 1]
+
+- **SDS-CMP-44** (FDS-CMP-04.8) The custom types of each session shall be loaded once by `OpcUaConnection.ConnectAsync` as SDS-OPC-321 states, with no second load by `CompanionSession`.
+- **SDS-CMP-45** (FDS-CMP-04.1) `EnumerationConverter` [PROPOSED] shall take the name of an Enumeration value from the `EnumDefinition` of its data type.
+- **SDS-CMP-46** (FDS-CMP-04.7) `EnumerationConverter` shall publish the value as the JSON object `{ "value": <int>, "name": "<text>" }` in `TagValueChanged.value`, with `"name": null` where no name is defined.
+- **SDS-CMP-47** (FDS-CMP-04.2) `AddTagAsync` shall read the OptionSetValues property of the variable once per tag with `ReadValueKindAsync` and keep the names in the tag's `ValueKind`.
+- **SDS-CMP-48** (FDS-CMP-04.2) `OptionSetConverter.TryConvert` [PROPOSED] shall return `{ "value", "names" }` with the names of the set bits from `ValueKind.Names`, leaving out set bits without a name.
+- **SDS-CMP-49** (FDS-CMP-04.2) `OptionSetConverter.TryConvert` shall fail the conversion, giving quality Bad, for a signed, non-integer, or OptionSet-structure value.
+- **SDS-CMP-50** (FDS-CMP-04.3) `AddTagAsync` shall read the EnumValues property of the variable once per tag with `ReadValueKindAsync` and keep the names in the tag's `ValueKind`.
+- **SDS-CMP-51** (FDS-CMP-04.3, 04.7) `MultiStateConverter.TryConvert` [PROPOSED] shall return `{ "value", "name" }` from `ValueKind.Names`, with `"name": null` where no name is defined.
+- **SDS-CMP-52** (FDS-CMP-04.4) The converter of a Duration data type shall publish the `double` as a JSON number in milliseconds without unit conversion, and the configured range scaling applies as for any number.
+- **SDS-CMP-53** (FDS-CMP-04.5) For the data types Image, ImageBMP, ImageGIF, ImageJPG, and ImagePNG, matched by exact NodeId, the converter shall publish the `ByteString` as a Base64 JSON string.
+- **SDS-CMP-54** (FDS-CMP-04.2) A variable whose data type has an `EnumDefinition` with `IsOptionSet` true shall also go through `OptionSetConverter`, with the names of that definition.
+- **SDS-CMP-55** (FDS-CMP-04.6) `AddTagAsync` shall read EngineeringUnits and EURange of a variable whose type is `BaseAnalogType` or a subtype in `session.NodeCache.TypeTree`, and hand the present ones to `DiscoveryResultPublisher` for `analogItems`.
+- **SDS-CMP-56** (FDS-CMP-04.1, 04.2, 04.3, 04.4, 04.5) `TagValueConverter` shall choose the converter from the DataType and VariableType that `AddTagAsync` reads, as SDS-OPC-114.
+- **SDS-CMP-57** (FDS-CMP-04.1, 04.2, 04.3) If `ReadValueKindAsync` fails for a tag, then `AddTagAsync` shall log at Error as SDS-OPC-141 states, keep the data type conversion, and not fail the connection attempt.
+
+### Events [phase 2]
+
+- **SDS-CMP-58** (FDS-CMP-05.1) `CompanionSession` shall add one monitored item per Interface on the EventNotifier attribute, with an `EventFilter`, to the `ISubscription` of SDS-OPC-66.
+- **SDS-CMP-59** (FDS-CMP-05.2) `EventFilterFactory` [PROPOSED] shall add one `FilterOperator.OfType` element per event type of `CompanionProfile.EventTypes`, combined with `FilterOperator.Or`.
+- **SDS-CMP-60** (FDS-CMP-05.4) `EventFilterFactory` shall add a `SimpleAttributeOperand` select clause for each of EventId, EventType, Time, Severity, Message, and SourceName of BaseEventType.
+- **SDS-CMP-61** (FDS-CMP-05.3) `EventFilterFactory` shall add select clauses for the fields of each event type of the profile and of each subtype found by discovery.
+- **SDS-CMP-62** (FDS-CMP-06.1) `EventFilterFactory` shall select the `NodeId` attribute of the condition instance, so a condition refresh and later updates name the same Condition.
+- **SDS-CMP-63** (FDS-CMP-05.3, 06.2) `OnEventDataNotificationAsync` shall map each event of a requested type to one `EventMessage` [PROPOSED] and ignore every other event type, such as RefreshStartEventType.
+- **SDS-CMP-64** (FDS-CMP-05.4) `EventMessage` shall carry `eventType`, `time`, and `severity`, plus `deviceId`, `immName`, `eventId`, `message`, and `fields` as in the Notes of euromap77.sds.md.
+- **SDS-CMP-65** (FDS-CMP-05.3, 06.2) `EventMessagePublisher` [PROPOSED] shall publish each `EventMessage` to topic exchange `scada.device-events` [PROPOSED] with routing key `event.{deviceId}`.
+- **SDS-CMP-66** (FDS-CMP-05.7) `EventMessagePublisher` shall publish with delivery mode 1 and drop the message while the broker connection is down, as the tag value publisher does.
+- **SDS-CMP-67** (FDS-CMP-05.5) `CompanionSession` shall add the event items again in each `ConnectAsync` on the new session and keep none across sessions.
+- **SDS-CMP-68** (FDS-CMP-05.6) When `OnSubscriptionStateChangedAsync` finds an event item that is not `Created`, `OpcUaLog.EventItemRejected` [PROPOSED] shall log an Error with `{DeviceName}`, the Interface name, and `{StatusCode}`.
+- **SDS-CMP-69** (FDS-CMP-06.1) After the event items of a session are `Created`, `CompanionSession` shall call method ConditionRefresh of ConditionType with the `SubscriptionId` through `ISession.CallAsync`.
+
+### Method calls [phase 3]
+
+- **SDS-CMP-70** (FDS-CMP-07.9) `MethodCallConsumer` shall consume `MethodCallRequest` [PROPOSED] from queue `scada.device.{Device:Id}.call` [PROPOSED], declared non-durable, and reply to `ReplyTo` with the request's `CorrelationId`.
+- **SDS-CMP-71** (FDS-CMP-07.10) `MethodCallConsumer` shall acknowledge each request on receipt and never requeue it, as SDS-OPC-121.
+- **SDS-CMP-72** (FDS-CMP-07.1) `MethodCallHandler` [PROPOSED] shall make the Method call with `ISession.CallAsync` and one `CallMethodRequest`, whose method and object come from the browse path resolution of SDS-CMP-20.
+- **SDS-CMP-73** (FDS-CMP-07.13) [phase 4, optional] `MethodCallRequest` shall name the target object by browse path under the Interface and the method by BrowseName, with no list of allowed methods in `MethodCallHandler`.
+- **SDS-CMP-74** (FDS-CMP-07.2) `ArgumentConverter` [PROPOSED] shall read the InputArguments property of the method and convert each JSON argument to a `Variant` by `Argument.DataType` and `ValueRank`.
+- **SDS-CMP-75** (FDS-CMP-07.2) `ArgumentConverter` shall accept as input the JSON shapes that SDS-CMP-45 to 53 publish.
+- **SDS-CMP-76** (FDS-CMP-07.7) `ArgumentConverter` shall build a Structure value as an `ExtensionObject` of the `IEncodeable` type that `ComplexTypeSystem` registered for the argument data type.
+- **SDS-CMP-77** (FDS-CMP-07.3) `MethodCallHandler` shall convert `CallMethodResult.OutputArguments` to JSON with the converters of the read path and return them in `outputs`.
+- **SDS-CMP-78** (FDS-CMP-07.4) `MethodCallHandler` shall return `CallMethodResult.StatusCode` in `statusCode` with result `ServerStatus`.
+- **SDS-CMP-79** (FDS-CMP-07.5) `MethodCallHandler` shall start the call cutoff of each request at its receipt, timed with the injected `TimeProvider`.
+- **SDS-CMP-80** (FDS-CMP-07.8) At the call cutoff, `MethodCallHandler` shall call `TryReply` with `OutcomeUnknown`, which does nothing when the server result replied first, as SDS-OPC-190.
+- **SDS-CMP-81** (FDS-CMP-07.6) `MethodCallHandler` shall reply `Rejected` with reason `NotConnected` while `OpcUaDeviceWorker.State` is not `Connected`.
+- **SDS-CMP-82** (FDS-CMP-07.10) `MethodCallHandler` shall make exactly one `CallAsync` per request with no retry policy, as SDS-OPC-122.
+- **SDS-CMP-83** (FDS-CMP-07.5, 07.6, 07.8) The enums shall be `MethodCallResult` [PROPOSED] `ServerStatus` 0, `Rejected` 1, `OutcomeUnknown` 2, and `MethodCallRejectReason` [PROPOSED] `NotConnected` 0.
+- **SDS-CMP-84** (FDS-CMP-07.11) If the browse path resolution of SDS-CMP-20 does not resolve the method path, then `MethodCallHandler` shall reply `Rejected` with reason `UnknownMethod` and make no `CallAsync`.
+- **SDS-CMP-85** (FDS-CMP-07.12) If `ArgumentConverter` cannot convert an input argument, then `MethodCallHandler` shall reply `Rejected` with reason `ConversionFailed` and make no `CallAsync`.
+- **SDS-CMP-86** (FDS-CMP-07.11, 07.12) `MethodCallRejectReason` shall also hold `UnknownMethod` 2 and `ConversionFailed` 3, leaving 1 to `FacetMissing` of SDS-EMAP-100.
+
+### File transfer [on hold]
+
+- **SDS-CMP-87** (FDS-CMP-08.1, 08.2) `FileTransferConsumer` shall consume `FileTransferRequest` [PROPOSED] from queue `scada.device.{Device:Id}.file` [PROPOSED], declared non-durable, and reply to `ReplyTo` with the request's `CorrelationId`.
+- **SDS-CMP-88** (FDS-CMP-08.1) For a read request, `FileTransferHandler` shall call method GenerateFileForRead of the TemporaryFileTransfer object at `CompanionProfile.ProfileFileObject` through `ISession.CallAsync`.
+- **SDS-CMP-89** (FDS-CMP-08.2) For a write request, `FileTransferHandler` shall call method GenerateFileForWrite of the same object through `ISession.CallAsync`.
+- **SDS-CMP-90** (FDS-CMP-08.3) A read shall call method Read of the file node with the returned file handle until it returns an empty `ByteString`.
+- **SDS-CMP-91** (FDS-CMP-08.4) A write shall call method Write of the file node with the returned file handle for each chunk until the content ends.
+- **SDS-CMP-92** (FDS-CMP-08.3, 08.4) `FileTransferHandler.ChunkSize` [PROPOSED] shall be 65536 bytes, which is far below the 1 MiB `MaxByteStringLength` default of the SDK, so one chunk fits one message (see Q-12 of euromap77.sds.md).
+- **SDS-CMP-93** (FDS-CMP-08.5) After the last chunk of a read, `FileTransferHandler` shall call method Close of the file node in a `finally` block.
+- **SDS-CMP-94** (FDS-CMP-08.5, 08.6) After the last chunk of a write without error, `FileTransferHandler` shall call method CloseAndCommit, which closes the file and commits it.
+- **SDS-CMP-95** (FDS-CMP-08.8) If a transfer fails, then `FileTransferHandler` shall call method Close with a token cancelled after 1000 ms, as SDS-OPC-179.
+- **SDS-CMP-96** (FDS-CMP-08.7) `FileTransferResponse` [PROPOSED] shall carry `result`, `statusCode` of the last server call, `reason`, and for a read the content.
+- **SDS-CMP-97** (FDS-CMP-08.9) `FileTransferHandler` shall make no Read or Write call when the content length of a write or the Size property of a read file is above 104857600 bytes (see Q-09 of euromap77.sds.md).
+- **SDS-CMP-98** (FDS-CMP-08.10) For an oversized file, `FileTransferHandler` shall reply `Rejected` with reason `FileTooLarge`.
+
+### Facet-dependent behaviour [phase 4, optional]
+
+- **SDS-CMP-99** (FDS-CMP-10.1, 10.5) `MethodCallHandler` shall reply `Rejected` with reason `FacetMissing` before `CallAsync` when the target object is the object of a `CompanionProfile` facet that `FacetSet` lacks.
+- **SDS-CMP-100** (FDS-CMP-10.2) `FileTransferHandler` shall reply `Rejected` with reason `FacetMissing` before any call when `CompanionProfile.ProfileFileObject` lies under the object of a facet that `FacetSet` lacks.
+- **SDS-CMP-101** (FDS-CMP-10.3) `EventFilterFactory` shall omit the `OfType` elements of the event types that `CompanionProfile` assigns to a facet that `FacetSet` lacks.
+- **SDS-CMP-102** (FDS-CMP-10.4) `OpcUaLog.FacetMissing` [PROPOSED] shall log an entry with `{DeviceName}` and `{Facet}` for each call, file transfer, or event type left out because of a missing facet.
+
+### Watchdog [phase 4, optional]
+
+- **SDS-CMP-103** (FDS-CMP-12.3) `MethodCallHandler` shall activate the `InterfaceWatchdog` of an Interface when it makes a Good call of `CompanionProfile.WatchdogSetMethod` on it with a watchdog time argument above 0.
+- **SDS-CMP-104** (FDS-CMP-12.4) While active, `InterfaceWatchdog` shall keep the watchdog time of the last Good watchdog set call that `MethodCallHandler` made and wait half of it, timed with `TimeProvider`.
+- **SDS-CMP-105** (FDS-CMP-12.1) After each wait, `InterfaceWatchdog` shall call `CompanionProfile.WatchdogResetMethod` of the Interface through `ISession.CallAsync`.
+- **SDS-CMP-106** (FDS-CMP-12.2) If the watchdog reset call throws or returns a Bad status, then `OpcUaLog.WatchdogResetFailed` [PROPOSED] shall log an Error with `{DeviceName}` and the `StatusCode`.
+- **SDS-CMP-107** (FDS-CMP-12.1, 12.5) `CompanionSession` shall stop each `InterfaceWatchdog` through a linked `CancellationToken` when its session ends, so it is not active.
+- **SDS-CMP-108** (FDS-CMP-12.6) After a watchdog reset call throws or returns a Bad status, `InterfaceWatchdog` shall stay active and make its next call after the next wait.
+
+## Notes
+
+Phase 1 members of `CompanionProfile` [PROPOSED], phase 2 and later members commented. Names are `(string? NamespaceUri, string Name)`:
+
+```csharp
+internal sealed record CompanionProfile(
+    ExpandedNodeId DeviceSet, ExpandedNodeId InterfaceType,
+    (string? NamespaceUri, string Name) Identification,
+    IReadOnlyList<(string? NamespaceUri, string Name)> IdentificationProperties,
+    IReadOnlyList<PlaceholderContainer> Containers, IReadOnlyList<ProfileFacet> Facets
+    /* phase 2: IReadOnlyList<ExpandedNodeId> EventTypes
+       on hold: IReadOnlyList<(string?, string)> ProfileFileObject
+       phase 4: (string?, string) WatchdogSetMethod, WatchdogResetMethod */);
+internal sealed record PlaceholderContainer(Name, ExpandedNodeId PlaceholderType, IsPresent?, NestedContainer? Nested);
+internal sealed record NestedContainer(Name, ExpandedNodeId Type);
+internal sealed record ProfileFacet(string Uri, bool Mandatory /* phase 4: ObjectName?, EventTypes */);
+```
+
+Repeated discoveries are serialised per Interface only, and Interfaces or containers that first appear in a repeated discovery are watched from the next session.
+
+An image byte array is compared by reference, so every image notification is published (accepted risk).
+
+Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.md) for FDS-OPC-14.17 … 14.23. The converters above call that design for them.
+
+## Out of scope
+
+- Everything listed under Out of scope in the FDS.
+- Alarm acknowledgement and storage of events — only forwarding as `EventMessage` is designed.
+
+## Open questions
+
+- **Q-01** [on hold] [RAISE TO FDS] @ivu — Moved from SDS-EMAP Q-07. On hold since 2026-12-20 with file transfer. Who sends a file transfer request, what names the dataset, and how does the content travel? Default: TagService, `immName` and `dataset` in the body, content as Base64 in the body.
+
+## Changelog
+
+- 0.1.0 2026-12-21 @ivu — Created from euromap77.sds.md 0.11.0 (owner decision: generic companion interfaces), SDS-EMAP lines moved to SDS-CMP-01 … 108 and renamed classes.

@@ -15,9 +15,9 @@ public sealed class OptionSetConverterTests
     };
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-128")]
-    [Trait("Requirement", "SDS-EMAP-129")]
+    [Trait("Requirement", "FDS-CMP-04.2")]
+    [Trait("Requirement", "SDS-CMP-47")]
+    [Trait("Requirement", "SDS-CMP-48")]
     public void Bit_mask_is_published_with_the_names_of_the_set_bits()
     {
         Assert.True(OptionSetConverter.TryConvert((ushort)0b1101, OptionSetConverter.Names(OptionSetValues()), out var result));
@@ -26,9 +26,9 @@ public sealed class OptionSetConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-128")]
-    [Trait("Requirement", "SDS-EMAP-129")]
+    [Trait("Requirement", "FDS-CMP-04.2")]
+    [Trait("Requirement", "SDS-CMP-47")]
+    [Trait("Requirement", "SDS-CMP-48")]
     public void Set_bit_without_a_name_adds_no_name()
     {
         Assert.True(OptionSetConverter.TryConvert(0b0010u, OptionSetConverter.Names(OptionSetValues()), out var result));
@@ -37,8 +37,8 @@ public sealed class OptionSetConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-130")]
+    [Trait("Requirement", "FDS-CMP-04.2")]
+    [Trait("Requirement", "SDS-CMP-49")]
     public void Signed_or_non_integer_bit_mask_is_a_conversion_failure()
     {
         Assert.False(OptionSetConverter.TryConvert(-1, OptionSetConverter.Names(OptionSetValues()), out var result));
@@ -47,8 +47,8 @@ public sealed class OptionSetConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-130")]
+    [Trait("Requirement", "FDS-CMP-04.2")]
+    [Trait("Requirement", "SDS-CMP-49")]
     public void OptionSet_structure_value_is_a_conversion_failure()
     {
         var structure = new ExtensionObject(new OptionSet { Value = (ByteString)new byte[] { 1 }, ValidBits = (ByteString)new byte[] { 1 } }, false);
@@ -58,8 +58,8 @@ public sealed class OptionSetConverterTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EMAP-04.5")]
-    [Trait("Requirement", "SDS-EMAP-133")]
+    [Trait("Requirement", "FDS-CMP-04.2")]
+    [Trait("Requirement", "SDS-CMP-54")]
     public void OptionSet_data_type_names_come_from_its_enum_definition_by_bit_position()
     {
         var definition = new EnumDefinition

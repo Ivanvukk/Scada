@@ -1,7 +1,6 @@
 using System.Text.Json;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
-using Scada.OpcUaDeviceService.OpcUa.Euromap;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
@@ -130,7 +129,7 @@ public static class MessageContracts
     /// <summary>
     /// Exchange that receives every discovery result message (ADR-0002 amendment 10).
     /// </summary>
-    // SDS-EMAP-31, SDS-EMAP-101 — Topic exchange scada.device-discovery
+    // SDS-CMP-41, SDS-EMAP-101 — Topic exchange scada.device-discovery
     public const string DeviceDiscoveryExchange = "scada.device-discovery";
 
     /// <summary>
@@ -149,7 +148,7 @@ public static class MessageContracts
     /// Returns the routing key of a discovery result message for one device.
     /// </summary>
     /// <param name="deviceId">Id of the served device.</param>
-    // SDS-EMAP-31 — Routing key device.{deviceId}
+    // SDS-CMP-41 — Routing key device.{deviceId}
     public static string DeviceDiscoveryRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
 
     /// <summary>
@@ -215,9 +214,18 @@ public sealed record DeviceStateMessage(Guid DeviceId, DeviceState State, bool C
 public sealed record DiscoveryResultMessage(
     Guid DeviceId,
     DateTime Timestamp,
-    FacetSet Facets,
+    DiscoveredFacets Facets,
     IReadOnlyList<DiscoveredImmInterface> ImmInterfaces,
     IReadOnlyList<DiscoveredAnalogItem> AnalogItems);
+
+/// <summary>
+/// The facets of the server in a <see cref="DiscoveryResultMessage"/>.
+/// </summary>
+/// <param name="Basic">Whether the server lists the Basic Server Profile.</param>
+/// <param name="Jobs">Whether the server lists the Jobs Server Facet.</param>
+/// <param name="ProductionDatasetManagement">Whether the server lists the ProductionDatasetManagement Server Facet.</param>
+// SDS-EMAP-32, SDS-EMAP-153 — Facets sent as three booleans
+public sealed record DiscoveredFacets(bool Basic, bool Jobs, bool ProductionDatasetManagement);
 
 /// <summary>
 /// One IMM interface in a <see cref="DiscoveryResultMessage"/>.
