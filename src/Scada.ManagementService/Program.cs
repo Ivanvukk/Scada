@@ -39,6 +39,7 @@ app.UseStaticFiles();
 
 app.MapDeviceEndpoints();
 app.MapTagEndpoints();
+app.MapConfigurationEndpoint();
 
 // SDS-UI-02 — Client routes outside api/ load index.html
 app.MapFallbackToFile(UiFallbackPattern, "index.html");
