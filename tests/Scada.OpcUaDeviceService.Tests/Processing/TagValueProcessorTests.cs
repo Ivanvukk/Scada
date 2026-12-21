@@ -122,4 +122,16 @@ public sealed class TagValueProcessorTests
         Assert.Equal(DateTimeKind.Utc, TagValueProcessor.ToUtc(DateTime.SpecifyKind(SourceTimestamp, DateTimeKind.Unspecified)).Kind);
         Assert.Equal(SourceTimestamp, TagValueProcessor.ToUtc(SourceTimestamp));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-04.7")]
+    [Trait("Requirement", "SDS-EMAP-38")]
+    public void Duration_value_is_scaled_with_the_configured_range()
+    {
+        var kind = new ValueKind(ValueKindType.Duration, new Dictionary<long, string>());
+
+        var evaluation = TagValueProcessor.Evaluate(ScaledTag(), PipelineFactory.Good(new Variant(2.5), SourceTimestamp), PublishTime, kind);
+
+        Assert.Equal(new TagValueProcessor.Evaluation(2.5, 250.0, Quality.Good, SourceTimestamp, false), evaluation);
+    }
 }

@@ -53,4 +53,18 @@ public sealed class EnumerationConverterTests
         Assert.False(EnumerationConverter.TryConvert("Running", EnumerationConverter.Names(Definition()), out var result));
         Assert.Null(result);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [Trait("Requirement", "FDS-EMAP-04.12")]
+    [Trait("Requirement", "SDS-EMAP-35")]
+    public void Enumeration_field_without_a_name_is_published_with_a_null_name(string? fieldName)
+    {
+        var definition = new EnumDefinition { Fields = new[] { new EnumField { Value = 5, Name = fieldName! } } };
+
+        Assert.True(EnumerationConverter.TryConvert(5, EnumerationConverter.Names(definition), out var result));
+
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "value": 5, "name": null }"""), Assert.IsType<JsonObject>(result)));
+    }
 }

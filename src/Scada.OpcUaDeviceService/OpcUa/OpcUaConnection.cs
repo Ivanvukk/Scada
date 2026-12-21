@@ -584,6 +584,7 @@ public sealed class OpcUaConnection(
     /// <param name="elements">Elements of the address.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The node id, or <see cref="NodeId.Null"/> when the path does not lead to exactly one node.</returns>
+    // SDS-EMAP-18 — Browse path resolved from the IMM interface
     private static async Task<NodeId> ResolveBrowsePathAsync(IViewServiceSetClientMethods views, NamespaceTable namespaceUris, string immName,
         IReadOnlyList<(string? NamespaceUri, string Name)> elements, CancellationToken cancellationToken)
     {
@@ -750,14 +751,16 @@ public sealed class OpcUaConnection(
         if (variableType == VariableTypeIds.OptionSetType)
         {
             var optionSetValues = await ReadPropertyAsync(views, attributes, namespaceUris, nodeId, BrowseNames.OptionSetValues, cancellationToken);
-            return optionSetValues.TryGetValue(out ArrayOf<LocalizedText> texts) ? new ValueKind(ValueKindType.OptionSet, OptionSetConverter.Names(texts)) : null;
+            // SDS-EMAP-129 — Missing or Bad property keeps the kind without names
+            return new ValueKind(ValueKindType.OptionSet, optionSetValues.TryGetValue(out ArrayOf<LocalizedText> texts) ? OptionSetConverter.Names(texts) : NoNames);
         }
 
         // SDS-EMAP-131 — EnumValues property of a MultiStateValueDiscreteType variable
         if (variableType == VariableTypeIds.MultiStateValueDiscreteType)
         {
             var enumValues = await ReadPropertyAsync(views, attributes, namespaceUris, nodeId, BrowseNames.EnumValues, cancellationToken);
-            return enumValues.TryGetStructure(out ArrayOf<EnumValueType> entries) ? new ValueKind(ValueKindType.MultiState, MultiStateConverter.Names(entries)) : null;
+            // SDS-EMAP-132 — Missing or Bad property keeps the kind without names
+            return new ValueKind(ValueKindType.MultiState, enumValues.TryGetStructure(out ArrayOf<EnumValueType> entries) ? MultiStateConverter.Names(entries) : NoNames);
         }
 
         var dataType = await ReadAttributeAsync(attributes, nodeId, Attributes.DataType, cancellationToken);
@@ -871,9 +874,20 @@ public sealed class OpcUaConnection(
     public async Task<StatusCode> WriteAsync(Tag tag, Variant value, CancellationToken cancellationToken)
     {
         var session = Volatile.Read(ref _session) ?? throw new InvalidOperationException($"Device {DeviceName} has no open session.");
-        // SDS-OPC-352, SDS-EMAP-105 — Address resolved over the session namespace table
-        var nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
-        // SDS-OPC-353 — Unresolved address throws as with no session
+        NodeId nodeId;
+        if (TagAddressResolver.IsBrowsePathAddress(tag.Address))
+        {
+            // SDS-EMAP-137 — Browse path resolved from the IMM interface
+            var (immName, elements) = TagAddressResolver.ParseBrowsePathAddress(tag.Address);
+            nodeId = await ResolveBrowsePathAsync(ViewServices!, NamespaceUris!, immName, elements, cancellationToken);
+        }
+        else
+        {
+            // SDS-OPC-352, SDS-EMAP-105 — Address resolved over the session namespace table
+            nodeId = TagAddressResolver.Resolve(tag.Address, NamespaceUris!);
+        }
+
+        // SDS-OPC-353, SDS-EMAP-137 — Unresolved address throws as with no session
         if (nodeId.IsNull)
         {
             throw new InvalidOperationException($"Device {DeviceName} tag {tag.Name} address {tag.Address} does not resolve in the current session.");

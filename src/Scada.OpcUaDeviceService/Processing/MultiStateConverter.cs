@@ -18,7 +18,11 @@ internal static class MultiStateConverter
         var names = new Dictionary<long, string>();
         foreach (var entry in enumValues.Span)
         {
-            names[entry.Value] = entry.DisplayName.Text ?? string.Empty;
+            // SDS-EMAP-132 — Entry without DisplayName text left out
+            if (!string.IsNullOrEmpty(entry.DisplayName.Text))
+            {
+                names[entry.Value] = entry.DisplayName.Text;
+            }
         }
 
         return names;

@@ -296,6 +296,7 @@ public sealed class EuromapSessionTests
         var session = new EuromapSession();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstRepeatPublishing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var discoveriesWhenReleased = 0;
         await Start(session, async result =>
         {
             _published.Add(result);
@@ -303,6 +304,8 @@ public sealed class EuromapSessionTests
             {
                 firstRepeatPublishing.SetResult();
                 await release.Task;
+                // The first repeat still holds the semaphore here, so the second one has not browsed yet.
+                discoveriesWhenReleased = Discoveries;
             }
         });
         // The first NodeVersion notification only reports the current value.
@@ -311,15 +314,13 @@ public sealed class EuromapSessionTests
         var first = session.OnEvent(EventItem, ModelChange(_moulds));
         await firstRepeatPublishing.Task;
         var second = session.OnDataChange(NodeVersionItem);
-        // The second repeat waits on the semaphore of the IMM interface while the first one still publishes.
-        await Task.Delay(50);
-        Assert.Equal(2, Discoveries);
-        Assert.False(second.IsCompleted);
 
         release.SetResult();
         await first;
         await second;
+        Assert.Equal(2, discoveriesWhenReleased);
         Assert.Equal(3, Discoveries);
+        Assert.Equal(3, _published.Count);
     }
 
     [Fact]

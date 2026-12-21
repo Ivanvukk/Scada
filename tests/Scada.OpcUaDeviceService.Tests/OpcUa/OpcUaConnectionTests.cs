@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
@@ -1286,6 +1287,52 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         Assert.Equal(ValueKindType.MultiState, kind?.Type);
         Assert.Equal(new Dictionary<long, string> { [3] = "Setup" }, kind!.Names);
         Assert.Equal(new QualifiedName("EnumValues"), Assert.Single(Assert.Single(views.Translated).RelativePath.Elements.Span.ToArray()).TargetName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "FDS-EMAP-04.5")]
+    [Trait("Requirement", "SDS-EMAP-128")]
+    [Trait("Requirement", "SDS-EMAP-129")]
+    public async Task OptionSetType_variable_without_good_option_set_values_keeps_the_option_set_converter_without_names(bool propertyExists)
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.OptionSetType);
+        if (propertyExists)
+        {
+            // The property exists, but its read is Bad.
+            views.Translation = FakeViewServices.Targets(KindProperty);
+        }
+
+        var kind = await ReadKind(views, attributes);
+
+        Assert.Equal(ValueKindType.OptionSet, kind?.Type);
+        Assert.Empty(kind!.Names);
+        Assert.True(TagValueConverter.TryConvert(new Variant((uint)5), DataType.Int32, kind, out var result));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "value": 5, "names": [] }"""), Assert.IsType<JsonObject>(result)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "FDS-EMAP-04.6")]
+    [Trait("Requirement", "SDS-EMAP-131")]
+    [Trait("Requirement", "SDS-EMAP-132")]
+    public async Task MultiStateValueDiscreteType_variable_without_good_enum_values_keeps_the_multi_state_converter_without_names(bool propertyExists)
+    {
+        var (views, attributes) = KindServices(VariableTypeIds.MultiStateValueDiscreteType);
+        if (propertyExists)
+        {
+            // The property exists, but its read is Bad.
+            views.Translation = FakeViewServices.Targets(KindProperty);
+        }
+
+        var kind = await ReadKind(views, attributes);
+
+        Assert.Equal(ValueKindType.MultiState, kind?.Type);
+        Assert.Empty(kind!.Names);
+        Assert.True(TagValueConverter.TryConvert(new Variant(3), DataType.Int32, kind, out var result));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "value": 3, "name": null }"""), Assert.IsType<JsonObject>(result)));
     }
 
     [Theory]

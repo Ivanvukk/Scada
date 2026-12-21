@@ -39,12 +39,18 @@ def parse(path):
 
 
 def expand_refs(refs, area):
-    """'FDS-OPC-05.1, 05.2, 16.15' -> {'FDS-OPC-05.1', 'FDS-OPC-05.2', 'FDS-OPC-16.15'}"""
+    """'FDS-OPC-05.1, 05.2, FDS-EMAP-11.1, 11.2' -> {'FDS-OPC-05.1', 'FDS-OPC-05.2', 'FDS-EMAP-11.1', 'FDS-EMAP-11.2'}
+
+    A full ID keeps its own area, and a short form takes the area of the last full ID before it
+    (the area of this spec when there is none).
+    """
     out = set()
+    current = area
     for part in refs.split(","):
-        m = re.search(r"(?:FDS-[A-Z]+-)?(\d+)\.(\d+)", part.strip())
+        m = re.search(r"(?:FDS-([A-Z]+)-)?(\d+)\.(\d+)", part.strip())
         if m:
-            out.add(f"FDS-{area}-{int(m.group(1)):02d}.{m.group(2)}")
+            current = m.group(1) or current
+            out.add(f"FDS-{current}-{int(m.group(2)):02d}.{m.group(3)}")
     return out
 
 
@@ -135,6 +141,8 @@ def main():
         if not cited:
             errors.append(f"{sid}: names no FDS line")
         for f in cited:
+            if f.split("-")[1] != area:
+                continue  # another spec's line: checked by that spec's run
             if f in fds_struck:
                 errors.append(f"{sid}: cites struck {f}")
             elif f not in fds_live:

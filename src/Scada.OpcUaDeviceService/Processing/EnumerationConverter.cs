@@ -19,7 +19,11 @@ internal static class EnumerationConverter
         var names = new Dictionary<long, string>();
         foreach (var field in definition.Fields.Span)
         {
-            names[field.Value] = field.Name ?? string.Empty;
+            // SDS-EMAP-35 — Field without a name left out
+            if (!string.IsNullOrEmpty(field.Name))
+            {
+                names[field.Value] = field.Name;
+            }
         }
 
         return names;

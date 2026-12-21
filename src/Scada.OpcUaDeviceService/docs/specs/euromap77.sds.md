@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.9.0
+version: 0.10.0
 last_updated: 2026-12-21
 ---
 
@@ -53,10 +53,11 @@ Terms of [euromap77.fds.md](euromap77.fds.md) and [opc-ua-device.sds.md](opc-ua-
 - **SDS-EMAP-13** (FDS-EMAP-01.1) `TagAddressResolver` [PROPOSED] shall parse a `Tag.Address` that starts with `nsu=` using `ExpandedNodeId.Parse`.
 - **SDS-EMAP-14** (FDS-EMAP-01.2) `AddTagAsync` shall convert each parsed address to a `NodeId` with `ExpandedNodeId.ToNodeId` over the namespace table of the current session, in every `ConnectAsync`.
 - **SDS-EMAP-105** (FDS-EMAP-01.1, 01.2) `OpcUaConnection.WriteAsync` shall resolve the tag address with `TagAddressResolver.Resolve` over the namespace table of the current session, as `AddTagAsync` does (see SDS-OPC-352).
+- **SDS-EMAP-137** (FDS-EMAP-02.1, 02.3) `OpcUaConnection.WriteAsync` shall resolve a browse path address with `ResolveBrowsePathAsync` of SDS-EMAP-18, as `AddTagAsync` does.
 - **SDS-EMAP-15** (FDS-EMAP-01.3) If `ExpandedNodeId.ToNodeId` returns `NodeId.Null`, then `AddTagAsync` shall send the tag to the tag-error path of SDS-OPC-74.
 - **SDS-EMAP-16** (FDS-EMAP-01.4) If the namespace URI is missing, then `OpcUaLog.NamespaceUriMissing` [PROPOSED] shall log an Error with `{TagName}`, `{TagId}`, and `{Address}`.
 - **SDS-EMAP-17** (FDS-EMAP-01.5, 02.5) After the tag-error path, `AddTagAsync` shall return without throwing, as SDS-OPC-73, so the other active tags are added.
-- **SDS-EMAP-18** (FDS-EMAP-02.1) `TagAddressResolver` shall resolve a browse path address with `ISession.TranslateBrowsePathsToNodeIdsAsync`, starting at the IMM interface found by SDS-EMAP-112.
+- **SDS-EMAP-18** (FDS-EMAP-02.1) `OpcUaConnection.ResolveBrowsePathAsync` shall resolve a browse path address with `ISession.TranslateBrowsePathsToNodeIdsAsync`, starting at the IMM interface found by SDS-EMAP-112.
 - **SDS-EMAP-112** (FDS-EMAP-02.1, 02.3) `AddTagAsync` shall take as IMM interface the one child of the DeviceSet object whose `BrowseName.Name` equals the IMM name, ignoring its namespace.
 - **SDS-EMAP-108** (FDS-EMAP-02.6) `TagAddressResolver` shall parse a browse path address of the syntax `imm=<IMM name>/<namespace URI>#<BrowseName>/…` into elements, where an element starting with a URI scheme ends at the first `/` after its `#`.
 - **SDS-EMAP-109** (FDS-EMAP-02.7) `TagAddressResolver` shall give a plain-name element of a browse path the namespace of the previous element.
@@ -238,6 +239,7 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 
 ## Changelog
 
+- 0.10.0 2026-12-21 @ivu — Tester findings, owner decisions: writes resolve browse paths (new 137), 18 names `OpcUaConnection.ResolveBrowsePathAsync`.
 - 0.9.0 2026-12-21 @ivu — Owner decisions: 33 struck (new 135, types loaded by the connection), 40 struck (new 136, every analog type).
 - 0.8.0 2026-12-20 @ivu — Value kinds per owner decisions: 35, 38, 39 reworded, 36 and 37 struck (new 128 to 132), new 133 OptionSet data types, new 134 read failure, 127 once per item, Terms ValueKind.
 - 0.7.0 2026-12-20 @ivu — For FDS 0.13.0: 28 reworded (phase 1 filter, container or child), new 126 phase 2 item replaces 28's, new 127 for FDS-EMAP-03.14.
