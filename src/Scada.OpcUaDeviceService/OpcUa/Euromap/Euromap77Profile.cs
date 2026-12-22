@@ -27,6 +27,8 @@ internal static class Euromap77Profile
         ],
         // SDS-EMAP-145 — Facet URIs Basic, Jobs, ProductionDatasetManagement
         [EuromapIds.BasicFacet, EuromapIds.JobsFacet, EuromapIds.ProductionDatasetManagementFacet],
+        // SDS-EMAP-154 — Variable list: IMM2MES and GeneralTypes namespaces
+        [EuromapIds.Imm2MesNamespace, EuromapIds.GeneralTypesNamespace],
         [
             // SDS-EMAP-147 — LogbookEventType and CycleParametersEventType
             EuromapIds.LogbookEventType,

@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md, companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.14.0
-last_updated: 2026-12-21
+version: 0.15.2
+last_updated: 2026-12-22
 ---
 
 # EUROMAP 77 machine connection — Software Design
@@ -38,6 +38,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 - **SDS-EMAP-149** (FDS-EMAP-08.15) [on hold] `Euromap77Profile` shall set `CompanionProfile.ProfileFileObject` [PROPOSED] to the TemporaryFileTransfer object of ProductionDatasetManagement.
 - **SDS-EMAP-150** (FDS-EMAP-12.9) [phase 4, optional] `Euromap77Profile` shall set `CompanionProfile.WatchdogSetMethod` [PROPOSED] to SetWatchDogTime.
 - **SDS-EMAP-151** (FDS-EMAP-12.10) [phase 4, optional] `Euromap77Profile` shall set `CompanionProfile.WatchdogResetMethod` [PROPOSED] to ResetWatchDog.
+- **SDS-EMAP-154** (FDS-EMAP-03.19) `Euromap77Profile` shall set `CompanionProfile.VariableNamespaces` to `EuromapIds.Imm2MesNamespace` and `EuromapIds.GeneralTypesNamespace`, so the Variable list is every variable of these namespaces (see Q-14).
 
 ### Settings and profile gate [phase 1]
 
@@ -246,9 +247,12 @@ The `DiscoveryResultMessage` body is generic and designed in SDS-CMP-120 to 124.
 - ~~**Q-11**~~ Resolved in 0.1.1: `SecurityPolicies.Basic256` exists in SDK 2.0.3 (see Q-01).
 - ~~**Q-12**~~ Resolved 2026-12-20: keep 65536 bytes, applies when file transfer resumes (on hold).
 - ~~**Q-13**~~ Resolved in 0.5.0: FDS-EMAP-12.6 uses the time of the last Good SetWatchDogTime call, designed in SDS-EMAP-117.
+- ~~**Q-14**~~ Resolved 2026-12-22 (owner): both namespaces, FDS-EMAP-03.19 reworded.
 
 ## Changelog
 
+- 0.15.2 2026-12-22 @ivu — Aligned with the build: `[PROPOSED]` dropped on 154.
+- 0.15.0 2026-12-22 @ivu — Owner decision 2026-12-22: new 154 (Variable list of the profile, FDS-EMAP-03.19), Q-14.
 - 0.14.0 2026-12-21 @ivu — Owner decision, phase 2 minimum: 46, 50 … 54 deferred, 147 and 47 lose the phase 2 tag, 126 stays struck (its successor SDS-CMP-39 is deferred).
 - 0.13.0 2026-12-21 @ivu — Owner decisions, architecture review: discovery wire lines 101, 32, 125 moved to SDS-CMP-120 … 124, 153 struck, 145 lists facet URIs (146 replaced), Terms drop [PROPOSED] on built items.
 - 0.12.0 2026-12-21 @ivu — Owner decision: generic companion interfaces. Generic lines moved to SDS-CMP in companion-interfaces.sds.md and struck, new 139 … 153 for `Euromap77Profile` and the facet wire mapping, 09, 123, 44 … 47, 50 … 54 reworded, wire group re-cited to FDS-CMP, Q-07 moved.
@@ -266,3 +270,4 @@ The `DiscoveryResultMessage` body is generic and designed in SDS-CMP-120 to 124.
 - 0.2.0 2026-12-16 @ivu — Phase tags (four phases, phase 4 optional) added to group headings and to lines of later phases, no design change.
 - 0.1.1 2026-12-16 @ivu — NodeSet and SDK check by the main session: Q-01 and Q-11 resolved, Q-13 added (no watchdog time variable).
 - 0.1.0 2026-12-16 @ivu — Initial draft: SDS-EMAP-01 … 98 for FDS 0.6.0, Q-01 … Q-12.
+- 0.15.1 2026-12-22 @ivu — Q-14 resolved by the owner.

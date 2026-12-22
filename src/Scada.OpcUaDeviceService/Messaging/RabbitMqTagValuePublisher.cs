@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using Scada.Messaging;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 

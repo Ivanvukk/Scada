@@ -122,6 +122,12 @@ internal static class DeviceEndpoints
         var now = timeProvider.GetUtcNow().UtcDateTime;
         stored.ArchivedAt = now;
         stored.UpdatedAt = now;
+        // SDS-MD-19, SDS-MD-20 — Remove the Machine description in the same save
+        if (await db.MachineDescriptions.FindAsync([deviceId], cancellationToken) is { } description)
+        {
+            db.MachineDescriptions.Remove(description);
+        }
+
         // SDS-CFG-12 — Respond only after the single save
         await db.SaveChangesAsync(cancellationToken);
         return TypedResults.NoContent();

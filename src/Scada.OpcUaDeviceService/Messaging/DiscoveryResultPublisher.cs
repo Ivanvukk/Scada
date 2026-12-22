@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
-using Scada.OpcUaDeviceService.OpcUa;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Nodes;
 
@@ -45,8 +45,15 @@ public sealed class DiscoveryResultPublisher(
                 identification[JsonNamingPolicy.CamelCase.ConvertName(name)] = value;
             }
 
+            // SDS-CMP-164 — Variables mapped one to one
+            var variables = new List<DiscoveredVariable>(info.Variables.Count);
+            foreach (var variable in info.Variables)
+            {
+                variables.Add(new DiscoveredVariable(variable.Component, variable.Name, variable.Address, variable.DataType));
+            }
+
             // SDS-CMP-122, SDS-CMP-124 — Placeholder dictionaries keyed by container BrowseName
-            interfaces.Add(new DiscoveredInterface(info.Name, identification, info.Placeholders, info.NestedPlaceholders));
+            interfaces.Add(new DiscoveredInterface(info.Name, identification, info.Placeholders, info.NestedPlaceholders) { Variables = variables });
         }
 
         // SDS-CMP-121 — Facets as the list of facet URIs
@@ -93,7 +100,7 @@ public sealed class DiscoveryResultPublisher(
         try
         {
             await channel.BasicPublishAsync(
-                MessageContracts.DeviceDiscoveryExchange,
+                BrokerContracts.DeviceDiscoveryExchange,
                 MessageContracts.DeviceDiscoveryRoutingKey(deviceId),
                 mandatory: false,
                 // SDS-CMP-43 — Delivery mode 1
@@ -129,9 +136,9 @@ public sealed class DiscoveryResultPublisher(
             var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
             // SDS-CMP-41, SDS-CMP-120 — Declare scada.device-discovery as a durable topic exchange
             await channel.ExchangeDeclareAsync(
-                MessageContracts.DeviceDiscoveryExchange,
-                MessageContracts.DeviceDiscoveryExchangeType,
-                durable: MessageContracts.DeviceDiscoveryExchangeDurable,
+                BrokerContracts.DeviceDiscoveryExchange,
+                BrokerContracts.DeviceDiscoveryExchangeType,
+                durable: BrokerContracts.DeviceDiscoveryExchangeDurable,
                 autoDelete: false,
                 cancellationToken: cancellationToken);
             Volatile.Write(ref _channel, channel);

@@ -3,10 +3,10 @@ title: EUROMAP 77 machine connection
 level: FDS
 area: EMAP
 project: Scada.OpcUaDeviceService
-parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
+parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.16.0
+version: 0.17.0
 last_updated: 2026-12-21
 ---
 
@@ -47,7 +47,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - ~~**FDS-EMAP-02.6** The service shall accept a browse path in the Tag address in the syntax `imm=<IMM name>/<namespace URI>#<BrowseName>/…`, with one `/` between elements.~~ Moved to FDS-CMP-02.6 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-02.7** Where an element of a browse path is a plain name, the service shall use the namespace of the previous element for that name.~~ Moved to FDS-CMP-02.7 (owner decision 2026-12-21, generic companion interfaces).
 
-### FDS-EMAP-03 Discovery [phase 1] · from URS-DAQ-12
+### FDS-EMAP-03 Discovery [phase 1] · from URS-DAQ-12, URS-DAQ-17
 
 - ~~**FDS-EMAP-03.1** When a session is established, the service shall find every IMM interface under the DeviceSet object of the server.~~ Moved to FDS-CMP-03.1 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-03.2** The service shall treat an instance of a subtype of IMM_MES_InterfaceType as an IMM interface.~~ Moved to FDS-CMP-03.2 (owner decision 2026-12-21, generic companion interfaces). Name in FDS-EMAP-03.15.
@@ -67,6 +67,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - **FDS-EMAP-03.16** Where the interface profile is EUROMAP 77, the identification object of the profile shall be MachineInformation.
 - **FDS-EMAP-03.17** Where the interface profile is EUROMAP 77, the containers of the profile shall be Moulds, InjectionUnits, and PowerUnits.
 - **FDS-EMAP-03.18** Where the interface profile is EUROMAP 77, the placeholder instances with an IsPresent value shall be the moulds and the injection units.
+- **FDS-EMAP-03.19** Where the interface profile is EUROMAP 77, the Variable list shall hold the OPC 40077 and OPC 40083 variables of the IMM interface, mould, injection unit, temperature zone, and power unit.
 
 ### FDS-EMAP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
@@ -195,6 +196,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 
 ## Out of scope
 
+- Machine-specific variables in the Variable list — optional last phase, owner decision 2026-12-22.
 - Out of scope items of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply.
 - EUROMAP 83 types and functions that EUROMAP 77 does not use — owner decision 2026-12-16, EUROMAP 83 is Selected only for what EUROMAP 77 uses.
 - Authentication with the OPC40077 and OPC40077_read_only users — covered by FDS-OPC-09.2.
@@ -225,6 +227,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 
 ## Changelog
 
+- 0.17.0 2026-12-22 @ivu — Owner decision 2026-12-22: EUROMAP 77 Variable list (03.19, OPC 40077 and 40083), machine-specific variables in the optional last phase.
 - 0.16.0 2026-12-21 @ivu — Owner decision, phase 2 minimum: tagged [deferred] 05.5, 05.6, 05.13, 06.4, 06.5, 06.6, one Out-of-scope item.
 - 0.15.0 2026-12-21 @ivu — Owner decision: Out of scope item for other EUROMAP parts reworded to other profiles.
 - 0.14.0 2026-12-21 @ivu — Owner decision: generic companion interfaces. Generic lines moved to FDS-CMP in companion-interfaces.fds.md and struck here, profile lines added (03.15 … 03.18, 05.16, 07.15, 08.15, 10.7, 11.8, 12.9).

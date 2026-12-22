@@ -3,10 +3,10 @@ title: Companion interfaces
 level: FDS
 area: CMP
 project: Scada.OpcUaDeviceService
-parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
+parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.6.0
+version: 0.9.0
 last_updated: 2026-12-21
 ---
 
@@ -34,6 +34,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **Namespace URI addressing** [PROPOSED]**:** a tag address that names a namespace by its URI instead of by its session-specific index.
 - **Browse path** [PROPOSED]**:** a tag address made of browse names, starting at an Interface.
 - **Method call request** [PROPOSED]**:** a request-response message asking the service to make a method call.
+- **Variable list:** the variables of a Companion profile, per component type, that the product offers for tag creation.
+- **Reconnect on failed discovery:** the device setting that says whether a failed first discovery of a session ends the session so that the next connection attempt repeats the discovery.
 - **Discovery result message** [PROPOSED]**:** a message from the service to ManagementService listing what discovery found on an Interface. Its fields are the same for every profile.
 - **Event message** [PROPOSED]**:** a message on the message broker announcing one event to the consumers.
 - **Security policy** [PROPOSED]**:** the device setting that selects the OPC UA security policy of the secure channel.
@@ -61,7 +63,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-02.7** Where an element of a browse path is a plain name, the service shall use the namespace of the previous element for that name.
 - **FDS-CMP-02.8** If resolving the browse path of one tag fails while the service adds its tags, then the service shall treat only that tag as a tag error, without failing the connection attempt.
 
-### FDS-CMP-03 Discovery [phase 1] · from URS-DAQ-12
+### FDS-CMP-03 Discovery [phase 1] · from URS-DAQ-12, URS-DAQ-17
 
 - **FDS-CMP-03.1** When a session is established, the service shall find every Interface under the DeviceSet object of the server.
 - **FDS-CMP-03.2** The service shall treat an instance of a subtype of the interface type of the profile as an Interface.
@@ -75,6 +77,15 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-03.10** For each Interface found, the service shall list its present Placeholder instances in the Containers of the profile.
 - **FDS-CMP-03.11** If the service cannot monitor the model changes or the NodeVersion of a Container, then the service shall log an entry at severity Error naming the device.
 - **FDS-CMP-03.12** If the session ends while a discovery runs, then the service shall log the ended discovery at severity Information.
+- **FDS-CMP-03.13** For each Interface and each component present, the service shall list the variables of the Variable list that the server provides.
+- **FDS-CMP-03.14** The service shall send the data type of each listed variable in the Discovery result message.
+- **FDS-CMP-03.15** If the objects below an Interface nest deeper than 10 levels, then the service shall log an entry at severity Error naming the device and fail that discovery.
+- **FDS-CMP-03.16** If the data type of a variable cannot be read, then the service shall log an entry at severity Warning naming the variable and leave it out of the Variable list.
+- ~~**FDS-CMP-03.17** If the first discovery of a session fails, then the service shall log an entry at severity Error and fail the connection attempt.~~ Replaced by FDS-CMP-03.18 to 03.21 (owner decision 2026-12-22, configurable reconnect).
+- **FDS-CMP-03.18** The service shall provide the Reconnect on failed discovery device setting with the values on and off.
+- **FDS-CMP-03.19** Where Reconnect on failed discovery is not set for a device, the service shall use the value on.
+- **FDS-CMP-03.20** If the first discovery of a session fails while Reconnect on failed discovery is on, then the service shall log an entry at severity Error and fail the connection attempt.
+- **FDS-CMP-03.21** If the first discovery of a session fails while Reconnect on failed discovery is off, then the service shall log an entry at severity Error and keep the session.
 
 ### FDS-CMP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
@@ -173,6 +184,14 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-12.5** When the session ends, the service shall treat the Watchdog of the Interface as not active.
 - **FDS-CMP-12.6** If a watchdog reset call fails, then the service shall keep the Watchdog of that Interface active.
 
+### FDS-CMP-13 Discovery on request · withdrawn
+- ~~**FDS-CMP-13.1** When the service receives a Discover command while the device is Connected, the service shall discover the Interfaces and send a Discovery result message.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**FDS-CMP-13.2** If the service receives a Discover command while the device is not Connected, then the service shall log an entry at severity Warning and send no Discovery result message.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**FDS-CMP-13.3** If the service receives a Discover command for a device whose Interface profile is None, then the service shall log an entry at severity Warning and send no Discovery result message.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**FDS-CMP-13.4** The service shall provide the Automatic discovery device setting with the values on and off.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**FDS-CMP-13.5** Where Automatic discovery is not set for a device, the service shall use the value on.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**FDS-CMP-13.6** Where Automatic discovery is off for a device, the service shall not discover when a session is established or a Container changes.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+
 ## Out of scope
 
 - Being an OPC UA server — the service is a client only.
@@ -193,6 +212,9 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.9.0 2026-12-22 @ivu — Owner decision 2026-12-22: Reconnect on failed discovery setting, default on (03.18 to 03.21 replace 03.17).
+- 0.8.0 2026-12-22 @ivu — Owner decisions 2026-12-22: discovery is always automatic (group 13 and its terms withdrawn), nesting limit 10 (03.15), unreadable data type logged (03.16), failed first discovery fails the connection attempt (03.17).
+- 0.7.0 2026-12-22 @ivu — Owner decision 2026-12-22: discovery on a Discover command, Automatic discovery setting (default on), new group 13, variables present in the Discovery result message (03.13, 03.14).
 - 0.6.0 2026-12-21 @ivu — Owner decision (phase 3 review): a late Method call answer is logged at Warning (07.14).
 - 0.5.0 2026-12-21 @ivu — Owner decision: 07.13 (any method of an Interface) moved from phase 4 to phase 3.
 - 0.4.0 2026-12-21 @ivu — Owner decision: a server without condition refresh gets a Warning, not a failed connection (06.3 replaced by 06.4, 06.5), events sent in arrival order (05.11).

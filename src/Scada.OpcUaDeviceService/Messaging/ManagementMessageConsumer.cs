@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Configuration;
 
 namespace Scada.OpcUaDeviceService.Messaging;
@@ -32,16 +33,16 @@ public sealed class ManagementMessageConsumer(
     {
         switch (messageType)
         {
-            case MessageContracts.DeviceConfigMessageType:
+            case BrokerContracts.DeviceConfigMessageType:
                 command = DeviceCommand.DeviceConfig;
                 return true;
-            case MessageContracts.TagConfigMessageType:
+            case BrokerContracts.TagConfigMessageType:
                 command = DeviceCommand.TagConfig;
                 return true;
-            case MessageContracts.StartMessageType:
+            case BrokerContracts.StartMessageType:
                 command = DeviceCommand.Start;
                 return true;
-            case MessageContracts.StopMessageType:
+            case BrokerContracts.StopMessageType:
                 command = DeviceCommand.Stop;
                 return true;
             default:
@@ -78,7 +79,7 @@ public sealed class ManagementMessageConsumer(
 
         // SDS-OPC-336, SDS-OPC-349 — Recovering connection with a 10 s heartbeat
         var factory = BrokerConnection.CreateFactory(options.Value);
-        var queue = MessageContracts.DeviceQueue(deviceId);
+        var queue = BrokerContracts.DeviceQueue(deviceId);
         // SDS-OPC-350 — Retry consuming every 5000 ms
         await BrokerConnection.RetryUntilSucceededAsync(
             ct => ConsumeAsync(factory, queue, ct),

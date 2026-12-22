@@ -10,7 +10,7 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import type { ApiResult } from "../api/apiResult";
 import { getDevices } from "../api/devicesApi";
 import { dataAccessNames, dataTypeNames, tagTypeNames } from "../api/enums";
@@ -23,6 +23,7 @@ import { UnreachableBanner } from "../errors/UnreachableBanner";
 import { useResultFeedback } from "../errors/useResultFeedback";
 import { PageHeader, PageStack } from "../PageHeader";
 import { texts } from "../texts";
+import type { TagPrefill } from "../devices/tagPrefill";
 import type { TagState } from "./TagDetailPage";
 
 const useStyles = makeStyles({
@@ -116,6 +117,12 @@ function toValues(tag: TagDto): TagFormValues {
   return values;
 }
 
+// SDS-UI-157 — Device, name, address, and data type from TagPrefill
+function prefilledValues(prefill: TagPrefill): TagFormValues {
+  const dataType = prefill.dataType === undefined ? "" : String(prefill.dataType);
+  return { ...emptyValues, deviceId: prefill.deviceId, name: prefill.name, address: prefill.address, dataType };
+}
+
 // SDS-UI-120 — Empty or unreadable numbers are sent as null
 function toBody(values: TagFormValues): TagBody {
   // SDS-UI-124 — "No device" is sent as deviceId null
@@ -134,10 +141,14 @@ export function TagForm() {
   const styles = useStyles();
   const { tagId } = useParams();
   const navigate = useNavigate();
+  const prefill = (useLocation().state as TagPrefill | null) ?? undefined;
   const { unreachable, report } = useResultFeedback();
   const [devices, setDevices] = useState<DeviceDto[]>([]);
   const [loaded, setLoaded] = useState<TagDto | undefined>(undefined);
-  const [values, setValues] = useState<TagFormValues>(emptyValues);
+  // SDS-UI-157 — Fill the new tag form from the TagPrefill router state
+  const [values, setValues] = useState<TagFormValues>(() =>
+    tagId === undefined && prefill !== undefined ? prefilledValues(prefill) : emptyValues,
+  );
   const [errors, setErrors] = useState<Record<string, string[]> | undefined>(undefined);
   const [invalid, setInvalid] = useState(false);
   const [deviceNotFound, setDeviceNotFound] = useState(false);
@@ -256,7 +267,14 @@ export function TagForm() {
           {inputItems.map((item) => {
             const names = enumNames[item as NumberItem];
             return names === undefined ? (
-              <FieldError key={item} name={item} label={texts.tagItems[item]} errors={errors}>
+              <FieldError
+                key={item}
+                name={item}
+                label={texts.tagItems[item]}
+                errors={errors}
+                // SDS-UI-160 — Browse path syntax help on the address field
+                info={item === "address" ? texts.tagAddressHelp : undefined}
+              >
                 {textItems.has(item) ? (
                   // SDS-UI-133 — Input for every text item
                   <Input value={values[item]} onChange={(_, data) => setItem(item, data.value)} />

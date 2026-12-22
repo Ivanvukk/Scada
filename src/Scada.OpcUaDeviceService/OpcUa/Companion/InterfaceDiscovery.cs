@@ -1,5 +1,6 @@
 using Opc.Ua;
 using Scada.Domain.Tags;
+using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.OpcUa.Nodes;
 using Scada.OpcUaDeviceService.Processing;
 
@@ -13,14 +14,23 @@ namespace Scada.OpcUaDeviceService.OpcUa.Companion;
 /// <param name="views">View services of the session.</param>
 /// <param name="attributes">Attribute services of the session.</param>
 /// <param name="typeTree">Type tree of the session's node cache.</param>
+/// <param name="typeTable">Type tree of the session, for the built-in type of a data type.</param>
 /// <param name="namespaceUris">Namespace table of the session.</param>
+/// <param name="logger">Logger for variables left out of the Variable list.</param>
+/// <param name="deviceName">Name of the served device.</param>
 internal sealed class InterfaceDiscovery(
     CompanionProfile profile,
     IViewServiceSetClientMethods views,
     IAttributeServiceSetClientMethods attributes,
     IAsyncTypeTable typeTree,
-    NamespaceTable namespaceUris)
+    ITypeTable typeTable,
+    NamespaceTable namespaceUris,
+    ILogger logger,
+    string deviceName)
 {
+    // SDS-CMP-169 — Deepest object nesting below an Interface
+    private const int MaxDepth = 10;
+
     /// <summary>BrowseName of the NodeVersion property of a container (OPC 10000-3).</summary>
     // SDS-CMP-37 — NodeVersion of a container
     internal static readonly QualifiedName NodeVersion = new(BrowseNames.NodeVersion);
@@ -88,19 +98,177 @@ internal sealed class InterfaceDiscovery(
             placeholders[containers[i].Name.Name] = Names(instances[i]);
         }
 
+        var name = reference.BrowseName.Name ?? string.Empty;
+        // SDS-CMP-160 — Components: the Interface, its instances, their nested instances
+        var components = new List<(string Name, NodeId Node, (string NamespaceUri, string Name)[] Elements)> { (name, interfaceNode, []) };
         for (var i = 0; i < containers.Count; i++)
         {
+            var container = ProfileElement(containers[i].Name);
+            foreach (var instance in instances[i])
+            {
+                components.Add((instance.BrowseName.Name ?? string.Empty, ToNodeId(instance), [container, Element(instance)]));
+            }
+
             if (containers[i].Nested is { } nested)
             {
-                nestedPlaceholders[containers[i].Name.Name] = await NestedAsync(instances[i], nested, cancellationToken);
+                var nestedInstances = await NestedAsync(instances[i], nested, cancellationToken);
+                nestedPlaceholders[containers[i].Name.Name] = nestedInstances.ConvertAll(n => n.Name);
+                foreach (var (nestedName, instance, child) in nestedInstances)
+                {
+                    components.Add((nestedName, ToNodeId(child), [container, Element(instance), ProfileElement(nested.Name), Element(child)]));
+                }
             }
         }
 
-        return new InterfaceInfo(interfaceNode, reference.BrowseName.Name ?? string.Empty, identification, placeholders, nestedPlaceholders)
+        var variables = new List<VariableInfo>();
+        var skipped = ContainerNames();
+        foreach (var component in components)
+        {
+            await ListVariablesAsync(name, component, skipped, variables, cancellationToken);
+        }
+
+        return new InterfaceInfo(interfaceNode, name, identification, placeholders, nestedPlaceholders)
         {
             ContainerNodes = containerNodes,
-            NodeVersions = nodeVersions
+            NodeVersions = nodeVersions,
+            Variables = variables
         };
+    }
+
+    private NodeId ToNodeId(ReferenceDescription reference) => ExpandedNodeId.ToNodeId(reference.NodeId, namespaceUris);
+
+    // SDS-CMP-161 — Element of a browsed node with its namespace URI
+    private (string NamespaceUri, string Name) Element(ReferenceDescription reference)
+        => (namespaceUris.GetString(reference.BrowseName.NamespaceIndex) ?? string.Empty, reference.BrowseName.Name ?? string.Empty);
+
+    // SDS-CMP-161 — Profile name with its namespace URI, namespace 0 when none
+    private (string NamespaceUri, string Name) ProfileElement((string? NamespaceUri, string Name) name)
+        => (name.NamespaceUri ?? Namespaces.OpcUa, name.Name);
+
+    // SDS-CMP-165 — BrowseNames of the profile Containers, skipped when listing variables
+    private HashSet<QualifiedName> ContainerNames()
+    {
+        var names = new HashSet<QualifiedName>();
+        foreach (var container in profile.Containers)
+        {
+            AddName(names, container.Name);
+            if (container.Nested is { } nested)
+            {
+                AddName(names, nested.Name);
+            }
+        }
+
+        return names;
+    }
+
+    private void AddName(HashSet<QualifiedName> names, (string? NamespaceUri, string Name) name)
+    {
+        var index = name.NamespaceUri is null ? 0 : namespaceUris.GetIndex(name.NamespaceUri);
+        if (index >= 0)
+        {
+            names.Add(new QualifiedName(name.Name, (ushort)index));
+        }
+    }
+
+    /// <summary>
+    /// Lists the variables of the Variable list below one component, with their data types.
+    /// </summary>
+    // SDS-CMP-158 — Read DataType and ValueRank of each listed variable
+    private async Task ListVariablesAsync(string interfaceName, (string Name, NodeId Node, (string NamespaceUri, string Name)[] Elements) component,
+        HashSet<QualifiedName> skipped, List<VariableInfo> variables, CancellationToken cancellationToken)
+    {
+        var found = new List<(NodeId Node, string Name, (string NamespaceUri, string Name)[] Elements)>();
+        await CollectVariablesAsync(interfaceName, component.Node, component.Elements.Length, string.Empty, component.Elements, skipped, found,
+            cancellationToken);
+        if (found.Count == 0)
+        {
+            return;
+        }
+
+        var reads = new ReadValueId[found.Count * 2];
+        for (var i = 0; i < found.Count; i++)
+        {
+            reads[2 * i] = new ReadValueId { NodeId = found[i].Node, AttributeId = Attributes.DataType };
+            reads[(2 * i) + 1] = new ReadValueId { NodeId = found[i].Node, AttributeId = Attributes.ValueRank };
+        }
+
+        var response = await attributes.ReadAsync(null!, 0, TimestampsToReturn.Neither, reads, cancellationToken);
+        for (var i = 0; i < found.Count; i++)
+        {
+            var dataType = response.Results[2 * i];
+            var valueRank = response.Results[(2 * i) + 1];
+            // A variable whose DataType or ValueRank cannot be read is left out.
+            if (!StatusCode.IsGood(dataType.StatusCode) || !dataType.WrappedValue.TryGetValue(out NodeId dataTypeId)
+                || !StatusCode.IsGood(valueRank.StatusCode) || !valueRank.WrappedValue.TryGetValue(out int rank))
+            {
+                // SDS-CMP-170 — Bad DataType or ValueRank read logged
+                if (StatusCode.IsBad(dataType.StatusCode) || StatusCode.IsBad(valueRank.StatusCode))
+                {
+                    OpcUaLog.VariableDataTypeUnreadable(logger, deviceName, component.Name + "/" + found[i].Name);
+                }
+
+                continue;
+            }
+
+            variables.Add(new VariableInfo(component.Name, found[i].Name, TagAddressResolver.BuildAddress(interfaceName, found[i].Elements),
+                await DataTypeNameAsync(dataTypeId, rank, cancellationToken)));
+        }
+    }
+
+    // SDS-CMP-165, SDS-CMP-167 — Walk HasComponent below a node, into listed child objects
+    private async Task CollectVariablesAsync(string interfaceName, NodeId node, int depth, string path, (string NamespaceUri, string Name)[] elements,
+        HashSet<QualifiedName> skipped, List<(NodeId Node, string Name, (string NamespaceUri, string Name)[] Elements)> found,
+        CancellationToken cancellationToken)
+    {
+        // SDS-CMP-169 — Nesting deeper than 10 fails the discovery
+        if (depth > MaxDepth)
+        {
+            throw new InvalidOperationException($"The objects below Interface {interfaceName} nest deeper than {MaxDepth} levels.");
+        }
+
+        foreach (var child in await BrowseAsync(node, ReferenceTypeIds.HasComponent, cancellationToken))
+        {
+            // SDS-CMP-157 — Only BrowseNames of a namespace of the Variable list
+            var namespaceUri = namespaceUris.GetString(child.BrowseName.NamespaceIndex);
+            if (namespaceUri is null || !profile.VariableNamespaces.Contains(namespaceUri) || skipped.Contains(child.BrowseName))
+            {
+                continue;
+            }
+
+            var childName = child.BrowseName.Name ?? string.Empty;
+            // SDS-CMP-166 — Name is the browse path below the component
+            var childPath = path.Length == 0 ? childName : path + "/" + childName;
+            (string NamespaceUri, string Name)[] childElements = [.. elements, (namespaceUri, childName)];
+            if (child.NodeClass == NodeClass.Object)
+            {
+                await CollectVariablesAsync(interfaceName, ToNodeId(child), depth + 1, childPath, childElements, skipped, found, cancellationToken);
+            }
+            else if (child.NodeClass == NodeClass.Variable)
+            {
+                found.Add((ToNodeId(child), childPath, childElements));
+            }
+        }
+    }
+
+    // SDS-CMP-163, SDS-CMP-168 — Array, Enumeration, Structure, or the built-in type name
+    private async ValueTask<string> DataTypeNameAsync(NodeId dataType, int valueRank, CancellationToken cancellationToken)
+    {
+        if (valueRank != ValueRanks.Scalar)
+        {
+            return "Array";
+        }
+
+        if (await typeTree.IsTypeOfAsync(dataType, DataTypeIds.Enumeration, cancellationToken))
+        {
+            return "Enumeration";
+        }
+
+        if (await typeTree.IsTypeOfAsync(dataType, DataTypeIds.Structure, cancellationToken))
+        {
+            return "Structure";
+        }
+
+        return (await TypeInfo.GetBuiltInTypeAsync(dataType, typeTable, cancellationToken)).ToString();
     }
 
     private static List<string> Names(List<ReferenceDescription> instances) => instances.ConvertAll(i => i.BrowseName.Name ?? string.Empty);
@@ -176,9 +344,10 @@ internal sealed class InterfaceDiscovery(
     }
 
     // SDS-EMAP-123 — Nested container children of each present instance, named instance/child
-    private async Task<List<string>> NestedAsync(List<ReferenceDescription> instances, NestedContainer nested, CancellationToken cancellationToken)
+    private async Task<List<(string Name, ReferenceDescription Instance, ReferenceDescription Child)>> NestedAsync(List<ReferenceDescription> instances,
+        NestedContainer nested, CancellationToken cancellationToken)
     {
-        var names = new List<string>();
+        var names = new List<(string Name, ReferenceDescription Instance, ReferenceDescription Child)>();
         var paths = instances.ConvertAll(u => (ExpandedNodeId.ToNodeId(u.NodeId, namespaceUris), new[] { nested.Name }));
         var nestedContainers = await TranslateAsync(paths, cancellationToken);
         for (var i = 0; i < instances.Count; i++)
@@ -187,7 +356,7 @@ internal sealed class InterfaceDiscovery(
             {
                 if (await IsTypeOfAsync(child, nested.Type, cancellationToken))
                 {
-                    names.Add(instances[i].BrowseName.Name + "/" + child.BrowseName.Name);
+                    names.Add((instances[i].BrowseName.Name + "/" + child.BrowseName.Name, instances[i], child));
                 }
             }
         }
@@ -245,7 +414,10 @@ internal sealed class InterfaceDiscovery(
         return !typeDefinition.IsNull && !typeId.IsNull && await typeTree.IsTypeOfAsync(typeDefinition, typeId, cancellationToken);
     }
 
-    private async Task<List<ReferenceDescription>> BrowseChildrenAsync(NodeId node, CancellationToken cancellationToken)
+    private Task<List<ReferenceDescription>> BrowseChildrenAsync(NodeId node, CancellationToken cancellationToken)
+        => BrowseAsync(node, ReferenceTypeIds.HierarchicalReferences, cancellationToken);
+
+    private async Task<List<ReferenceDescription>> BrowseAsync(NodeId node, NodeId referenceTypeId, CancellationToken cancellationToken)
     {
         var children = new List<ReferenceDescription>();
         if (node.IsNull)
@@ -257,9 +429,9 @@ internal sealed class InterfaceDiscovery(
         {
             NodeId = node,
             BrowseDirection = BrowseDirection.Forward,
-            ReferenceTypeId = ReferenceTypeIds.HierarchicalReferences,
+            ReferenceTypeId = referenceTypeId,
             IncludeSubtypes = true,
-            ResultMask = (uint)(BrowseResultMask.BrowseName | BrowseResultMask.TypeDefinition)
+            ResultMask = (uint)(BrowseResultMask.BrowseName | BrowseResultMask.NodeClass | BrowseResultMask.TypeDefinition)
         };
         var response = await views.BrowseAsync(null!, null!, 0, new[] { browse }, cancellationToken);
         var result = response.Results[0];

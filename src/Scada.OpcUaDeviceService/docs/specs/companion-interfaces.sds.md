@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.8.1
-last_updated: 2026-12-21
+version: 0.11.0
+last_updated: 2026-12-22
 ---
 
 # Companion interfaces — Software Design
@@ -35,7 +35,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 
 ### Profile and gate [phase 1]
 
-- **SDS-CMP-01** (FDS-CMP-11.1, 11.2) `OpcUaSettings.InterfaceProfile` [PROPOSED] shall be an `InterfaceProfile` enum with `None` and one value per `CompanionProfile`, initialised to `None`, read from the device settings JSON.
+- **SDS-CMP-01** (FDS-CMP-11.1, 11.2) `OpcUaSettings.InterfaceProfile` [PROPOSED] shall be the `InterfaceProfile` enum of `Scada.Messaging` with `None` and one value per `CompanionProfile`, initialised to `None`, read from the device settings JSON.
 - **SDS-CMP-02** (FDS-OPC-02.2, FDS-CMP-11.1) `OpcUaSettings.Validate` shall add an error when `InterfaceProfile` is not a defined `InterfaceProfile` value, with a text that lists the values of the enum.
 - **SDS-CMP-03** (FDS-CMP-11.1) `CompanionProfile` shall hold every name that the companion classes need from a companion specification, so no class outside a profile names a specification identifier.
 - **SDS-CMP-04** (FDS-CMP-11.1, 11.3) `CompanionProfiles.For(InterfaceProfile)` shall return the `CompanionProfile` of each `InterfaceProfile` value other than `None`, which `CompanionSession` holds.
@@ -99,14 +99,53 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-42** (FDS-CMP-03.8) If `DiscoverAsync` fails while its session is open, then `CompanionSession` shall log the failure with `OpcUaLog.DiscoveryFailed` (Error, `{DeviceName}`, text "Discovery of the companion interfaces failed") and publish no `DiscoveryResultMessage`.
 - **SDS-CMP-116** (FDS-CMP-03.12) If the session ends while `DiscoverAsync` runs, then `CompanionSession` shall log the ended discovery with `OpcUaLog.DiscoveryEnded` (EventId 23, Information, `{DeviceName}`), not as the failed discovery of SDS-CMP-42.
 - **SDS-CMP-43** (FDS-CMP-03.9) `DiscoveryResultPublisher` shall publish with delivery mode 1 and drop the message while the broker connection is down, as the tag value publisher does.
+- **SDS-CMP-169** (FDS-CMP-03.15) `InterfaceDiscovery.CollectVariablesAsync` shall take the nesting depth below the Interface and throw an `InvalidOperationException` naming the Interface when the depth passes 10, which fails the discovery as SDS-CMP-42 logs it.
+- **SDS-CMP-170** (FDS-CMP-03.16) If the DataType or ValueRank read of a listed variable is Bad, then `OpcUaLog.VariableDataTypeUnreadable` shall log a Warning with EventId 31, `{DeviceName}`, and the variable browse path.
+- ~~**SDS-CMP-171** (FDS-CMP-03.17) If `DiscoverAsync` of the first discovery fails while its session is open, then `CompanionSession` shall log the failure as SDS-CMP-42 states and call the `onFailed` callback once, as SDS-CMP-131 does.~~ Replaced by SDS-CMP-174, 175 (owner decision 2026-12-22, configurable reconnect).
+- **SDS-CMP-173** (FDS-CMP-03.18, 03.19) `OpcUaSettings.ReconnectOnFailedDiscovery` shall be a `bool` initialised to true and read from the settings JSON key `reconnectOnFailedDiscovery`, with true as on and false as off.
+- **SDS-CMP-174** (FDS-CMP-03.20) If `DiscoverAsync` of the first discovery fails while its session is open and `ReconnectOnFailedDiscovery` is true, then `CompanionSession` shall log it as SDS-CMP-42 states and call `onFailed` once.
+- **SDS-CMP-175** (FDS-CMP-03.21) If `DiscoverAsync` of the first discovery fails while `ReconnectOnFailedDiscovery` is false, then `CompanionSession` shall log it as SDS-CMP-42 states and not call `onFailed`.
+- **SDS-CMP-176** (FDS-CMP-03.20, 03.21) `CompanionSession` shall take the `bool reconnectOnFailedDiscovery` constructor argument, passed by `OpcUaConnection` from `OpcUaSettings.ReconnectOnFailedDiscovery`.
+- **SDS-CMP-172** (FDS-CMP-03.6, 03.7) `CompanionSession.StartDiscovery` shall mark the first discovery with an `Interlocked` flag, so the items of SDS-CMP-36, 37, and 58 are added once and a later call does nothing.
 
 ### Discovery wire contract [phase 1]
 
-- **SDS-CMP-120** (FDS-CMP-03.8) `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-discovery` and the record `DiscoveryResultMessage(DeviceId, Timestamp, Profile, Facets, Interfaces, AnalogItems)`, serialised with `MessageSerializer.Options` (ADR-0002 amendment 11).
+- **SDS-CMP-120** (FDS-CMP-03.8) `src/Scada.Messaging/DiscoveryResultMessage.cs` shall hold the record `DiscoveryResultMessage(DeviceId, Timestamp, Profile, Facets, Interfaces, AnalogItems)`, sent to `BrokerContracts.DeviceDiscoveryExchange` and serialised with `MessageSerializer.Options` (ADR-0002 amendment 11).
 - **SDS-CMP-121** (FDS-CMP-03.8, 11.1) `DiscoveryResultMessage` shall carry `Profile` as the `InterfaceProfile` enum, serialised as an integer, and `Facets` as a list of facet URIs.
 - **SDS-CMP-122** (FDS-CMP-03.8, 03.10) `DiscoveredInterface(Name, Identification, Placeholders, NestedPlaceholders)` shall hold `Identification` keyed by the BrowseNames in camelCase (ADR-0002 section 3) and both placeholder dictionaries keyed by container BrowseName, which `MessageSerializer.Options` leaves unchanged.
-- **SDS-CMP-123** (FDS-CMP-03.8) `Messaging/MessageContracts.cs` shall hold the records `DiscoveredAnalogItem`, `DiscoveredEngineeringUnits`, and `DiscoveredRange` in the ADR-0002 shape, filled by SDS-CMP-55.
+- **SDS-CMP-123** (FDS-CMP-03.8) `src/Scada.Messaging/DiscoveryResultMessage.cs` shall hold the records `DiscoveredAnalogItem`, `DiscoveredEngineeringUnits`, and `DiscoveredRange` in the ADR-0002 shape, filled by SDS-CMP-55.
 - **SDS-CMP-124** (FDS-CMP-03.8) `DiscoveryResultPublisher` shall map `DiscoveryResult` and `InterfaceInfo` one to one onto these records, with no profile-specific name.
+- **SDS-CMP-162** (FDS-CMP-03.8, 03.13, 03.14) `src/Scada.Messaging/DiscoveryResultMessage.cs` shall hold the record `DiscoveredVariable(Component, Name, Address, DataType)` and give `DiscoveredInterface` an init member `Variables`, empty by default.
+- **SDS-CMP-163** (FDS-CMP-03.14) `VariableInfo.DataType` shall be `Enumeration` or `Structure` when `IsTypeOfAsync` finds the data type below `DataTypeIds.Enumeration` or `DataTypeIds.Structure`, otherwise the `BuiltInType` name from `TypeInfo.GetBuiltInTypeAsync` with the `ITypeTable` `session.TypeTree`.
+- **SDS-CMP-164** (FDS-CMP-03.8, 03.13) `DiscoveryResultPublisher.CreateMessage` shall map `InterfaceInfo.Variables` one to one onto `DiscoveredVariable`, with `DataType` as a string.
+- **SDS-CMP-165** (FDS-CMP-03.13) `InterfaceDiscovery` shall browse below each Interface and present instance through `HasComponent` references, descending into child objects whose BrowseName namespace is listed, skipping children named as a profile Container or nested Container.
+- **SDS-CMP-166** (FDS-CMP-03.13) `VariableInfo.Name` shall be the browse path of the variable below its component, with `/` between BrowseNames.
+- **SDS-CMP-167** (FDS-CMP-03.13) `InterfaceDiscovery` shall not list properties, because SDS-CMP-165 follows only `HasComponent` and its subtypes.
+- **SDS-CMP-168** (FDS-CMP-03.14) `VariableInfo.DataType` shall be `Array` for a variable whose ValueRank is not `ValueRanks.Scalar`.
+
+### Variable list [phase 1]
+
+- **SDS-CMP-155** (FDS-CMP-03.13) `CompanionProfile.VariableNamespaces` shall be an `IReadOnlyList<string>` of namespace URIs, which a profile SDS fills, so no list of variable names is kept.
+- ~~**SDS-CMP-156** (FDS-CMP-03.13) `InterfaceDiscovery` shall browse the hierarchical children of each Interface and of each present placeholder and nested instance with `ISession.BrowseAsync` and `NodeClassMask.Variable`.~~ Replaced by SDS-CMP-165 (owner decision 2026-12-22: variables below sub-objects).
+- **SDS-CMP-157** (FDS-CMP-03.13) `InterfaceDiscovery` shall list a child as a variable only when the namespace URI of its BrowseName, from `NamespaceTable.GetString`, is in `CompanionProfile.VariableNamespaces`.
+- **SDS-CMP-158** (FDS-CMP-03.14) `InterfaceDiscovery` shall read `Attributes.DataType` and `Attributes.ValueRank` of each listed variable in one `ReadAsync` per component, leaving out a variable with either read Bad.
+- **SDS-CMP-159** (FDS-CMP-03.13) `InterfaceInfo` shall get the member `Variables`, a list of `VariableInfo(Component, Name, Address, DataType)`, filled by `ReadInterfaceAsync`.
+- **SDS-CMP-160** (FDS-CMP-03.13) `VariableInfo.Component` shall be the Interface name for a variable of the Interface, the instance BrowseName for a placeholder, and `<instance>/<nested>` for a nested instance.
+- **SDS-CMP-161** (FDS-CMP-03.13) `TagAddressResolver.BuildAddress` shall write `VariableInfo.Address` in the syntax of SDS-CMP-23, with the namespace URI on every element below the Interface name.
+
+### Discover command [withdrawn]
+
+- ~~**SDS-CMP-144** (FDS-CMP-13.1) `ManagementMessageConsumer.TryMapCommand` shall map the AMQP type `Discover`, held by `BrokerContracts.DiscoverMessageType`, to the new `DeviceCommand.Discover`.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-145** (FDS-CMP-13.1, 13.2, 13.3) `OpcUaDeviceWorker.NextCommandAsync` shall pass `DeviceCommand.Discover` to `OnDiscoverCommand` and keep waiting, so every command loop and `ReloadAsync` handle it.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-146** (FDS-CMP-13.1) While `OpcUaDeviceWorker.State` is Connected, `OnDiscoverCommand` shall call `IOpcUaConnection.RequestDiscovery` of the current connection.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-147** (FDS-CMP-13.2) While `OpcUaDeviceWorker.State` is not Connected, `OnDiscoverCommand` shall log `OpcUaLog.DiscoverNotConnected` at Warning with `{DeviceName}` and call nothing.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-148** (FDS-CMP-13.3) If `RequestDiscovery` returns false, then `OnDiscoverCommand` shall log `OpcUaLog.DiscoverProfileNone` at Warning with `{DeviceName}`.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-149** (FDS-CMP-13.1, 13.3) `OpcUaConnection.RequestDiscovery` shall call `CompanionSession.DiscoverOnRequest` with the session subscription and return false when `_companionSession` is null.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-150** (FDS-CMP-13.1) `CompanionSession.DiscoverOnRequest` shall run the first discovery of the session with the subscription when none has started, and otherwise set the pending flag of SDS-CMP-115 and run `RunUnderGateAsync`.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-151** (FDS-CMP-13.1, 13.6) `CompanionSession` shall mark the first discovery with an `Interlocked` flag, so the items of SDS-CMP-36, 37, and 58 are added once and a later `StartDiscovery` does nothing.~~ Replaced by SDS-CMP-172 (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-152** (FDS-CMP-13.4, 13.5) `OpcUaSettings.AutomaticDiscovery` shall be a `bool` initialised to true and read from the settings JSON key `automaticDiscovery`, with true as on and false as off.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-153** (FDS-CMP-13.6) `OpcUaConnection.StartDiscovery` shall call `CompanionSession.StartDiscovery` only while `OpcUaSettings.AutomaticDiscovery` is true.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-CMP-154** (FDS-CMP-13.6) `CompanionSession` shall take the `bool automaticDiscovery` constructor argument and, while it is false, not call `RepeatAsync` from `OnEvent` or `OnDataChange` for model change and NodeVersion items.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
 
 ### Value kinds [phase 1]
 
@@ -218,7 +257,8 @@ internal sealed record CompanionProfile(
     ExpandedNodeId DeviceSet, ExpandedNodeId InterfaceType,
     (string? NamespaceUri, string Name) Identification,
     IReadOnlyList<(string? NamespaceUri, string Name)> IdentificationProperties,
-    IReadOnlyList<PlaceholderContainer> Containers, IReadOnlyList<string> Facets
+    IReadOnlyList<PlaceholderContainer> Containers, IReadOnlyList<string> Facets,
+    IReadOnlyList<string> VariableNamespaces,
     IReadOnlyList<ExpandedNodeId> EventTypes
     /* on hold: IReadOnlyList<(string?, string)> ProfileFileObject
        phase 4: (string?, string) WatchdogSetMethod, WatchdogResetMethod */);
@@ -253,6 +293,11 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 
 - **Q-01** [on hold] [RAISE TO FDS] @ivu — Moved from SDS-EMAP Q-07. On hold since 2026-12-20 with file transfer. Who sends a file transfer request, what names the dataset, and how does the content travel? Default: TagService, `immName` and `dataset` in the body, content as Base64 in the body.
 
+- ~~**Q-02**~~ Resolved 2026-12-22 (owner): withdrawn with the Discover command (owner decision 2026-12-22).
+- ~~**Q-03**~~ Resolved 2026-12-22 (owner): variables below sub-objects count, SDS-CMP-165, 166.
+- ~~**Q-04**~~ Resolved 2026-12-22 (owner): a variable whose DataType cannot be read is left out.
+- ~~**Q-05**~~ Resolved 2026-12-22 (owner): a string, SDS-CMP-163, 168.
+
 ## Changelog
 
 - 0.1.0 2026-12-21 @ivu — Created from euromap77.sds.md 0.11.0 (owner decision: generic companion interfaces), SDS-EMAP lines moved to SDS-CMP-01 … 108 and renamed classes.
@@ -264,3 +309,8 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 - 0.7.0 2026-12-21 @ivu — Owner decisions for phase 3: 73 moved from phase 4 to phase 3, queue of 70 exclusive as the write queue, wire contract in ADR-0002 amendment 13.
 - 0.8.0 2026-12-21 @ivu — Owner decisions (phase 3 review): 07 reworded (activate), new 140 to 143, Out-of-scope input types, Notes on `FacetMissing` and accepted risks, `[PROPOSED]` dropped on built items.
 - 0.8.1 2026-12-22 @ivu — Owner decisions (phase 3 checkpoint): 143 adds the object path, two more accepted risks in Notes.
+- 0.9.0 2026-12-22 @ivu — Owner decisions 2026-12-22: new 144 to 154 (Discover command, Automatic discovery), 155 to 161 (Variable list by namespace), 162 to 164 (variables on the wire), Q-02 to Q-05.
+- 0.9.1 2026-12-22 @ivu — Owner decisions: Q-02 to Q-05 resolved, 156 replaced by 165, new 166 to 168 (paths, no properties, arrays), 01 names the `Scada.Messaging` enum, 144, 145, 151 as built, `[PROPOSED]` dropped on 144 to 154.
+- 0.9.2 2026-12-22 @ivu — Aligned with the build: 120, 123, 162 (path `src/Scada.Messaging`, init member), 158 (ValueRank read, unreadable variable left out), 163 (`session.TypeTree`), 165 (Containers by name), `[PROPOSED]` dropped on 155 … 162.
+- 0.10.0 2026-12-22 @ivu — Owner decisions: discovery is always automatic, 144 to 154 struck (151 replaced by 172), new 169 (depth 10), 170 (unreadable data type), 171 (first discovery fails), Q-02 reworded.
+- 0.11.0 2026-12-22 @ivu — Owner decision 2026-12-22: Reconnect on failed discovery (173 to 176 replace 171).

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.Messaging;

@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.HealthProbe", "Scada.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.HealthProbe.Tests", "..\tests\Scada.HealthProbe.Tests\Scada.HealthProbe.Tests.csproj", "{65215814-12D9-4C79-AA02-9253AA64047D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.Messaging", "Scada.Messaging\Scada.Messaging.csproj", "{D0E779A4-E753-4044-AC9B-5F4AF0670586}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -139,6 +141,18 @@ Global
 		{65215814-12D9-4C79-AA02-9253AA64047D}.Release|x64.Build.0 = Release|Any CPU
 		{65215814-12D9-4C79-AA02-9253AA64047D}.Release|x86.ActiveCfg = Release|Any CPU
 		{65215814-12D9-4C79-AA02-9253AA64047D}.Release|x86.Build.0 = Release|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Debug|x64.Build.0 = Debug|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Debug|x86.Build.0 = Debug|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Release|x64.ActiveCfg = Release|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Release|x64.Build.0 = Release|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Release|x86.ActiveCfg = Release|Any CPU
+		{D0E779A4-E753-4044-AC9B-5F4AF0670586}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

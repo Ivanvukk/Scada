@@ -1,3 +1,4 @@
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 
 namespace Scada.OpcUaDeviceService.OpcUa.Companion;

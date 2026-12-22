@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, stubRoutes } from "../api/fetchDouble";
+import { json, stubFetch, stubRoutes } from "../api/fetchDouble";
 import { device, deviceId } from "../api/testData";
 import { texts } from "../texts";
 import { cssOf } from "../testCss";
@@ -13,7 +13,10 @@ afterEach(() => {
 
 describe("DeviceDetailPage", () => {
   it("FDS-UI-02.2, FDS-UI-02.4, SDS-UI-18, SDS-UI-88 shows every item of the device", async () => {
-    const calls = stubRoutes({ [`GET /api/devices/${deviceId}`]: () => json(200, { ...device, authentication: 1 }) });
+    const calls = stubRoutes({
+      [`GET /api/devices/${deviceId}`]: () => json(200, { ...device, authentication: 1 }),
+      [`GET /api/devices/${deviceId}/machine-description`]: () => json(404, {}),
+    });
 
     renderAt(`/devices/${deviceId}`);
 
@@ -30,7 +33,10 @@ describe("DeviceDetailPage", () => {
     expect(screen.getByText("5000")).toBeTruthy();
     expect(screen.getByText("UserName")).toBeTruthy();
     expect(screen.getByText("opc.tcp://press-1:4840")).toBeTruthy();
-    expect(calls).toMatchObject([{ method: "GET", url: `/api/devices/${deviceId}` }]);
+    expect(calls).toMatchObject([
+      { method: "GET", url: `/api/devices/${deviceId}` },
+      { method: "GET", url: `/api/devices/${deviceId}/machine-description` },
+    ]);
   });
 
   it("FDS-UI-02.3, SDS-UI-18 shows that the device does not exist on notFound", async () => {
@@ -49,8 +55,29 @@ describe("DeviceDetailPage", () => {
     expect(await screen.findByText(texts.configurationUnreachable)).toBeTruthy();
   });
 
+  it("FDS-UI-11.1, SDS-UI-46 keeps the unreachable banner when a later Machine description load gets notFound", async () => {
+    let answerDescription: (response: Response) => void = () => {};
+    stubFetch((call) =>
+      call.url === `/api/devices/${deviceId}`
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : new Promise<Response>((resolve) => {
+            answerDescription = resolve;
+          }),
+    );
+    renderAt(`/devices/${deviceId}`);
+    await screen.findByText(texts.configurationUnreachable);
+
+    // A 404 reads no body, so act drains the whole late answer before it returns.
+    await act(async () => answerDescription(json(404, {})));
+
+    expect(screen.getByText(texts.configurationUnreachable)).toBeTruthy();
+  });
+
   it("FDS-UI-11.2, SDS-UI-57 shows an error toast that the request failed on a server error", async () => {
-    stubRoutes({ [`GET /api/devices/${deviceId}`]: () => json(503, {}) });
+    stubRoutes({
+      [`GET /api/devices/${deviceId}`]: () => json(503, {}),
+      [`GET /api/devices/${deviceId}/machine-description`]: () => json(404, {}),
+    });
 
     renderAt(`/devices/${deviceId}`);
 

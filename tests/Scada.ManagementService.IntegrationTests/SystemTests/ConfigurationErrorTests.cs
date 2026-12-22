@@ -52,7 +52,7 @@ public sealed class ConfigurationErrorTests(PostgresFixture postgres)
     [Trait("Requirement", "FDS-CFG-05.1")]
     [Trait("Requirement", "FDS-CFG-05.2")]
     [Trait("Requirement", "FDS-CFG-05.3")]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "FDS-CFG-05.8")]
     [Trait("Requirement", "FDS-CFG-05.17")]
     [Trait("Requirement", "FDS-CFG-05.11")]

@@ -1356,4 +1356,5 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
         Assert.Equal(3, _config.LoadCount);
         Assert.False(_states.ConfigurationOutdated);
     }
+
 }

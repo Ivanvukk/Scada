@@ -40,6 +40,8 @@ export const texts = {
     securityMode: "Security mode",
     securityPolicy: "Security policy",
     interfaceProfile: "Interface profile",
+    // SDS-UI-176 — Label of reconnectOnFailedDiscovery
+    reconnectOnFailedDiscovery: "Reconnect on failed discovery",
     publishingInterval: "Publishing interval (ms)",
     sessionTimeout: "Session timeout (ms)",
     silenceLimit: "Silence limit (ms)",
@@ -57,6 +59,9 @@ export const texts = {
       "Security policy of the secure channel, Not set keeps the policy of the chosen endpoint. Values: Not set, Basic256 (required by EUROMAP 77). Default: Not set.",
     interfaceProfile:
       "Companion specification the device follows. Values: None (general OPC UA), Euromap77 (injection moulding machine to MES). Default: None.",
+    // SDS-UI-176 — Help of reconnectOnFailedDiscovery
+    reconnectOnFailedDiscovery:
+      "When the first discovery of a session fails, end the session so the next connection attempt repeats it. Turn off to keep reading tags without the Machine description and events. Values: On, Off. Default: On.",
     publishingInterval:
       "Interval at which the server sends subscription notifications. Values: a whole number greater than 0. Unit: ms. Default: 500.",
     sessionTimeout: "Timeout of the session with the server. Values: a whole number greater than 0. Unit: ms. Default: 60000.",
@@ -111,6 +116,9 @@ export const texts = {
   deviceDeleted: "Device deleted",
   noDevice: "No device",
   noTagStored: "No tag is stored.",
+  // SDS-UI-166 — List and Tree tabs of the tag list
+  listView: "List",
+  treeView: "Tree",
   tagNotFound: "The tag does not exist.",
   deleteTagTitle: "Delete tag",
   deleteTagQuestion: (name: string) => `Delete the tag "${name}"?`,
@@ -118,4 +126,21 @@ export const texts = {
   requestInvalid: "The request is invalid.",
   configurationUnreachable: "The configuration cannot be reached.",
   requestFailed: "The request failed.",
+  // SDS-UI-04, SDS-UI-148 — Texts of the Machine description section
+  machineDescription: "Machine description",
+  reportTime: "Report time",
+  facets: "Facets",
+  noMachineDescription: "No Machine description yet",
+  refresh: "Refresh",
+  // SDS-UI-164 — Create tag button of a variable leaf
+  createTag: "Create tag",
+  // SDS-UI-160 — Browse path syntax help of the tag address
+  tagAddressHelp:
+    "Browse path: imm=<interface name>/<namespace URI>#<BrowseName>/… An element without a namespace URI takes the namespace of the previous element.",
+  // SDS-UI-145 — Labels of known identification items
+  identificationItems: {
+    manufacturer: "Manufacturer",
+    model: "Model",
+    serialNumber: "Serial number",
+  } as Readonly<Record<string, string>>,
 } as const;

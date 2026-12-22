@@ -289,6 +289,91 @@ describe("TagListPage", () => {
   });
 });
 
+/** Switches the tag list to the Tree view and returns the tree. */
+async function openTree(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("tab", { name: texts.treeView }));
+  return screen.findByRole("tree");
+}
+
+/** Top-level items of the tree. */
+function topItems(tree: HTMLElement): HTMLElement[] {
+  return within(tree)
+    .getAllByRole("treeitem")
+    .filter((item) => item.getAttribute("aria-level") === "1");
+}
+
+describe("TagListPage tree", () => {
+  it("FDS-UI-15.1, FDS-UI-15.6, SDS-UI-166 opens in the List view with List and Tree tabs", async () => {
+    stubRoutes({ "GET /api/devices": () => json(200, [device]), "GET /api/tags": () => json(200, [tag]) });
+    renderAt("/tags");
+
+    expect(await shownNames()).toEqual([tag.name]);
+    expect(screen.getByRole("tab", { name: texts.listView }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: texts.treeView }).getAttribute("aria-selected")).toBe("false");
+    expect(screen.queryByRole("tree")).toBeNull();
+    expect([texts.listView, texts.treeView]).toEqual(["List", "Tree"]);
+  });
+
+  it("FDS-UI-15.2, FDS-UI-15.7, FDS-UI-15.5, SDS-UI-169, SDS-UI-170 shows collapsed top branches, expanding reaches a leaf that opens the tag", async () => {
+    const nested = { ...tag, name: "Line1.Press.Temp" };
+    stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      "GET /api/tags": () => json(200, [nested, named("Solo", 1)]),
+      [`GET /api/tags/${tag.id}`]: () => json(200, nested),
+    });
+    const router = renderAt("/tags");
+    await shownNames();
+
+    const tree = await openTree();
+    expect(screen.queryByRole("grid")).toBeNull();
+    const top = topItems(tree);
+    expect(top.map((item) => item.textContent)).toEqual(["Line1", "Solo"]);
+    expect(top[0].getAttribute("aria-expanded")).toBe("false");
+    expect(within(tree).queryByText("Press")).toBeNull();
+
+    fireEvent.click(top[0]);
+    const press = await within(tree).findByRole("treeitem", { name: "Press" });
+    expect(press.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(press);
+    fireEvent.click(await within(tree).findByRole("link", { name: "Temp" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: nested.name })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/tags/${tag.id}`);
+  });
+
+  it("FDS-UI-15.3, SDS-UI-169 shows every loaded tag without paging", async () => {
+    const tags = Array.from({ length: 150 }, (_, i) => named(`T${String(i).padStart(3, "0")}`, i));
+    stubRoutes({ "GET /api/devices": () => json(200, [device]), "GET /api/tags": () => json(200, tags) });
+    renderAt("/tags");
+    await shownNames();
+
+    const tree = await openTree();
+
+    expect(within(tree).getAllByRole("link")).toHaveLength(150);
+    expect(screen.queryByRole("button", { name: texts.nextPage })).toBeNull();
+  });
+
+  it("FDS-UI-15.3, SDS-UI-169, SDS-UI-132 applies the device selector in the Tree view", async () => {
+    const otherTag = { ...named("PRESS_2_TEMP", 2), deviceId: otherDevice.id };
+    stubRoutes({
+      "GET /api/devices": () => json(200, [device, otherDevice]),
+      "GET /api/tags": () => json(200, [tag, otherTag]),
+      [`GET /api/devices/${otherDevice.id}/tags`]: () => json(200, [otherTag]),
+    });
+    renderAt("/tags");
+    await shownNames();
+    const tree = await openTree();
+    expect(within(tree).getAllByRole("link").map((link) => link.textContent)).toEqual(["PRESS_1_TEMP", "PRESS_2_TEMP"]);
+
+    fireEvent.click(screen.getByRole("combobox", { name: texts.tagDevice }));
+    fireEvent.click(await screen.findByRole("option", { name: "Press 2" }));
+
+    await waitFor(() =>
+      expect(within(screen.getByRole("tree")).getAllByRole("link").map((link) => link.textContent)).toEqual(["PRESS_2_TEMP"]),
+    );
+  });
+});
+
 describe("TagListPage device change", () => {
   it("FDS-UI-05.7, SDS-UI-127, SDS-UI-128 keeps the tags of the selected device when a late answer for the previous selection arrives", async () => {
     const otherTag = { ...named("PRESS_2_TEMP", 2), deviceId: otherDevice.id };

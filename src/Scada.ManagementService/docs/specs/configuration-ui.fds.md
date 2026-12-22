@@ -3,10 +3,10 @@ title: Configuration UI
 level: FDS
 area: UI
 project: Scada.ManagementService
-parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05]
+parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-12, URS-DAQ-16, URS-DAQ-17]
 status: Draft
 owner: "@ivu"
-version: 0.11.0
+version: 0.15.0
 last_updated: 2026-12-21
 ---
 
@@ -20,6 +20,7 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 
 - **Configuration UI:** the screens of ManagementService for devices and tags, served by ManagementService at its own address.
 - **Process engineer:** the role defined in the URS ([configuration.urs.md](../../../../docs/requirements/configuration.urs.md)).
+- **Machine description, Report time:** as defined in [machine-description.fds.md](machine-description.fds.md). Listed variable: a variable that the Machine description lists for an Interface or a component (FDS-CMP-03.13).
 - **Reported error:** a configuration error or a request-invalid report that the configuration interface returns for a create or update request.
 
 ## Requirements
@@ -119,7 +120,50 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - **FDS-UI-11.2** If the configuration interface returns a server error, then the configuration UI shall show that the request failed.
 - **FDS-UI-11.3** If the configuration interface returns a response that no other line of this FDS covers, then the configuration UI shall show that the request failed.
 
+### FDS-UI-12 Machine description · from URS-DAQ-16
+- **FDS-UI-12.1** Where a device has the Interface profile Euromap77 or a Machine description, the configuration UI shall show a Machine description section on the device detail page.
+- **FDS-UI-12.2** The configuration UI shall show the Report time in the Machine description section.
+- **FDS-UI-12.3** The configuration UI shall show each Interface of the Machine description with its identification items.
+- **FDS-UI-12.4** The configuration UI shall show the components present in each Interface of the Machine description.
+- **FDS-UI-12.5** The configuration UI shall show the facets of the Machine description.
+- **FDS-UI-12.6** If a device has no Machine description, then the configuration UI shall show "No Machine description yet" in the Machine description section.
+- **FDS-UI-12.7** Where the configuration UI has no label for an identification item, the configuration UI shall show the item name as reported.
+- ~~**FDS-UI-12.8** When the Process engineer presses Discover, the configuration UI shall request a new Machine description through the configuration interface.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**FDS-UI-12.9** When the configuration interface accepts a request for a new Machine description, the configuration UI shall show "Discovery requested".~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- **FDS-UI-12.10** When the Process engineer presses Refresh, the configuration UI shall load the latest Machine description again.
+- **FDS-UI-12.11** The configuration UI shall load the Machine description only when the device detail page opens or the Process engineer presses Refresh.
+- **FDS-UI-12.12** The configuration UI shall show each Interface of the Machine description as a tree of its components, nested components, and listed variables.
+- **FDS-UI-12.13** When the configuration UI shows the Machine description, it shall show every branch of each Interface tree collapsed.
+
+### FDS-UI-13 Automatic discovery setting · withdrawn
+- ~~**FDS-UI-13.1** The device form shall offer the Automatic discovery setting of an OPC UA device as a switch that is on by default.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+
+### FDS-UI-14 Tags from the Machine description · from URS-DAQ-17
+- **FDS-UI-14.1** The configuration UI shall show, for each Interface and each component in the Machine description, its listed variables.
+- **FDS-UI-14.2** When the Process engineer presses Create tag at a listed variable, the configuration UI shall open the tag form with the device, name, Tag address, and data type filled in.
+- **FDS-UI-14.3** The configuration UI shall fill in the tag name as the device name, the component or Interface name, and the variable name, separated by dots.
+- **FDS-UI-14.4** The configuration UI shall fill in the data type from the reported data type of the variable, with an Enumeration as Int32 and a Structure or an array as Json.
+- **FDS-UI-14.5** The tag form shall show the syntax of a browse path Tag address as help.
+- **FDS-UI-14.6** If an Interface of the Machine description has no Variable list, then the configuration UI shall show that Interface without variables.
+
+### FDS-UI-15 Tag tree · from URS-DAQ-02
+- **FDS-UI-15.1** The tag list shall offer a choice between the List view and the Tree view.
+- **FDS-UI-15.2** Where the Tree view is selected, the configuration UI shall show the tags as a tree whose branches are the parts of the tag name between dots.
+- **FDS-UI-15.3** Where the Tree view is selected, the configuration UI shall show every tag of the selected device filter without splitting the tags into pages.
+- **FDS-UI-15.4** Where the Tree view is selected, the configuration UI shall sort the branches and tags of each level by name.
+- **FDS-UI-15.5** When the Process engineer opens a tag from the Tree view, the configuration UI shall show all items of its tag configuration.
+- **FDS-UI-15.6** When the Process engineer opens the tag list, the configuration UI shall show the List view.
+- **FDS-UI-15.7** When the configuration UI shows the Tree view, it shall show every branch collapsed.
+- **FDS-UI-15.8** Where a branch and a tag of one level have the same name, the configuration UI shall show the branch before the tag.
+
+### FDS-UI-16 Reconnect on failed discovery setting · from URS-DAQ-12
+- **FDS-UI-16.1** The device form shall offer the Reconnect on failed discovery setting of an OPC UA device as a switch that is on by default.
+
 ## Out of scope
+- Creating several tags from the Machine description in one step — later, owner decision 2026-12-22.
+- Tags of a removed component or a renamed Interface — handled manually by the Process engineer, owner decision 2026-12-22.
+- A warning for an old Machine description — only the Report time is shown, owner decision 2026-12-22.
+- A discovery requested while the device is not Connected — accepted risk: nothing new arrives and the old Report time stays visible (owner decision 2026-12-22).
 - Paging on the server for very large tag counts — owner decision 2026-12-17, not now.
 - Sorting lists by columns other than the name — owner decision 2026-12-17, not in the first version.
 - Login and roles — no authentication yet (ADR-0003, [device-configuration.fds.md](device-configuration.fds.md)).
@@ -152,3 +196,8 @@ Device configuration, Tag configuration, Enabled flag, Configuration interface, 
 - 0.7.0 2026-12-18 @ivu — Owner decision: a new device gets the default settings of its type (03.6), only on new, not on edit.
 - 0.8.0 2026-12-18 @ivu — Owner decision: settings items as inputs with help (03.7, 03.8), missing items stay missing on edit (03.9), unknown items kept (03.10), unreadable settings as text (03.11).
 - 0.9.0 2026-12-20 @ivu — Owner decision: an edited tag that does not exist is shown as such (06.8).
+- 0.12.0 2026-12-22 @ivu — Owner decision 2026-12-22: Machine description section (12.1 to 12.11), Automatic discovery switch (13.1), tags from the Machine description (14.1 to 14.5).
+- 0.12.1 2026-12-22 @ivu — Owner decision: 14.4 maps an array to Json.
+- 0.13.0 2026-12-22 @ivu — Owner decision 2026-12-22: Machine description as a tree (12.12, 12.13), tag tree view (15.1 to 15.7).
+- 0.14.0 2026-12-22 @ivu — Owner decisions 2026-12-22: discovery is always automatic (12.8, 12.9, 13.1 withdrawn), Interface without variables (14.6), branch before tag (15.8).
+- 0.15.0 2026-12-22 @ivu — Owner decision 2026-12-22: Reconnect on failed discovery switch (16.1).

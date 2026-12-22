@@ -1,5 +1,5 @@
 using Opc.Ua;
-using Scada.OpcUaDeviceService.OpcUa;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 
@@ -121,5 +121,15 @@ public sealed class Euromap77ProfileTests
         Assert.Contains(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1052"), Profile.EventTypes);
         Assert.Contains(ExpandedNodeId.Parse("nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1070"), Profile.EventTypes);
         Assert.Equal(5, Profile.EventTypes.Count);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-03.19")]
+    [Trait("Requirement", "FDS-CMP-03.13")]
+    [Trait("Requirement", "SDS-EMAP-154")]
+    [Trait("Requirement", "SDS-CMP-155")]
+    public void The_Variable_list_is_every_variable_of_the_IMM2MES_and_GeneralTypes_namespaces()
+    {
+        Assert.Equal([EuromapIds.Imm2MesNamespace, EuromapIds.GeneralTypesNamespace], Profile.VariableNamespaces);
     }
 }

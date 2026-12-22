@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Calling;
 using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.IntegrationTests.Fakes;

@@ -1,3 +1,4 @@
+using System.Text;
 using Opc.Ua;
 
 namespace Scada.OpcUaDeviceService.OpcUa.Nodes;
@@ -113,6 +114,25 @@ internal static class TagAddressResolver
 
             rest = rest[(nameStart + end + 1)..];
         }
+    }
+
+    /// <summary>
+    /// Builds a browse path address <c>imm=&lt;Interface name&gt;/&lt;namespace URI&gt;#&lt;BrowseName&gt;/…</c> that
+    /// <see cref="ParseBrowsePathAddress"/> reads back.
+    /// </summary>
+    /// <param name="interfaceName">BrowseName name of the Interface.</param>
+    /// <param name="elements">Elements below the Interface, each with its namespace URI.</param>
+    /// <returns>The browse path address.</returns>
+    // SDS-CMP-161 — Address with the namespace URI on every element
+    public static string BuildAddress(string interfaceName, IReadOnlyList<(string NamespaceUri, string Name)> elements)
+    {
+        var address = new StringBuilder(BrowsePathPrefix).Append(interfaceName);
+        foreach (var (namespaceUri, name) in elements)
+        {
+            address.Append('/').Append(namespaceUri).Append('#').Append(name);
+        }
+
+        return address.ToString();
     }
 
     // SDS-CMP-23 — Element starts with a URI scheme and ':'

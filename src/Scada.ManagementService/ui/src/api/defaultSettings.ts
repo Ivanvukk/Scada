@@ -9,6 +9,8 @@ const opcUaDefaults = {
   queueSize: null,
   discardOldest: null,
   interfaceProfile: "None",
+  // SDS-UI-174 — Reconnect on failed discovery, on by default
+  reconnectOnFailedDiscovery: true,
   securityPolicy: null,
 };
 

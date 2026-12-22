@@ -16,6 +16,10 @@ internal static class JsonItemChecks
     /// <summary>Message of an empty name.</summary>
     public const string NameEmpty = "The name must not be empty.";
 
+    /// <summary>Message of a name with an empty part between dots.</summary>
+    // SDS-CFG-77 — Message of a name with an empty dot part
+    public const string NameEmptyPart = "The name must not have an empty part between dots.";
+
     /// <summary>Adds an error if <paramref name="item"/> is missing while required, or is not a JSON string.</summary>
     internal static void CheckString(JsonObject body, string item, bool required, ConfigurationErrors errors)
     {

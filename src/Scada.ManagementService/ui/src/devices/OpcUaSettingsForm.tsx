@@ -158,28 +158,29 @@ export function OpcUaSettingsForm({ value, stored, defaults, onChange }: OpcUaSe
     );
   };
 
-  const autoAccept = "autoAcceptUntrustedCertificates";
+  // SDS-UI-96, SDS-UI-99, SDS-UI-175 — Switch, shows the default while unset
+  const switchField = (item: "autoAcceptUntrustedCertificates" | "reconnectOnFailedDiscovery") =>
+    field(
+      item,
+      <Switch
+        checked={(missing(item) ? defaults[item] : value[item]) === true}
+        onChange={(_, data) => set(item, data.checked)}
+      />,
+      missing(item) ? defaultText(item) : undefined,
+    );
+
   return (
     <>
       {textInput("endpointUrl")}
       {dropdown("securityMode")}
       {dropdown("securityPolicy")}
       {dropdown("interfaceProfile")}
+      {switchField("reconnectOnFailedDiscovery")}
       {textInput("publishingInterval")}
       {textInput("sessionTimeout")}
       {textInput("silenceLimit")}
       {textInput("queueSize")}
-      {
-        // SDS-UI-96, SDS-UI-99 — Switch, shows the default while unset
-        field(
-          autoAccept,
-          <Switch
-            checked={(missing(autoAccept) ? defaults[autoAccept] : value[autoAccept]) === true}
-            onChange={(_, data) => set(autoAccept, data.checked)}
-          />,
-          missing(autoAccept) ? defaultText(autoAccept) : undefined,
-        )
-      }
+      {switchField("autoAcceptUntrustedCertificates")}
       {dropdown("discardOldest")}
     </>
   );

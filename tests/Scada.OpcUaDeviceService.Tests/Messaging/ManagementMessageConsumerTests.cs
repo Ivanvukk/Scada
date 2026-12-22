@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 
@@ -51,7 +52,7 @@ public sealed class ManagementMessageConsumerTests
     {
         var id = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
 
-        Assert.Equal("scada.device.0f8fad5b-d9cb-469f-a165-70867728950e", MessageContracts.DeviceQueue(id));
+        Assert.Equal("scada.device.0f8fad5b-d9cb-469f-a165-70867728950e", BrokerContracts.DeviceQueue(id));
     }
 
     [Fact]

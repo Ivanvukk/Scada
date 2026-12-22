@@ -5,6 +5,7 @@ namespace Scada.OpcUaDeviceService.Tests.Fakes;
 /// <summary>
 /// View service boundary fake: answers Browse with <see cref="Children"/> and TranslateBrowsePathsToNodeIds with <see cref="Translation"/>,
 /// and records the requests. A node in <see cref="ChildrenOf"/> is browsed and translated over that address space model instead.
+/// A Browse of HasComponent answers only the children whose reference is HasComponent or HasOrderedComponent.
 /// Any other service throws, so a test notices an unexpected call.
 /// </summary>
 public sealed class FakeViewServices : IViewServiceSetClientMethods
@@ -58,10 +59,15 @@ public sealed class FakeViewServices : IViewServiceSetClientMethods
         var results = nodesToBrowse.Span.ToArray().Select(d => new BrowseResult
         {
             StatusCode = StatusCodes.Good,
-            References = (ChildrenOf.TryGetValue(d.NodeId, out var children) ? children : Children).ToArray()
+            References = Filter(d, ChildrenOf.TryGetValue(d.NodeId, out var children) ? children : Children)
         });
         return new BrowseResponse { Results = results.ToArray() };
     }
+
+    private static ReferenceDescription[] Filter(BrowseDescription description, List<ReferenceDescription> children)
+        => description.ReferenceTypeId == ReferenceTypeIds.HasComponent
+            ? children.Where(c => c.ReferenceTypeId == ReferenceTypeIds.HasComponent || c.ReferenceTypeId == ReferenceTypeIds.HasOrderedComponent).ToArray()
+            : children.ToArray();
 
     public ValueTask<TranslateBrowsePathsToNodeIdsResponse> TranslateBrowsePathsToNodeIdsAsync(RequestHeader? requestHeader,
         ArrayOf<BrowsePath> browsePaths, CancellationToken ct)

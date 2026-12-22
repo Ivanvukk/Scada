@@ -145,11 +145,11 @@ public sealed class CompanionSessionTests
         return node;
     }
 
-    private InterfaceDiscovery Discovery() => new(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _namespaces);
+    private InterfaceDiscovery Discovery() => new(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _types, _namespaces, _log, "IMM_1");
 
-    private CompanionSession NewSession(Func<DiscoveryResult, ValueTask>? publish = null)
+    private CompanionSession NewSession(Func<DiscoveryResult, ValueTask>? publish = null, bool reconnectOnFailedDiscovery = true)
         => new(Euromap77Profile.Instance, Discovery(), (result, _) => publish?.Invoke(result) ?? Record(result), PublishEvent, _nodeCache.Cache,
-            _namespaces, _log, DeviceId, "IMM_1", OnFailed);
+            _namespaces, _log, DeviceId, "IMM_1", OnFailed, reconnectOnFailedDiscovery);
 
     private Task Start(CompanionSession session) => session.StartDiscovery(_subscription.Subscription);
 
@@ -384,6 +384,46 @@ public sealed class CompanionSessionTests
 
         Assert.Single(_published);
         Assert.Equal(LogLevel.Error, Assert.Single(_log.Entries).Level);
+        Assert.Equal(0, Volatile.Read(ref _failures));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.20")]
+    [Trait("Requirement", "SDS-CMP-42")]
+    [Trait("Requirement", "SDS-CMP-174")]
+    [Trait("Requirement", "SDS-CMP-176")]
+    public async Task Failed_first_discovery_is_logged_at_error_and_fails_the_connection_once()
+    {
+        FailDiscovery();
+        var session = NewSession(reconnectOnFailedDiscovery: true);
+
+        await Start(session);
+        await Start(session);
+
+        Assert.Empty(_published);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("Discovery of the companion interfaces failed", entry.Message);
+        Assert.Equal(1, Volatile.Read(ref _failures));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.21")]
+    [Trait("Requirement", "SDS-CMP-42")]
+    [Trait("Requirement", "SDS-CMP-175")]
+    [Trait("Requirement", "SDS-CMP-176")]
+    public async Task Failed_first_discovery_with_reconnect_off_is_logged_at_error_and_keeps_the_session()
+    {
+        FailDiscovery();
+        var session = NewSession(reconnectOnFailedDiscovery: false);
+
+        await Start(session);
+
+        Assert.Empty(_published);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("Discovery of the companion interfaces failed", entry.Message);
+        Assert.Equal(0, Volatile.Read(ref _failures));
     }
 
     [Fact]
@@ -482,6 +522,7 @@ public sealed class CompanionSessionTests
         Assert.Equal(LogLevel.Information, entry.Level);
         Assert.Contains("IMM_1", entry.Message);
         Assert.Empty(_published);
+        Assert.Equal(0, Volatile.Read(ref _failures));
     }
 
     [Fact]
@@ -882,5 +923,20 @@ public sealed class CompanionSessionTests
         var message = CompanionSession.CreateEventMessage(DeviceId, "IMM_Acme_12345", Fields(_logbook), "LogbookEventType", _namespaces);
 
         Assert.Equal(JsonNode.Parse(AdrEventExample)!.ToJsonString(), JsonSerializer.Serialize(message, MessageSerializer.Options));
+    }
+
+    [Fact]
+    [Trait("Requirement", "SDS-CMP-172")]
+    public async Task A_second_start_of_the_discovery_does_nothing_and_the_items_are_added_once()
+    {
+        var session = NewSession();
+
+        await Start(session);
+        await Start(session);
+
+        Assert.Single(_published);
+        Assert.Equal(1, Discoveries);
+        Assert.Equal([EventItem, NodeVersionItem], WatchItems);
+        Assert.Single(_subscription.Added, a => a.Name == InterfaceEventItem);
     }
 }

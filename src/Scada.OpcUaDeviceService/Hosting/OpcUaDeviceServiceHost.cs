@@ -5,6 +5,7 @@ using Opc.Ua;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Calling;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Diagnostics;

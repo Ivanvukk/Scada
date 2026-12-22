@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using Scada.ManagementService.Requests;
+using Scada.ManagementService.Tests.Messaging;
 
 namespace Scada.ManagementService.Tests.Requests;
 
@@ -19,7 +21,7 @@ public sealed class TagRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-45")]
     public void Valid_body_has_no_errors()
     {
@@ -27,7 +29,7 @@ public sealed class TagRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "FDS-CFG-05.9")]
     [Trait("Requirement", "SDS-CFG-45")]
     public void Body_with_only_name_tag_type_data_type_and_address_has_no_errors()
@@ -49,7 +51,7 @@ public sealed class TagRequestValidatorTests
     }
 
     [Theory]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-45")]
     [InlineData("name", "1")]
     [InlineData("description", "true")]
@@ -103,7 +105,7 @@ public sealed class TagRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-45")]
     public void Null_ranges_and_unknown_items_are_accepted()
     {
@@ -129,7 +131,7 @@ public sealed class TagRequestValidatorTests
 
     [Fact]
     [Trait("Requirement", "FDS-CFG-05.15")]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-73")]
     public void Empty_name_is_reported_on_name()
     {
@@ -192,5 +194,49 @@ public sealed class TagRequestValidatorTests
         var errors = Check(body.ToJsonString());
 
         Assert.Empty(errors);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.19")]
+    [Trait("Requirement", "FDS-CFG-05.20")]
+    [Trait("Requirement", "SDS-CFG-77")]
+    [Trait("Requirement", "SDS-CFG-78")]
+    [InlineData("A..B")]
+    [InlineData(".A")]
+    [InlineData("A.")]
+    [InlineData(".")]
+    public void Name_with_an_empty_part_between_dots_is_reported_on_name_and_logged_as_error(string name)
+    {
+        var errors = new ConfigurationErrors();
+        var logger = new ListLogger<TagRequestValidator>();
+
+        TagRequestValidator.CheckNameParts(name, errors, logger);
+
+        var dictionary = errors.ToDictionary();
+        Assert.Equal(["name"], dictionary.Keys);
+        Assert.Equal([JsonItemChecks.NameEmptyPart], dictionary["name"]);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains(name, entry.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CFG-05.19")]
+    [Trait("Requirement", "FDS-CFG-05.20")]
+    [Trait("Requirement", "SDS-CFG-77")]
+    [Trait("Requirement", "SDS-CFG-78")]
+    [InlineData("")]
+    [InlineData("A")]
+    [InlineData("A.B.C")]
+    [InlineData(" . ")]
+    public void Name_without_an_empty_part_passes_and_logs_nothing(string name)
+    {
+        var errors = new ConfigurationErrors();
+        var logger = new ListLogger<TagRequestValidator>();
+
+        TagRequestValidator.CheckNameParts(name, errors, logger);
+
+        Assert.Empty(errors.ToDictionary());
+        Assert.Empty(logger.Entries);
     }
 }

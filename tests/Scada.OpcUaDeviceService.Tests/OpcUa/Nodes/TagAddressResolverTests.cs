@@ -163,4 +163,30 @@ public sealed class TagAddressResolverTests
 
         Assert.Null(TagAddressResolver.BuildRelativePath(elements, table, 1));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.13")]
+    [Trait("Requirement", "FDS-CMP-02.6")]
+    [Trait("Requirement", "SDS-CMP-161")]
+    [Trait("Requirement", "SDS-CMP-23")]
+    public void Built_address_carries_the_namespace_uri_on_every_element_and_parses_back_to_the_same_elements()
+    {
+        (string NamespaceUri, string Name)[] elements =
+        [
+            ("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/", "InjectionUnits"),
+            ("urn:acme:machine", "InjectionUnit_1"),
+            ("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/", "TemperatureZones"),
+            ("urn:acme:machine", "TemperatureZone_1"),
+            ("http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/", "ActualTemperature")
+        ];
+
+        var address = TagAddressResolver.BuildAddress("IMM_Acme_12345", elements);
+
+        Assert.Equal("imm=IMM_Acme_12345/http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#InjectionUnits/urn:acme:machine#InjectionUnit_1"
+            + "/http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#TemperatureZones/urn:acme:machine#TemperatureZone_1"
+            + "/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#ActualTemperature", address);
+        var (interfaceName, parsed) = TagAddressResolver.ParseBrowsePathAddress(address);
+        Assert.Equal("IMM_Acme_12345", interfaceName);
+        Assert.Equal(elements.Select(e => ((string?)e.NamespaceUri, e.Name)), parsed);
+    }
 }

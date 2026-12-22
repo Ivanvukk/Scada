@@ -2,11 +2,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
-using Scada.OpcUaDeviceService.OpcUa;
+using Scada.Messaging;
 
 namespace Scada.OpcUaDeviceService.Messaging;
 
-// Every broker name, message type, and serializer setting of the service lives in this file (ADR-0002, section 6).
+// Every broker name, message type, and serializer setting of the service lives in this file or in Scada.Messaging.BrokerContracts (ADR-0002, section 6).
 
 /// <summary>
 /// Broker names of the value-changed message contract.
@@ -40,15 +40,6 @@ public static class MessageContracts
     // SDS-OPC-96 — Routing key tag.{TagId}
     public static string TagValueRoutingKey(Guid tagId) => string.Concat(TagValueRoutingKeyPrefix, tagId.ToString("D"));
 
-    private const string DeviceQueuePrefix = "scada.device.";
-
-    /// <summary>
-    /// Returns the queue from which the service consumes configuration changes and start and stop commands.
-    /// </summary>
-    /// <param name="deviceId">Id of the served device, from config key <c>Device:Id</c>.</param>
-    // SDS-OPC-29 — Queue scada.device.{Device:Id}
-    public static string DeviceQueue(Guid deviceId) => string.Concat(DeviceQueuePrefix, deviceId.ToString("D"));
-
     /// <summary>
     /// Whether the queue of <see cref="DeviceQueue"/> is declared durable, so a command survives a service restart.
     /// </summary>
@@ -62,7 +53,7 @@ public static class MessageContracts
     /// </summary>
     /// <param name="deviceId">Id of the served device, from config key <c>Device:Id</c>.</param>
     // SDS-OPC-106 — Queue scada.device.{Device:Id}.write
-    public static string WriteQueue(Guid deviceId) => string.Concat(DeviceQueuePrefix, deviceId.ToString("D"), WriteQueueSuffix);
+    public static string WriteQueue(Guid deviceId) => string.Concat(BrokerContracts.DeviceQueuePrefix, deviceId.ToString("D"), WriteQueueSuffix);
 
     /// <summary>
     /// Whether the queue of <see cref="WriteQueue"/> is declared durable. A write after a restart would miss the reply deadline.
@@ -84,7 +75,7 @@ public static class MessageContracts
     /// </summary>
     /// <param name="deviceId">Id of the served device, from config key <c>Device:Id</c>.</param>
     // SDS-CMP-70 — Queue scada.device.{Device:Id}.call
-    public static string CallQueue(Guid deviceId) => string.Concat(DeviceQueuePrefix, deviceId.ToString("D"), CallQueueSuffix);
+    public static string CallQueue(Guid deviceId) => string.Concat(BrokerContracts.DeviceQueuePrefix, deviceId.ToString("D"), CallQueueSuffix);
 
     /// <summary>
     /// Whether the queue of <see cref="CallQueue"/> is declared durable.
@@ -97,30 +88,6 @@ public static class MessageContracts
     /// </summary>
     // SDS-CMP-70 — Exclusive call queue, as the write queue
     public const bool CallQueueExclusive = true;
-
-    /// <summary>
-    /// AMQP <c>type</c> property of a device configuration change message.
-    /// </summary>
-    // SDS-OPC-29, SDS-OPC-273 — Message name DeviceConfigurationChanged
-    public const string DeviceConfigMessageType = "DeviceConfigurationChanged";
-
-    /// <summary>
-    /// AMQP <c>type</c> property of a tag configuration change message.
-    /// </summary>
-    // SDS-OPC-29, SDS-OPC-273 — Message name TagConfigurationChanged
-    public const string TagConfigMessageType = "TagConfigurationChanged";
-
-    /// <summary>
-    /// AMQP <c>type</c> property of a start command.
-    /// </summary>
-    // SDS-OPC-29, SDS-OPC-273 — Message name StartDevice
-    public const string StartMessageType = "StartDevice";
-
-    /// <summary>
-    /// AMQP <c>type</c> property of a stop command.
-    /// </summary>
-    // SDS-OPC-29, SDS-OPC-273 — Message name StopDevice
-    public const string StopMessageType = "StopDevice";
 
     /// <summary>
     /// Exchange that receives every device state message.
@@ -148,24 +115,6 @@ public static class MessageContracts
     /// <param name="deviceId">Id of the served device.</param>
     // SDS-OPC-131 — Routing key device.{deviceId}
     public static string DeviceStateRoutingKey(Guid deviceId) => string.Concat(DeviceStateRoutingKeyPrefix, deviceId.ToString("D"));
-
-    /// <summary>
-    /// Exchange that receives every discovery result message (ADR-0002 amendment 11).
-    /// </summary>
-    // SDS-CMP-41, SDS-CMP-120 — Topic exchange scada.device-discovery
-    public const string DeviceDiscoveryExchange = "scada.device-discovery";
-
-    /// <summary>
-    /// Exchange type of <see cref="DeviceDiscoveryExchange"/>.
-    /// </summary>
-    // SDS-CMP-120 — Exchange type topic
-    public const string DeviceDiscoveryExchangeType = "topic";
-
-    /// <summary>
-    /// Whether <see cref="DeviceDiscoveryExchange"/> is declared durable.
-    /// </summary>
-    // SDS-CMP-120 — Durable exchange
-    public const bool DeviceDiscoveryExchangeDurable = true;
 
     /// <summary>
     /// Returns the routing key of a discovery result message for one device.
@@ -249,64 +198,6 @@ public sealed record DeviceCommandMessage(Guid DeviceId);
 /// <param name="Timestamp">UTC time of the state change or heartbeat.</param>
 // SDS-OPC-244 — Body deviceId, state as integer, configurationOutdated, timestamp
 public sealed record DeviceStateMessage(Guid DeviceId, DeviceState State, bool ConfigurationOutdated, DateTime Timestamp);
-
-/// <summary>
-/// Discovery result message, sent after each completed discovery with the complete result for the device (ADR-0002 amendment 11).
-/// The body is the same for every companion profile.
-/// </summary>
-/// <param name="DeviceId">Id of the served device.</param>
-/// <param name="Timestamp">UTC time at which the discovery completed.</param>
-/// <param name="Profile">Interface profile of the device, written as its integer value.</param>
-/// <param name="Facets">Facet profile URIs of the companion profile that the server lists in ServerProfileArray.</param>
-/// <param name="Interfaces">Every Interface found.</param>
-/// <param name="AnalogItems">Every active tag whose node is an analog item.</param>
-// SDS-CMP-120, SDS-CMP-121 — Body deviceId, timestamp, profile, facets, interfaces, analogItems
-public sealed record DiscoveryResultMessage(
-    Guid DeviceId,
-    DateTime Timestamp,
-    InterfaceProfile Profile,
-    IReadOnlyList<string> Facets,
-    IReadOnlyList<DiscoveredInterface> Interfaces,
-    IReadOnlyList<DiscoveredAnalogItem> AnalogItems);
-
-/// <summary>
-/// One Interface in a <see cref="DiscoveryResultMessage"/>.
-/// </summary>
-/// <param name="Name">BrowseName of the Interface.</param>
-/// <param name="Identification">One member per identification property the server provides, named by its BrowseName in camelCase.</param>
-/// <param name="Placeholders">BrowseNames of the present placeholder instances, keyed by container BrowseName as written.</param>
-/// <param name="NestedPlaceholders">Nested instances as <c>&lt;instance&gt;/&lt;nested&gt;</c>, keyed by container BrowseName as written.</param>
-// SDS-CMP-122 — Interface with placeholders keyed by container BrowseName
-public sealed record DiscoveredInterface(
-    string Name,
-    IReadOnlyDictionary<string, object?> Identification,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> Placeholders,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> NestedPlaceholders);
-
-/// <summary>
-/// One analog item in a <see cref="DiscoveryResultMessage"/>.
-/// </summary>
-/// <param name="TagId">Id of the tag.</param>
-/// <param name="EngineeringUnits">EngineeringUnits of the node, or <c>null</c> when the server does not provide it.</param>
-/// <param name="EuRange">EURange of the node, or <c>null</c> when the server does not provide it.</param>
-// SDS-CMP-123 — Analog item tagId, engineeringUnits, euRange
-public sealed record DiscoveredAnalogItem(Guid TagId, DiscoveredEngineeringUnits? EngineeringUnits, DiscoveredRange? EuRange);
-
-/// <summary>
-/// EngineeringUnits of an analog item.
-/// </summary>
-/// <param name="DisplayName">Display name of the unit.</param>
-/// <param name="UnitId">Unit id of the unit.</param>
-// SDS-CMP-123 — Engineering units displayName, unitId
-public sealed record DiscoveredEngineeringUnits(string DisplayName, int UnitId);
-
-/// <summary>
-/// EURange of an analog item.
-/// </summary>
-/// <param name="Low">Low limit.</param>
-/// <param name="High">High limit.</param>
-// SDS-CMP-123 — Range low, high
-public sealed record DiscoveredRange(double Low, double High);
 
 /// <summary>
 /// Event message, sent for each event or condition received from an Interface (ADR-0002 amendment 12).

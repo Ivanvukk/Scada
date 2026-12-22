@@ -554,6 +554,40 @@ public sealed class TagOperationTests(PostgresFixture postgres)
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CFG-05.19")]
+    [Trait("Requirement", "SDS-CFG-77")]
+    public async Task Create_with_an_empty_part_between_dots_is_a_configuration_error_on_name()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+
+        using var response = await TagApi.PostAsync(client, TagApi.NewTag("A..B"));
+
+        var errors = await DeviceApi.AssertConfigurationErrorsAsync(response);
+        Assert.Equal(["name"], errors.Select(e => e.Key));
+        Assert.Equal(["The name must not have an empty part between dots."], errors["name"]!.AsArray().Select(m => m!.GetValue<string>()));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CFG-05.19")]
+    [Trait("Requirement", "SDS-CFG-77")]
+    public async Task Update_with_an_empty_part_between_dots_is_a_configuration_error_on_name()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+        var deviceId = await DeviceApi.CreateAsync(client, DeviceApi.NewDevice());
+        var id = await TagApi.CreateForDeviceAsync(client, deviceId, TagApi.NewTag());
+        var update = TagApi.NewTag("A..B");
+        update["deviceId"] = deviceId.ToString();
+
+        using var response = await TagApi.PutAsync(client, id, update);
+
+        var errors = await DeviceApi.AssertConfigurationErrorsAsync(response);
+        Assert.Equal(["name"], errors.Select(e => e.Key));
+        Assert.Equal(["The name must not have an empty part between dots."], errors["name"]!.AsArray().Select(m => m!.GetValue<string>()));
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-CFG-05.17")]
     [Trait("Requirement", "SDS-CFG-74")]
     public async Task Create_with_a_required_item_set_to_null_reports_that_a_value_is_required()

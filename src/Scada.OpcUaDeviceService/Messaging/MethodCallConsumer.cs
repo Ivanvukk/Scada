@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Calling;
 
 namespace Scada.OpcUaDeviceService.Messaging;

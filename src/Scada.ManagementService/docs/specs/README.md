@@ -6,3 +6,4 @@ Specs owned by this project. Rules: [`docs/way-of-working-specifications.md`](..
 |---|---|---|---|---|
 | Device configuration | [fds](device-configuration.fds.md) | [sds](device-configuration.sds.md) | Draft | @ivu |
 | Configuration UI | [fds](configuration-ui.fds.md) | [sds](configuration-ui.sds.md) | Draft | @ivu |
+| Machine description | [fds](machine-description.fds.md) | [sds](machine-description.sds.md) | Draft | @ivu |

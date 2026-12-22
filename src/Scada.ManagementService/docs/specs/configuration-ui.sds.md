@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [configuration-ui.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.15.0
-last_updated: 2026-12-21
+version: 0.19.0
+last_updated: 2026-12-22
 ---
 
 # Configuration UI — Software Design
@@ -155,6 +155,55 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-129** (FDS-UI-05.5, 06.5) `TagListPage` and `TagForm` shall load `GET /api/devices` for the device names and the device selector with `useApiLoad`.
 - **SDS-UI-130** (FDS-UI-02.2, 03.3, 05.3, 06.3) `DeviceForm`, `TagForm`, `DeviceDetailPage`, and `TagDetailPage` shall load their item by id with `useApiLoad`, with the route id as a dependency.
 
+### Machine description
+- ~~**SDS-UI-140** (FDS-UI-12.8, 12.10, 12.11) Module `api/machineDescriptionApi.ts` shall call `GET /api/devices/{deviceId}/machine-description` as `getMachineDescription` and `POST /api/devices/{deviceId}/discovery` as `requestDiscovery`.~~ Replaced by SDS-UI-171 (owner decision 2026-12-22: discovery is always automatic).
+- **SDS-UI-141** (FDS-UI-12.2, 12.3, 12.4, 12.5, 14.1) Module `api/types.ts` shall declare `MachineDescriptionDto` with `reportTime` and `content`, holding `facets` and `interfaces` with the members of the discovery result of ADR-0002.
+- **SDS-UI-142** (FDS-UI-12.1, 12.11) `DeviceDetailPage` shall load `getMachineDescription` with `useApiLoad` and `deviceId` as its only dependency, so it loads when the page opens and again only on `reload`.
+- **SDS-UI-143** (FDS-UI-12.1) `DeviceDetailPage` shall show component `MachineDescriptionSection` below `DeviceItems` when the load result is `ok` or the settings JSON of the device holds `interfaceProfile` "Euromap77".
+- **SDS-UI-144** (FDS-UI-12.2) `MachineDescriptionSection` shall show `reportTime` with `Date.toLocaleString`, labelled `texts.reportTime`.
+- **SDS-UI-145** (FDS-UI-12.3, 12.7) `MachineDescriptionSection` shall show each Interface by name with its identification in the grid of SDS-UI-89, labelled from `texts.identificationItems` or by the member name when no label exists.
+- ~~**SDS-UI-146** (FDS-UI-12.4) `MachineDescriptionSection` shall list under each Interface the instance names of `placeholders` and `nestedPlaceholders` by container name.~~ Replaced by SDS-UI-162, 163 (owner decision 2026-12-22, tree).
+- **SDS-UI-147** (FDS-UI-12.5) `MachineDescriptionSection` shall list each URI of `content.facets` as text.
+- **SDS-UI-148** (FDS-UI-12.6) If the load result is `notFound`, then `MachineDescriptionSection` shall show `texts.noMachineDescription`, being "No Machine description yet".
+- ~~**SDS-UI-149** (FDS-UI-12.8) When the Process engineer presses the `Button` "Discover", `MachineDescriptionSection` shall call `requestDiscovery` with the device id.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-UI-150** (FDS-UI-12.9) When `requestDiscovery` returns `ok`, `MachineDescriptionSection` shall show `texts.discoveryRequested`, being "Discovery requested", in a Fluent `MessageBar` of intent `info`.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- **SDS-UI-151** (FDS-UI-12.10) When the Process engineer presses the `Button` "Refresh", `MachineDescriptionSection` shall call the `reload` of the load in SDS-UI-142.
+
+### Automatic discovery setting
+- ~~**SDS-UI-152** (FDS-UI-13.1) Module `api/defaultSettings.ts` shall hold `automaticDiscovery: true` in the OpcUa defaults.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-UI-153** (FDS-UI-13.1) `OpcUaSettingsForm` shall offer `automaticDiscovery` as a Fluent `Switch` after `interfaceProfile`, checked from the default while the item is missing, as SDS-UI-96 and SDS-UI-99 do for `autoAcceptUntrustedCertificates`.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+- ~~**SDS-UI-154** (FDS-UI-13.1) `texts.settingsItems` and `texts.settingsHelp` shall hold the label "Automatic discovery" and its help for `automaticDiscovery`, shown by SDS-UI-97.~~ Withdrawn (owner decision 2026-12-22: discovery is always automatic).
+
+### Reconnect on failed discovery setting
+- **SDS-UI-174** (FDS-UI-16.1) Module `api/defaultSettings.ts` shall hold `reconnectOnFailedDiscovery: true` in the OpcUa defaults.
+- **SDS-UI-175** (FDS-UI-16.1) `OpcUaSettingsForm` shall offer `reconnectOnFailedDiscovery` as a Fluent `Switch` after `interfaceProfile`, checked from the default while the item is missing, as SDS-UI-96 and SDS-UI-99 do.
+- **SDS-UI-176** (FDS-UI-16.1) `texts.settingsItems` and `texts.settingsHelp` shall hold the label "Reconnect on failed discovery" and its help for `reconnectOnFailedDiscovery`, shown by SDS-UI-97.
+
+### Tags from the Machine description
+- ~~**SDS-UI-155** (FDS-UI-14.1) `MachineDescriptionSection` shall show the variables of each Interface and component in a Fluent `Table` with name, data type, and a "Create tag" `Button`, grouped by `component`.~~ Replaced by SDS-UI-164 (owner decision 2026-12-22, tree).
+- **SDS-UI-156** (FDS-UI-14.2) When the Process engineer presses "Create tag", `MachineDescriptionSection` shall navigate to `/tags/new` with the router state `TagPrefill` of `deviceId`, `name`, `address`, and `dataType`.
+- **SDS-UI-157** (FDS-UI-14.2) `TagForm` on `/tags/new` shall fill the device selector, name, address, and data type from the `TagPrefill` of the router state, as `DeviceDetailPage` reads `DeviceState`.
+- **SDS-UI-158** (FDS-UI-14.3) `tagPrefillOf` shall join the device name, component, and variable name with `.`, replacing every `/` in the component and variable name by `.`.
+- **SDS-UI-159** (FDS-UI-14.4) `tagPrefillOf` shall take as `dataType` the key of `dataTypeNames` equal to the reported data type, Int32 for `Enumeration`, and Json for `Structure` (see Q-11).
+- **SDS-UI-160** (FDS-UI-14.5) `TagForm` shall label the address `Field` with an `InfoLabel` whose popup shows `texts.tagAddressHelp`, the browse path syntax of SDS-CMP-23 and SDS-CMP-24.
+- **SDS-UI-161** (FDS-UI-14.4) `tagPrefillOf` shall take Json as `dataType` for the reported data type `Array`.
+
+### Machine description tree
+- **SDS-UI-162** (FDS-UI-12.4, 12.12, 14.1) `MachineDescriptionSection` shall show each Interface in a Fluent `Tree` whose branches are the `/` segments of each variable's `component`, without the Interface name, then of its `name`.
+- **SDS-UI-163** (FDS-UI-12.4, 12.12) `MachineDescriptionSection` shall add a branch at the path of each instance of `placeholders` and `nestedPlaceholders`, so a present instance without listed variables shows.
+- **SDS-UI-164** (FDS-UI-14.1, 14.2) Each variable leaf of the `Tree` shall show the last segment of the variable name, its data type, and the "Create tag" `Button` of SDS-UI-156.
+- **SDS-UI-165** (FDS-UI-12.13) `MachineDescriptionSection` shall render each `Tree` without `defaultOpenItems`, so every branch starts collapsed.
+- **SDS-UI-171** (FDS-UI-12.10, 12.11) Module `api/machineDescriptionApi.ts` shall call `GET /api/devices/{deviceId}/machine-description` as `getMachineDescription`.
+- **SDS-UI-172** (FDS-UI-14.6) `MachineDescriptionSection` shall treat a missing `variables` of an Interface, declared optional on `DiscoveredInterface` in `api/types.ts`, as an empty list.
+
+### Tag tree
+- **SDS-UI-166** (FDS-UI-15.1, 15.6) `TagListPage` shall offer a Fluent `TabList` with the tabs `texts.listView` "List" and `texts.treeView` "Tree", with "List" selected when the page opens.
+- **SDS-UI-167** (FDS-UI-15.2, 15.4) Function `tagTreeOf` in `tags/tagTree.ts` shall build from the loaded tags a tree whose branches are the name segments before the last `.`, sorted per level by ordinal comparison.
+- **SDS-UI-168** (FDS-UI-15.2) `tagTreeOf` shall key each branch by its joined name path and each tag leaf by the tag id, so a tag and a branch of one name show as siblings.
+- **SDS-UI-169** (FDS-UI-15.3, 15.7) Where "Tree" is selected, `TagListPage` shall show `tagTreeOf` of every tag loaded by SDS-UI-128 in a Fluent `Tree` without paging and without `defaultOpenItems`.
+- **SDS-UI-170** (FDS-UI-15.5) Each tag leaf of the tag `Tree` shall show the last segment of the tag name as a `Link` that navigates to `/tags/{tagId}`, as the list does.
+- **SDS-UI-173** (FDS-UI-15.8) `tagTreeOf` shall order a branch before a tag leaf of the same name at each level, after the ordinal comparison of SDS-UI-167.
+
 ### Errors
 - **SDS-UI-41** (FDS-UI-10.1) [PROPOSED] Component `ErrorSummary` shall list every message of a `configurationErrors` result above the form in a Fluent `MessageBar` of intent `error`.
 - **SDS-UI-138** (FDS-UI-10.7) `ErrorSummary` shall show each error as "<field label>: <message>" with the label from `texts` for the item name, and the item name if `texts` has no label.
@@ -206,6 +255,8 @@ Accepted risk (owner decision 2026-12-21): a settings item stored as an empty va
 - ~~**Q-08**~~ Resolved 2026-12-17 (owner): yes, FDS-UI-01.5. Was: Shall the FDS state the visual style (neutral grays, color only for states)? Default: no, it stays an SDS design choice (SDS-UI-52, 53).
 
 - ~~**Q-09**~~ Resolved 2026-12-17 (owner): FDS-UI-01.6 (tabs), 01.7 (root shows the device list), 03.5 and 06.7 (Cancel sends nothing). Was: the FDS did not state tab navigation, the root redirect, or Cancel.
+- ~~**Q-10**~~ Resolved 2026-12-22 (owner): each `/` becomes a dot, SDS-UI-158.
+- ~~**Q-11**~~ Resolved 2026-12-22 (owner): the data type stays unfilled, SDS-UI-159.
 
 ## Changelog
 - 0.1.0 2026-12-17 @ivu — First draft: SDS-UI-01 to 51 in five groups, Q-01 to Q-07.
@@ -224,3 +275,8 @@ Accepted risk (owner decision 2026-12-21): a settings item stored as an empty va
 - 0.13.0 2026-12-21 @ivu — Owner decision (UI check): FDS 05.6, 05.11, 05.12 re-pointed in 27, 107, 121, 122, 126, 28 and 113 struck (new 131 to 134), new 135 to 138, 90 and 128 reworded.
 - 0.14.0 2026-12-21 @ivu — Owner decisions: SDS-UI-90 defines readable settings, SDS-UI-112 adds `UInt16`, `UInt32`, `UInt64` (9 to 11), `[PROPOSED]` dropped on 90, 131 to 138.
 - 0.15.0 2026-12-21 @ivu — Owner decision (tester finding): 137 struck, new 139 shows a missing settings item as "Default (<value>)".
+- 0.16.0 2026-12-22 @ivu — Owner decisions 2026-12-22: new 140 to 151 (Machine description), 152 to 154 (Automatic discovery), 155 to 160 (tags from the Machine description), Q-10, Q-11.
+- 0.16.1 2026-12-22 @ivu — Owner decisions: Q-10, Q-11 resolved, new 161 (array as Json), 158 states every `/`, `[PROPOSED]` dropped on built 140 to 160.
+- 0.17.0 2026-12-22 @ivu — Owner decision 2026-12-22: Machine description tree (162 to 165, replacing 146 and 155), tag tree (166 to 170).
+- 0.18.0 2026-12-22 @ivu — Owner decision: discovery is always automatic, 140 replaced by 171, 149, 150, 152 to 154 struck, new 172 (no variable list), 173 (branch before tag).
+- 0.19.0 2026-12-22 @ivu — Owner decision 2026-12-22: Reconnect on failed discovery switch (174 to 176).

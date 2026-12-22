@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
+using Scada.OpcUaDeviceService.OpcUa.Nodes;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 
 namespace Scada.OpcUaDeviceService.Tests.OpcUa.Companion;
@@ -18,6 +20,7 @@ public sealed class InterfaceDiscoveryTests
     private readonly TypeTable _types;
     private readonly FakeViewServices _views = new();
     private readonly FakeAttributeServices _attributes = new();
+    private readonly ListLogger<InterfaceDiscoveryTests> _log = new();
     private readonly ushort _machine;
     private readonly NodeId _deviceSet;
     private readonly NodeId _immType;
@@ -47,7 +50,8 @@ public sealed class InterfaceDiscoveryTests
         }
     }
 
-    private InterfaceDiscovery Discovery() => new(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _namespaces);
+    private InterfaceDiscovery Discovery()
+        => new(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _types, _namespaces, _log, "IMM_1");
 
     private NodeId Node(string name) => new(name, _machine);
 
@@ -62,10 +66,43 @@ public sealed class InterfaceDiscoveryTests
             _views.ChildrenOf[parent] = children = [];
         }
 
-        children.Add(new ReferenceDescription { NodeId = node, BrowseName = browseName, TypeDefinition = typeDefinition });
+        // A property hangs on HasProperty, every other node on HasComponent.
+        var property = typeDefinition == VariableTypeIds.PropertyType;
+        children.Add(new ReferenceDescription
+        {
+            NodeId = node,
+            BrowseName = browseName,
+            TypeDefinition = typeDefinition,
+            NodeClass = property ? NodeClass.Variable : NodeClass.Object,
+            ReferenceTypeId = property ? ReferenceTypeIds.HasProperty : ReferenceTypeIds.HasComponent
+        });
         _views.ChildrenOf.TryAdd(node, []);
         return node;
     }
+
+    /// <summary>A data variable on HasComponent with its DataType and ValueRank attributes.</summary>
+    private NodeId Variable(NodeId parent, string id, QualifiedName browseName, NodeId dataType, int valueRank = ValueRanks.Scalar)
+    {
+        var node = Node(id);
+        _views.ChildrenOf[parent].Add(new ReferenceDescription
+        {
+            NodeId = node,
+            BrowseName = browseName,
+            TypeDefinition = VariableTypeIds.BaseDataVariableType,
+            NodeClass = NodeClass.Variable,
+            ReferenceTypeId = ReferenceTypeIds.HasComponent
+        });
+        _attributes.AttributeValues[(node, Attributes.DataType)] = new DataValue(Variant.From(dataType));
+        _attributes.AttributeValues[(node, Attributes.ValueRank)] = new DataValue(Variant.From(valueRank));
+        return node;
+    }
+
+    private QualifiedName Imm2Mes(string name) => Name((EuromapIds.Imm2MesNamespace, name));
+
+    private QualifiedName GeneralTypes(string name) => Name((EuromapIds.GeneralTypesNamespace, name));
+
+    private string Address(string interfaceName, params (string NamespaceUri, string Name)[] elements) =>
+        TagAddressResolver.BuildAddress(interfaceName, elements);
 
     private void Value(NodeId node, Variant value) => _attributes.Values[node] = new DataValue(value);
 
@@ -137,9 +174,10 @@ public sealed class InterfaceDiscoveryTests
         Value(Add(identification, "Other_1.Vendor", new QualifiedName("Vendor", _machine), VariableTypeIds.PropertyType), Variant.From("Acme"));
         AddImm("IMM_Acme_12345");
         var profile = new CompanionProfile(DiIds.DeviceSet, new ExpandedNodeId(otherType, MachineNamespace), (MachineNamespace, "Identification"),
-            [(MachineNamespace, "Vendor")], [], [], []);
+            [(MachineNamespace, "Vendor")], [], [], [], []);
 
-        var result = await new InterfaceDiscovery(profile, _views, _attributes, new FakeAsyncTypeTable(_types), _namespaces).DiscoverAsync(CancellationToken.None);
+        var result = await new InterfaceDiscovery(profile, _views, _attributes, new FakeAsyncTypeTable(_types), _types, _namespaces, _log, "IMM_1")
+            .DiscoverAsync(CancellationToken.None);
 
         var found = Assert.Single(result.Interfaces);
         Assert.Equal("Other_1", found.Name);
@@ -164,7 +202,8 @@ public sealed class InterfaceDiscoveryTests
     [Trait("Requirement", "SDS-CMP-28")]
     public async Task Server_without_the_DI_namespace_has_no_IMM_interface_and_is_not_browsed()
     {
-        var discovery = new InterfaceDiscovery(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), new NamespaceTable());
+        var discovery = new InterfaceDiscovery(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _types, new NamespaceTable(),
+            _log, "IMM_1");
 
         var result = await discovery.DiscoverAsync(CancellationToken.None);
 
@@ -429,5 +468,188 @@ public sealed class InterfaceDiscoveryTests
         Assert.Contains(powerUnits, found.ContainerNodes);
         Assert.DoesNotContain(imm, found.ContainerNodes);
         Assert.Equal(["Mould_1"], found.Placeholders[EuromapIds.Moulds.Name]);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.13")]
+    [Trait("Requirement", "SDS-CMP-157")]
+    [Trait("Requirement", "SDS-CMP-159")]
+    [Trait("Requirement", "SDS-CMP-160")]
+    [Trait("Requirement", "SDS-CMP-161")]
+    [Trait("Requirement", "SDS-CMP-165")]
+    [Trait("Requirement", "SDS-CMP-166")]
+    public async Task Variables_of_the_listed_namespaces_below_the_interface_and_its_listed_objects_are_listed_by_browse_path()
+    {
+        var imm = AddImm("IMM_1");
+        Variable(imm, "IMM_1.Direct", GeneralTypes("Direct"), DataTypeIds.Boolean);
+        var status = Add(imm, "IMM_1.MachineStatus", Imm2Mes("MachineStatus"), ObjectTypeIds.BaseObjectType);
+        Variable(status, "IMM_1.MachineMode", Imm2Mes("MachineMode"), DataTypeIds.Double);
+        // A variable of a vendor namespace and the content of a vendor object are not listed.
+        Variable(imm, "IMM_1.Vendor", new QualifiedName("VendorValue", _machine), DataTypeIds.Double);
+        var vendor = Add(imm, "IMM_1.VendorObject", new QualifiedName("VendorObject", _machine), ObjectTypeIds.BaseObjectType);
+        Variable(vendor, "IMM_1.Hidden", Imm2Mes("Hidden"), DataTypeIds.Double);
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        Assert.Equal(
+        [
+            new VariableInfo("IMM_1", "Direct", Address("IMM_1", (EuromapIds.GeneralTypesNamespace, "Direct")), "Boolean"),
+            new VariableInfo("IMM_1", "MachineStatus/MachineMode",
+                Address("IMM_1", (EuromapIds.Imm2MesNamespace, "MachineStatus"), (EuromapIds.Imm2MesNamespace, "MachineMode")), "Double")
+        ], found.Variables);
+        Assert.Contains(_views.Browsed, b => b.NodeId == imm && b.ReferenceTypeId == ReferenceTypeIds.HasComponent && b.IncludeSubtypes);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.13")]
+    [Trait("Requirement", "FDS-CMP-03.4")]
+    [Trait("Requirement", "SDS-CMP-160")]
+    [Trait("Requirement", "SDS-CMP-161")]
+    [Trait("Requirement", "SDS-CMP-165")]
+    public async Task Variables_of_present_instances_and_nested_instances_are_listed_under_their_component()
+    {
+        var imm = AddImm("IMM_1");
+        var injectionUnits = Container(imm, EuromapIds.InjectionUnits);
+        var unit = Placeholder(injectionUnits, "InjectionUnit_1", _injectionUnitType, EuromapIds.InjectionUnitIsPresent, true);
+        Variable(unit, "Unit.Position", Imm2Mes("ScrewPosition"), DataTypeIds.Double);
+        var zones = Add(unit, "Unit.Zones", Name(EuromapIds.InjectionUnitTemperatureZones), ObjectTypeIds.BaseObjectType);
+        var zone = Add(zones, "Unit.Zone1", new QualifiedName("TemperatureZone_1", _machine), _temperatureZoneType);
+        Variable(zone, "Zone.Actual", GeneralTypes("ActualTemperature"), DataTypeIds.Double);
+        var absent = Placeholder(injectionUnits, "InjectionUnit_2", _injectionUnitType, EuromapIds.InjectionUnitIsPresent, false);
+        Variable(absent, "Absent.Position", Imm2Mes("ScrewPosition"), DataTypeIds.Double);
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        var unitElement = (MachineNamespace, "InjectionUnit_1");
+        Assert.Equal(
+        [
+            new VariableInfo("InjectionUnit_1", "ScrewPosition",
+                Address("IMM_1", (EuromapIds.Imm2MesNamespace, "InjectionUnits"), unitElement, (EuromapIds.Imm2MesNamespace, "ScrewPosition")), "Double"),
+            new VariableInfo("InjectionUnit_1/TemperatureZone_1", "ActualTemperature",
+                Address("IMM_1", (EuromapIds.Imm2MesNamespace, "InjectionUnits"), unitElement, (EuromapIds.Imm2MesNamespace, "TemperatureZones"),
+                    (MachineNamespace, "TemperatureZone_1"), (EuromapIds.GeneralTypesNamespace, "ActualTemperature")), "Double")
+        ], found.Variables);
+        // The profile Containers are not walked when listing variables.
+        Assert.DoesNotContain(_views.Browsed, b => (b.NodeId == injectionUnits || b.NodeId == zones) && b.ReferenceTypeId == ReferenceTypeIds.HasComponent);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.13")]
+    [Trait("Requirement", "SDS-CMP-167")]
+    public async Task Properties_are_not_listed()
+    {
+        var imm = AddImm("IMM_1");
+        var configuration = Add(imm, "IMM_1.MachineConfiguration", Imm2Mes("MachineConfiguration"), ObjectTypeIds.BaseObjectType);
+        Add(configuration, "IMM_1.Property", Imm2Mes("NodeVersion"), VariableTypeIds.PropertyType);
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        Assert.Empty(found.Variables);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.14")]
+    [Trait("Requirement", "SDS-CMP-158")]
+    [Trait("Requirement", "SDS-CMP-163")]
+    [Trait("Requirement", "SDS-CMP-168")]
+    public async Task Data_type_is_Array_Enumeration_Structure_or_the_built_in_type_name()
+    {
+        _types.AddSubtype(DataTypeIds.BaseDataType, NodeId.Null);
+        _types.AddSubtype(DataTypeIds.Enumeration, DataTypeIds.BaseDataType);
+        _types.AddSubtype(DataTypeIds.Structure, DataTypeIds.BaseDataType);
+        _types.AddSubtype(DataTypeIds.Int32, DataTypeIds.BaseDataType);
+        var machineEnum = Node("MachineModeEnumeration");
+        var machineStructure = Node("JobStructure");
+        var machineInt = Node("VendorInt32");
+        _types.AddSubtype(machineEnum, DataTypeIds.Enumeration);
+        _types.AddSubtype(machineStructure, DataTypeIds.Structure);
+        _types.AddSubtype(machineInt, DataTypeIds.Int32);
+        var imm = AddImm("IMM_1");
+        Variable(imm, "V.Double", Imm2Mes("Double"), DataTypeIds.Double);
+        Variable(imm, "V.Enum", Imm2Mes("Enum"), machineEnum);
+        Variable(imm, "V.Struct", Imm2Mes("Struct"), machineStructure);
+        Variable(imm, "V.Int", Imm2Mes("Int"), machineInt);
+        Variable(imm, "V.Array", Imm2Mes("Array"), DataTypeIds.Double, ValueRanks.OneDimension);
+        Variable(imm, "V.Any", Imm2Mes("Any"), DataTypeIds.Double, ValueRanks.Any);
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        Assert.Equal([("Double", "Double"), ("Enum", "Enumeration"), ("Struct", "Structure"), ("Int", "Int32"), ("Array", "Array"), ("Any", "Array")],
+            found.Variables.Select(v => (v.Name, v.DataType)));
+        Assert.Contains(_attributes.Reads, r => r.NodeId == Node("V.Double") && r.AttributeId == Attributes.DataType);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.14")]
+    [Trait("Requirement", "SDS-CMP-158")]
+    public async Task A_variable_whose_DataType_cannot_be_read_is_left_out()
+    {
+        var imm = AddImm("IMM_1");
+        var unreadable = Variable(imm, "V.Unreadable", Imm2Mes("Unreadable"), DataTypeIds.Double);
+        Variable(imm, "V.Readable", Imm2Mes("Readable"), DataTypeIds.Double);
+        _attributes.AttributeValues[(unreadable, Attributes.DataType)] = DataValue.FromStatusCode(StatusCodes.BadNotReadable);
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        Assert.Equal("Readable", Assert.Single(found.Variables).Name);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.16")]
+    [Trait("Requirement", "SDS-CMP-158")]
+    [Trait("Requirement", "SDS-CMP-170")]
+    public async Task A_variable_whose_DataType_or_ValueRank_read_is_bad_is_logged_at_warning_with_its_browse_path()
+    {
+        var imm = AddImm("IMM_1");
+        var status = Add(imm, "IMM_1.MachineStatus", Imm2Mes("MachineStatus"), ObjectTypeIds.BaseObjectType);
+        var noType = Variable(status, "V.NoType", Imm2Mes("NoType"), DataTypeIds.Double);
+        var noRank = Variable(imm, "V.NoRank", Imm2Mes("NoRank"), DataTypeIds.Double);
+        Variable(imm, "V.Readable", Imm2Mes("Readable"), DataTypeIds.Double);
+        _attributes.AttributeValues[(noType, Attributes.DataType)] = DataValue.FromStatusCode(StatusCodes.BadNotReadable);
+        _attributes.AttributeValues[(noRank, Attributes.ValueRank)] = DataValue.FromStatusCode(StatusCodes.BadNotReadable);
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        Assert.Equal("Readable", Assert.Single(found.Variables).Name);
+        var warnings = _log.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message).ToArray();
+        Assert.Equal(2, warnings.Length);
+        Assert.Contains(warnings, m => m.Contains("IMM_1/MachineStatus/NoType", StringComparison.Ordinal) && m.Contains("device IMM_1"));
+        Assert.Contains(warnings, m => m.Contains("IMM_1/NoRank", StringComparison.Ordinal));
+    }
+
+    /// <summary>A chain of <paramref name="levels"/> nested objects below the Interface, with a variable in the deepest.</summary>
+    private void Nest(NodeId imm, int levels)
+    {
+        var parent = imm;
+        for (var level = 1; level <= levels; level++)
+        {
+            parent = Add(parent, "Level" + level, Imm2Mes("Level" + level), ObjectTypeIds.BaseObjectType);
+        }
+
+        Variable(parent, "Deepest", Imm2Mes("Deepest"), DataTypeIds.Double);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.15")]
+    [Trait("Requirement", "SDS-CMP-169")]
+    public async Task Objects_nested_10_levels_below_the_interface_are_walked()
+    {
+        Nest(AddImm("IMM_1"), 10);
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        Assert.EndsWith("Level10/Deepest", Assert.Single(found.Variables).Name, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.15")]
+    [Trait("Requirement", "SDS-CMP-169")]
+    public async Task Objects_nested_deeper_than_10_levels_fail_the_discovery_naming_the_interface()
+    {
+        Nest(AddImm("IMM_1"), 11);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Discovery().DiscoverAsync(CancellationToken.None));
+
+        Assert.Contains("IMM_1", error.Message, StringComparison.Ordinal);
     }
 }

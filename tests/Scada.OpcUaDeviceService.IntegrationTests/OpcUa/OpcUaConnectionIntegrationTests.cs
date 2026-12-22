@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.IntegrationTests.Rig;
 using Scada.OpcUaDeviceService.OpcUa;

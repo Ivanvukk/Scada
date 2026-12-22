@@ -11,7 +11,8 @@ namespace Scada.ManagementService.Requests;
 /// <summary>
 /// Finds the configuration errors of a tag create or update request.
 /// </summary>
-internal sealed class TagRequestValidator(ManagementDbContext db)
+// SDS-CFG-78 — Logger for the rejected name
+internal sealed class TagRequestValidator(ManagementDbContext db, ILogger<TagRequestValidator> logger)
 {
     /// <summary>Message of a name used by another tag.</summary>
     public const string NameTaken = "Another tag has this name.";
@@ -29,6 +30,7 @@ internal sealed class TagRequestValidator(ManagementDbContext db)
         CheckItems(body, errors);
         if (body.TryGetPropertyValue(TagItems.Name, out var name) && IsKind(name, JsonValueKind.String))
         {
+            CheckNameParts(name!.GetValue<string>(), errors, logger);
             await CheckNameAsync(name!.GetValue<string>(), tagId, errors, cancellationToken);
         }
 
@@ -61,6 +63,17 @@ internal sealed class TagRequestValidator(ManagementDbContext db)
         CheckInt32(body, TagItems.ScanRate, errors);
         CheckNumber(body, TagItems.Deadband, errors);
         CheckBoolean(body, TagItems.IsEnabled, errors);
+    }
+
+    /// <summary>Adds the empty part error and logs it if a non-empty <paramref name="name"/> split at '.' has an empty part.</summary>
+    // SDS-CFG-77, SDS-CFG-78 — Empty part between dots rejected and logged
+    internal static void CheckNameParts(string name, ConfigurationErrors errors, ILogger logger)
+    {
+        if (name.Length > 0 && (name[0] == '.' || name[^1] == '.' || name.Contains("..", StringComparison.Ordinal)))
+        {
+            errors.Add(TagItems.Name, NameEmptyPart);
+            TagRequestLog.NameEmptyPart(logger, name);
+        }
     }
 
     // SDS-CFG-46 — Ordinal name clash with any other tag

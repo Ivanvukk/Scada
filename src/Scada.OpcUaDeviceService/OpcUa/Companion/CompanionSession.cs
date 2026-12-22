@@ -40,6 +40,8 @@ internal sealed class CompanionSession
     private readonly Guid _deviceId;
     private readonly string _deviceName;
     private readonly Action _onFailed;
+    // SDS-CMP-176 — Whether a failed first discovery calls onFailed
+    private readonly bool _reconnectOnFailedDiscovery;
     // SDS-CMP-69 — Subscription of the event items, set once all are added
     private ISubscription? _eventSubscription;
     // SDS-CMP-69 — 1 once ConditionRefresh has started
@@ -50,6 +52,8 @@ internal sealed class CompanionSession
     private int _pending;
     // SDS-CMP-119 — 1 once End has run
     private int _ended;
+    // SDS-CMP-172 — 1 once the first discovery of the session has started
+    private int _firstStarted;
 
     /// <summary>
     /// Creates the companion part of a new session.
@@ -63,11 +67,12 @@ internal sealed class CompanionSession
     /// <param name="logger">Logger for failed and ended discoveries, refused watch items, and event failures.</param>
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="deviceName">Name of the served device.</param>
-    /// <param name="onFailed">Ends the connection after an event setup failure.</param>
-    // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137 — Profile, discovery, and publish callbacks fixed at construction
+    /// <param name="onFailed">Ends the connection after an event setup failure or a failed first discovery.</param>
+    /// <param name="reconnectOnFailedDiscovery">Whether a failed first discovery calls <paramref name="onFailed"/>.</param>
+    // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137, SDS-CMP-176 — Callbacks and settings fixed at construction
     internal CompanionSession(CompanionProfile profile, InterfaceDiscovery discovery, Func<DiscoveryResult, CancellationToken, ValueTask> publish,
         Func<EventMessage, CancellationToken, ValueTask> publishEvent, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger,
-        Guid deviceId, string deviceName, Action onFailed)
+        Guid deviceId, string deviceName, Action onFailed, bool reconnectOnFailedDiscovery)
     {
         Profile = profile;
         _discovery = discovery;
@@ -79,6 +84,7 @@ internal sealed class CompanionSession
         _deviceId = deviceId;
         _deviceName = deviceName;
         _onFailed = onFailed;
+        _reconnectOnFailedDiscovery = reconnectOnFailedDiscovery;
         _sessionEndToken = _sessionEnd.Token;
         // SDS-CMP-134 — The one task that reads the event queue
         _eventReader = Task.Run(ReadEventsAsync, CancellationToken.None);
@@ -96,8 +102,11 @@ internal sealed class CompanionSession
     /// </summary>
     /// <param name="subscription">Subscription of the session, for the event and NodeVersion items.</param>
     /// <returns>A task that completes when the discovery, its publish, and any pending repeat have ended. It never faults.</returns>
-    // SDS-CMP-06, SDS-CMP-28, SDS-CMP-41 — Discover once per session, then publish
-    internal Task StartDiscovery(ISubscription subscription) => Task.Run(() => RunUnderGateAsync(subscription), CancellationToken.None);
+    // SDS-CMP-06, SDS-CMP-28, SDS-CMP-41, SDS-CMP-172 — Discover once per session, then publish
+    internal Task StartDiscovery(ISubscription subscription)
+        => Interlocked.Exchange(ref _firstStarted, 1) == 0
+            ? Task.Run(() => RunUnderGateAsync(subscription), CancellationToken.None)
+            : Task.CompletedTask;
 
     /// <summary>
     /// Repeats the discovery of the Interface of an event item when a model change names a node of one of its containers.
@@ -271,6 +280,12 @@ internal sealed class CompanionSession
         catch (Exception ex)
         {
             LogFailure(ex);
+            // SDS-CMP-174, SDS-CMP-175 — Failed first discovery fails the connection only when configured
+            if (subscription is not null && _reconnectOnFailedDiscovery)
+            {
+                FailFirstDiscovery();
+            }
+
             return;
         }
 
@@ -295,6 +310,15 @@ internal sealed class CompanionSession
         catch (Exception ex)
         {
             LogFailure(ex);
+        }
+    }
+
+    // SDS-CMP-174, SDS-CMP-131 — onFailed called once per session
+    private void FailFirstDiscovery()
+    {
+        if (Interlocked.Exchange(ref _failed, 1) == 0)
+        {
+            _onFailed();
         }
     }
 

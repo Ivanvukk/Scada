@@ -1,3 +1,4 @@
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 

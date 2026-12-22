@@ -7,6 +7,7 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 

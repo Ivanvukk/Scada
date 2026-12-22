@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Messaging;

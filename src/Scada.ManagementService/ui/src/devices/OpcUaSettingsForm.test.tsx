@@ -111,6 +111,7 @@ describe("OpcUaSettingsForm", () => {
         queueSize: 10,
         discardOldest: false,
         interfaceProfile: "Euromap77",
+        reconnectOnFailedDiscovery: true,
         securityPolicy: "Basic256",
       }),
     );
@@ -233,5 +234,34 @@ describe("OpcUaSettingsForm", () => {
     renderAt("/devices/new?type=2");
     await screen.findByRole("heading", { name: texts.deviceNew });
     expect(screen.getByLabelText(texts.deviceItems.settings).tagName).toBe("TEXTAREA");
+  });
+  it("FDS-UI-16.1, SDS-UI-174, SDS-UI-175, SDS-UI-176 starts a new device with Reconnect on failed discovery on", async () => {
+    await newOpcUa();
+
+    const reconnect = control(labels.reconnectOnFailedDiscovery);
+    expect(reconnect.getAttribute("role")).toBe("switch");
+    expect(reconnect.checked).toBe(true);
+    fireEvent.click(helpButton(labels.reconnectOnFailedDiscovery));
+    expect(await screen.findByText(texts.settingsHelp.reconnectOnFailedDiscovery)).toBeTruthy();
+  });
+
+  it("FDS-UI-16.1, FDS-UI-03.9, SDS-UI-175, SDS-UI-99 shows a missing Reconnect on failed discovery checked and omits it on save", async () => {
+    const calls = await editWith(JSON.stringify({ endpointUrl }));
+    await waitFor(() => expect(control(labels.endpointUrl).value).toBe(endpointUrl));
+
+    expect(control(labels.reconnectOnFailedDiscovery).checked).toBe(true);
+    expect(screen.getByText(texts.settingsDefault(texts.switchOn))).toBeTruthy();
+
+    expect(JSON.parse(await savedSettings(calls))).toEqual({ endpointUrl });
+  });
+
+  it("FDS-UI-16.1, SDS-UI-175 saves false when Reconnect on failed discovery is turned off", async () => {
+    const calls = await editWith(JSON.stringify({ endpointUrl }));
+    await waitFor(() => expect(control(labels.endpointUrl).value).toBe(endpointUrl));
+
+    fireEvent.click(control(labels.reconnectOnFailedDiscovery));
+
+    expect(control(labels.reconnectOnFailedDiscovery).checked).toBe(false);
+    expect(await savedSettings(calls)).toBe(indented({ endpointUrl, reconnectOnFailedDiscovery: false }));
   });
 });

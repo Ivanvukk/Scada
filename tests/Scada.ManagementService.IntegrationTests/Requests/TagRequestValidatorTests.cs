@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.ManagementService.Contracts;
@@ -73,7 +74,7 @@ public sealed class TagRequestValidatorTests(PostgresFixture postgres) : IAsyncL
     }
 
     private Task<ConfigurationErrors> ValidateAsync(JsonObject body, Guid? tagId) =>
-        new TagRequestValidator(Db).ValidateAsync(body, tagId, CancellationToken.None);
+        new TagRequestValidator(Db, NullLogger<TagRequestValidator>.Instance).ValidateAsync(body, tagId, CancellationToken.None);
 
     [Fact]
     [Trait("Requirement", "FDS-CFG-05.7")]
@@ -188,7 +189,7 @@ public sealed class TagRequestValidatorTests(PostgresFixture postgres) : IAsyncL
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-45")]
     public async Task Update_with_a_device_id_that_is_not_a_guid_is_an_error_on_device_id()
     {

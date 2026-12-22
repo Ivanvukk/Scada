@@ -7,7 +7,8 @@ import { texts } from "../texts";
 import { opcUa, parseObject } from "./DeviceForm";
 import { defaultTextOf, nameOf, type OpcUaSettingsItem, type SettingsObject } from "./OpcUaSettingsForm";
 
-const useStyles = makeStyles({
+/** Styles of the item grid, shared with the Machine description section. */
+export const useItemStyles = makeStyles({
   // SDS-UI-89 — Two-column grid of label and value
   grid: {
     display: "grid",
@@ -47,7 +48,7 @@ function shownValue(device: DeviceDto, item: keyof typeof texts.deviceItems): st
 /** Every item of one device configuration. */
 // SDS-UI-18, SDS-UI-89 — Every device item as label and value
 export function DeviceItems({ device }: { device: DeviceDto }) {
-  const styles = useStyles();
+  const styles = useItemStyles();
   const items = Object.keys(texts.deviceItems) as (keyof typeof texts.deviceItems)[];
   // SDS-UI-136, SDS-UI-90 — Settings read as items only for OpcUa JSON objects
   const settings = device.deviceType === opcUa ? parseObject(device.settings) : null;

@@ -67,7 +67,7 @@ Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3
 - Declared by: the publishing device service.
 - Routing key: `device.{deviceId}`.
 - Messages: `DiscoveryResultMessage`.
-- Reader: ManagementService.
+- Reader: ManagementService, through its queue `scada.management.device-discovery`: non-durable, auto-delete, exclusive, bound with `device.*` (amendment 14).
 - Delivery: transient (delivery mode 1). A message is dropped while the broker is unavailable (FDS-CMP-03.9). The next discovery, at the next session or model change, sends a new one.
 
 **`scada.device-events`**: events and conditions from device services with an interface profile other than None (amendment 12)
@@ -136,7 +136,10 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
       },
       "nestedPlaceholders": {
         "InjectionUnits": ["InjectionUnit_1/TemperatureZone_1"]
-      }
+      },
+      "variables": [
+        { "component": "InjectionUnit_1/TemperatureZone_1", "name": "ActualTemperature", "address": "imm=IMM_Acme_12345/…", "dataType": "Double" }
+      ]
     }
   ],
   "analogItems": [
@@ -148,6 +151,7 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 - `profile` is the interface profile of the device (section 4).
 - `timestamp` is ISO 8601 UTC. The fraction of a second is optional, so a reader accepts both `09:30:00Z` and `09:30:00.000Z` (owner decision 2026-12-21).
 - `facets` has no defined order, so a reader checks whether a URI is in the list (owner decision 2026-12-21).
+- `variables` lists the standard variables the server provides (FDS-CMP-03.13, amendment 14). `component` is the Interface name, an instance name, or `<instance>/<nested>`. `name` is the browse path below the component, `/`-separated. `address` is a ready Tag address. `dataType` is a string: an OPC UA built-in type name, `Enumeration`, `Structure`, or `Array`.
 - `facets` lists the facet profile URIs of the companion profile that the server lists in its ServerProfileArray.
 - `identification` has one field per property of the identification object of the profile (MachineInformation for EUROMAP 77) that the server provides, named by its BrowseName in camelCase, with the value as in `TagValueChanged`.
 - `placeholders` has one key per container of the profile, the container BrowseName as written, holding the BrowseNames of the present instances (FDS-CMP-03.10). A container with no present instance has an empty list.
@@ -229,9 +233,11 @@ Value 3 (Reconnecting) is reserved and no longer sent (amended 2026-12-16, see p
 - It returns the device and the device's tags as one JSON document, following the rules of section 1.
 - A device service calls it at start, after each `DeviceConfigurationChanged` or `TagConfigurationChanged`, and while Misconfigured (FDS-OPC-17.21).
 
+The OPC UA settings of a device carry the key `reconnectOnFailedDiscovery`, a boolean that defaults to `true` when missing (FDS-CMP-03.18, 03.19, amendment 14).
+
 ### 6. Where the contract lives
 
-This ADR is the source of truth. Each service keeps the names in one place of its own (ADR-0001, point 3). In the OPC UA device service that place is `Messaging/MessageContracts.cs`. Each service tests its serialized bodies against the examples above.
+This ADR is the source of truth. Each service keeps the names in one place of its own (ADR-0001, point 3). In the OPC UA device service that place is `Messaging/MessageContracts.cs`. Names and bodies that several services share live once in `src/Scada.Messaging/BrokerContracts.cs` and its message records (amendment 14). Each service tests its serialized bodies against the examples above.
 
 ## Decided with this ADR
 
@@ -254,6 +260,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 12. **Amendment 2026-12-21, owner decision:** exchange `scada.device-events` and the `EventMessage` body above, the minimum for phase 2 (euromap77 SDS Q-10, event part). Routing key `device.{deviceId}` as on the other device exchanges. Event-type-specific fields and condition states are not in the body yet and come in a later amendment.
 
 13. **Amendment 2026-12-21, owner decision:** queue `scada.device.{deviceId}.call` and the `MethodCallRequest` and `MethodCallResponse` bodies above, mirroring the write path, for phase 3 method calls (companion-interfaces SDS-CMP-70 to 86).
+
+14. **Amendment 2026-12-22, owner decision:** the ManagementService queue on `scada.device-discovery` and `variables` in each Interface of `DiscoveryResultMessage` (additive under rule 1.2) (machine-description and companion-interfaces SDS). The `Discover` command and the settings key `automaticDiscovery` were dropped before release (owner decision 2026-12-22: discovery is always automatic). The settings key `reconnectOnFailedDiscovery` was added (owner decision 2026-12-22).
 
 ## Consequences
 

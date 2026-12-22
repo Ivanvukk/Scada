@@ -21,6 +21,8 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <!-- SDS-MD-01 — RabbitMQ client of the device service version -->
+    <PackageReference Include="RabbitMQ.Client" Version="7.3.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -30,6 +32,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Scada.Domain\Scada.Domain.csproj" />
+    <!-- SDS-MD-30 — Shared broker connection, options, and contracts -->
+    <ProjectReference Include="..\Scada.Messaging\Scada.Messaging.csproj" />
   </ItemGroup>
 
   <!-- SDS-UI-48 — npm ci and npm run build before publish -->

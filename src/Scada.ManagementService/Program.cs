@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Scada.ManagementService.Endpoints;
+using Scada.ManagementService.Messaging;
 using Scada.ManagementService.Persistence;
 using Scada.ManagementService.Requests;
+using Scada.Messaging;
 
 // SDS-CFG-02 — Kestrel binds only the Kestrel:Endpoints:Https endpoint of appsettings.json
 var builder = WebApplication.CreateBuilder(args);
@@ -25,6 +27,13 @@ builder.Services.AddScoped<TagRequestValidator>();
 // SDS-CFG-17, SDS-CFG-18 — Clock for UpdatedAt and ArchivedAt
 builder.Services.AddSingleton(TimeProvider.System);
 
+// SDS-MD-02 — RabbitMq:Uri, default amqp://localhost:5672/
+builder.Services.AddOptions<RabbitMqOptions>()
+    .Bind(builder.Configuration.GetSection(RabbitMqOptions.SectionName))
+    .ValidateOnStart();
+// SDS-MD-29 — Consume discovery result messages
+builder.Services.AddHostedService<DiscoveryResultConsumer>();
+
 var app = builder.Build();
 
 // SDS-CFG-11 — Migrate once before the endpoints accept requests
@@ -40,6 +49,7 @@ app.UseStaticFiles();
 app.MapDeviceEndpoints();
 app.MapTagEndpoints();
 app.MapConfigurationEndpoint();
+app.MapMachineDescriptionEndpoints();
 
 // SDS-UI-02 — Client routes outside api/ load index.html
 app.MapFallbackToFile(UiFallbackPattern, "index.html");

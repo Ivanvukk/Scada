@@ -5,6 +5,7 @@ using Opc.Ua.Client.Subscriptions;
 using IMonitoredItemCollection = Opc.Ua.Client.Subscriptions.MonitoredItems.IMonitoredItemCollection;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
@@ -139,9 +140,10 @@ internal sealed class OpcUaConnection(
     /// <param name="logger">Logger of the companion part.</param>
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="deviceName">Name of the served device.</param>
-    /// <param name="onFailed">Ends the connection after an event setup failure.</param>
+    /// <param name="onFailed">Ends the connection after an event setup failure, or after a failed first discovery
+    /// when Reconnect on failed discovery is on.</param>
     /// <returns>A new <see cref="Companion.CompanionSession"/>, or <c>null</c>.</returns>
-    // SDS-CMP-04, SDS-CMP-05, SDS-CMP-118 — Created only when the profile is not None
+    // SDS-CMP-04, SDS-CMP-05, SDS-CMP-118, SDS-CMP-176 — Created only when the profile is not None
     internal static CompanionSession? CreateCompanionSession(OpcUaSettings settings, Func<CompanionProfile, InterfaceDiscovery> createDiscovery,
         Func<DiscoveryResult, CancellationToken, ValueTask> publish, Func<EventMessage, CancellationToken, ValueTask> publishEvent,
         INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger, Guid deviceId, string deviceName, Action onFailed)
@@ -153,7 +155,7 @@ internal sealed class OpcUaConnection(
 
         var profile = CompanionProfiles.For(settings.InterfaceProfile);
         return new CompanionSession(profile, createDiscovery(profile), publish, publishEvent, nodeCache, namespaceUris, logger, deviceId,
-            deviceName, onFailed);
+            deviceName, onFailed, settings.ReconnectOnFailedDiscovery);
     }
 
     private bool LogAttemptFailed(Exception exception)
@@ -197,8 +199,9 @@ internal sealed class OpcUaConnection(
         Volatile.Write(ref _tags, monitoredTags);
         // SDS-CMP-05, SDS-CMP-118 — Companion part only when the profile is not None
         _companionSession = CreateCompanionSession(settings,
-            // SDS-CMP-29 — Subtype tests over the node cache type tree
-            profile => new InterfaceDiscovery(profile, session, session, session.NodeCache.TypeTree, session.NamespaceUris),
+            // SDS-CMP-29, SDS-CMP-163, SDS-CMP-170 — Type trees, and the logger for unreadable variables
+            profile => new InterfaceDiscovery(profile, session, session, session.NodeCache.TypeTree, session.TypeTree, session.NamespaceUris,
+                logger, device.Name),
             // SDS-CMP-55, SDS-CMP-121 — Profile and analog items go with each result
             (result, ct) => publishDiscoveryResult(device.Id, settings.InterfaceProfile, result, monitoredTags.AnalogItems, ct),
             // SDS-CMP-130 — Event messages to the publish delegate

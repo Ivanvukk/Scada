@@ -11,7 +11,12 @@ import {
   MessageBar,
   MessageBarBody,
   Option,
+  Tab,
+  TabList,
   Text,
+  Tree,
+  TreeItem,
+  TreeItemLayout,
   createTableColumn,
   type TableColumnDefinition,
 } from "@fluentui/react-components";
@@ -28,10 +33,49 @@ import { compareOrdinal } from "../ordinal";
 import { PageHeader, PageStack } from "../PageHeader";
 import { lastPage, pageOf, Pager } from "../Pager";
 import { texts } from "../texts";
+import { tagTreeOf, type TagTreeNode } from "./tagTree";
 
 /** Selector values of "All devices" and "No device", which no device ID can equal. */
 const allDevicesOption = "";
 const noDeviceOption = "none";
+
+/** Values of the List and Tree tabs. */
+type TagView = "list" | "tree";
+
+/** Opens a tag by its id, as the list and the tree do. */
+type OpenTag = (tagId: string) => void;
+
+/** Child items of one level of the tag tree. */
+// SDS-UI-169, SDS-UI-170 — Tag tree level with branches and tag leaves
+function TagTreeItems({ nodes, openTag }: { nodes: TagTreeNode[]; openTag: OpenTag }) {
+  return nodes.map((node) =>
+    node.kind === "branch" ? (
+      <TreeItem key={node.key} value={node.key} itemType="branch">
+        <TreeItemLayout>{node.name}</TreeItemLayout>
+        <Tree>
+          <TagTreeItems nodes={node.children} openTag={openTag} />
+        </Tree>
+      </TreeItem>
+    ) : (
+      <TreeItem key={node.key} value={node.key} itemType="leaf">
+        <TreeItemLayout>
+          {
+            // SDS-UI-170 — Last name segment links to /tags/{tagId}
+            <Link
+              href={`/tags/${node.tag.id}`}
+              onClick={(event) => {
+                event.preventDefault();
+                openTag(node.tag.id);
+              }}
+            >
+              {node.name}
+            </Link>
+          }
+        </TreeItemLayout>
+      </TreeItem>
+    ),
+  );
+}
 
 /** List of all stored tags, of the tags without device, or of the tags of one device. */
 // SDS-UI-26 — Tag list in a Fluent DataGrid
@@ -42,6 +86,8 @@ export function TagListPage() {
   const [devices, setDevices] = useState<DeviceDto[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState(allDevicesOption);
   const [page, setPage] = useState(0);
+  // SDS-UI-166 — List selected when the page opens
+  const [view, setView] = useState<TagView>("list");
   const [toDelete, setToDelete] = useState<TagDto | undefined>(undefined);
   const [tagNotFound, setTagNotFound] = useState(false);
 
@@ -190,10 +236,25 @@ export function TagListPage() {
         </Dropdown>
       }
       {
+        // SDS-UI-166 — List and Tree tabs
+        <TabList selectedValue={view} onTabSelect={(_, data) => setView(data.value as TagView)}>
+          <Tab value="list">{texts.listView}</Tab>
+          <Tab value="tree">{texts.treeView}</Tab>
+        </TabList>
+      }
+      {
         // SDS-UI-31 — Empty list text
         tags?.length === 0 && <Text as="p">{texts.noTagStored}</Text>
       }
-      {tags !== undefined && tags.length > 0 && (
+      {
+        // SDS-UI-169 — Every loaded tag in a Fluent Tree, no paging
+        view === "tree" && tags !== undefined && tags.length > 0 && (
+          <Tree aria-label={texts.treeView}>
+            <TagTreeItems nodes={tagTreeOf(tags)} openTag={(tagId) => navigate(`/tags/${tagId}`)} />
+          </Tree>
+        )
+      }
+      {view === "list" && tags !== undefined && tags.length > 0 && (
         <>
           <DataGrid items={pageOf(tags, shownPage)} columns={columns} getRowId={(tag: TagDto) => tag.id}>
             <DataGridHeader>

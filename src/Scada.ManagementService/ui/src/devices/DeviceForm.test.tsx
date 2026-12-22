@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultSettings, defaultSettingsText } from "../api/defaultSettings";
-import { json, stubRoutes } from "../api/fetchDouble";
+import { json, stubRoutes, type FetchCall } from "../api/fetchDouble";
 import { device, deviceId } from "../api/testData";
 import { texts } from "../texts";
 import { cssOf } from "../testCss";
@@ -23,6 +23,10 @@ const input = (label: string) => screen.getByLabelText(label) as HTMLInputElemen
 const setting = (label: string) => screen.getByLabelText(label, { selector: "input" }) as HTMLInputElement;
 const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
 const save = () => fireEvent.click(screen.getByRole("button", { name: texts.save }));
+/** The Machine description load of the detail page, which the device calls below leave out. */
+const machineDescription = `GET /api/devices/${deviceId}/machine-description`;
+const withoutMachineDescription = (calls: FetchCall[]) =>
+  calls.filter((call) => `${call.method} ${call.url}` !== machineDescription);
 
 /** Opens the device type picker from the form and selects the card of the type name. */
 async function pickType(buttonName: string, typeName: string) {
@@ -71,7 +75,10 @@ describe("DeviceForm", () => {
   });
 
   it("FDS-UI-03.2, SDS-UI-20 posts the new device and shows the stored device of the 201 response", async () => {
-    const calls = stubRoutes({ "POST /api/devices": () => json(201, { ...device, description: "As stored" }) });
+    const all = stubRoutes({
+      "POST /api/devices": () => json(201, { ...device, description: "As stored" }),
+      [machineDescription]: () => json(404, {}),
+    });
     renderAt("/devices/new");
     await screen.findByRole("heading", { name: texts.deviceNew });
 
@@ -80,6 +87,7 @@ describe("DeviceForm", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: device.name })).toBeTruthy();
     expect(await screen.findByText("As stored")).toBeTruthy();
+    const calls = withoutMachineDescription(all);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ method: "POST", url: "/api/devices" });
     expect(calls[0].body).toEqual({ ...stored, settings: defaultsWithEndpoint(endpointUrl) });
@@ -101,9 +109,10 @@ describe("DeviceForm", () => {
   });
 
   it("FDS-UI-03.4, SDS-UI-22 puts the changed device and shows the stored device of the response", async () => {
-    const calls = stubRoutes({
+    const all = stubRoutes({
       [`GET /api/devices/${deviceId}`]: () => json(200, device),
       [`PUT /api/devices/${deviceId}`]: () => json(200, { ...device, name: "Press 1A" }),
+      [machineDescription]: () => json(404, {}),
     });
     renderAt(`/devices/${deviceId}/edit`);
     await waitFor(() => expect(input(labels.name).value).toBe("Press 1"));
@@ -113,6 +122,7 @@ describe("DeviceForm", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Press 1A" })).toBeTruthy();
     expect(screen.getAllByText("Press 1A")).toHaveLength(2);
+    const calls = withoutMachineDescription(all);
     expect(calls.map((call) => call.method)).toEqual(["GET", "PUT"]);
     expect(calls[1]).toMatchObject({ url: `/api/devices/${deviceId}`, body: { ...stored, name: "Press 1A" } });
   });

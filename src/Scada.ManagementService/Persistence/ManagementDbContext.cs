@@ -16,10 +16,16 @@ internal sealed class ManagementDbContext(DbContextOptions<ManagementDbContext> 
     /// <summary>Stored tags.</summary>
     public DbSet<Tag> Tags => Set<Tag>();
 
+    /// <summary>Stored Machine descriptions, at most one per device.</summary>
+    // SDS-MD-17 — Machine descriptions of the devices
+    public DbSet<MachineDescription> MachineDescriptions => Set<MachineDescription>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfiguration(new DeviceConfiguration());
         modelBuilder.ApplyConfiguration(new TagConfiguration());
+        // SDS-MD-17 — Apply the Machine description mapping
+        modelBuilder.ApplyConfiguration(new MachineDescriptionConfiguration());
     }
 }

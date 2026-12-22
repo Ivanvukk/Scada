@@ -1,4 +1,4 @@
-using Scada.OpcUaDeviceService.OpcUa;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Nodes;
 

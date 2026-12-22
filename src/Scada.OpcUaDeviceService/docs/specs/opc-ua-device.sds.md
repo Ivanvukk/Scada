@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.33.0
+version: 0.33.1
 last_updated: 2026-12-21
 ---
 
@@ -298,7 +298,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-101** (FDS-OPC-15.4, 22.8, 22.10) The value reader shall publish up to `Publishing:MaxBatchSize` (`PublishingOptions.MaxBatchSize`) messages, default 500, then await their publisher confirmations together (see ADR-0001).
 - **SDS-OPC-250** (FDS-OPC-15.1, 19.6) `ITagValuePublisher.PublishBatchAsync` shall return the number of messages the broker confirmed, replacing the single-message `PublishAsync`.
 - **SDS-OPC-102** (FDS-OPC-15.8) `BrokerConnection.CreateFactory` shall set `ConnectionFactory.AutomaticRecoveryEnabled` to true for the connection of `RabbitMqTagValuePublisher` (see ADR-0001).
-- **SDS-OPC-349** (FDS-OPC-15.8, 16.21) `BrokerConnection` [PROPOSED] (`Messaging/BrokerConnection.cs`, `internal static`) shall offer `CreateFactory(RabbitMqOptions)`, which `RabbitMqTagValuePublisher`, `DeviceStatePublisher`, `WriteRequestConsumer`, and `ManagementMessageConsumer` all use (see docs/opc-ua-device-refactoring.md R1).
+- **SDS-OPC-349** (FDS-OPC-15.8, 16.21) `BrokerConnection` (`src/Scada.Messaging/BrokerConnection.cs`, `public static`, SDS-MD-30) shall offer `CreateFactory(RabbitMqOptions)`, which `RabbitMqTagValuePublisher`, `DeviceStatePublisher`, `WriteRequestConsumer`, and `ManagementMessageConsumer` all use (see docs/opc-ua-device-refactoring.md R1).
 - **SDS-OPC-350** (FDS-OPC-15.8, 18.2, 05.1) `BrokerConnection.RetryUntilSucceededAsync` [PROPOSED] shall run the start-up attempt of `RabbitMqTagValuePublisher`, `DeviceStatePublisher`, and `ManagementMessageConsumer`, waiting `BrokerConnection.RetryDelay` of 5000 ms and calling the caller's own failure log.
 - **SDS-OPC-247** (FDS-OPC-15.1) `RabbitMqTagValuePublisher` shall connect to `RabbitMqOptions.Uri`, bound from config key `RabbitMq:Uri` with default `amqp://localhost:5672/`.
 - **SDS-OPC-248** (FDS-OPC-15.1) Broker credentials in `RabbitMq:Uri` shall come only from environment variable `RabbitMq__Uri` or user secrets, never from an `appsettings` file.
@@ -643,3 +643,4 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.31.0 2026-12-21 @ivu — Implementation details from the architecture-review runs, owner decision 2026-12-21 (369, 371, 372, 376, 114, 138, Notes, `[PROPOSED]` dropped on built items).
 - 0.32.0 2026-12-21 @ivu — Owner decision 2026-12-21: unsigned data types, new SDS-OPC-380, 381, Integer type term extended, Notes entry "Watchdog stop".
 - 0.33.0 2026-12-21 @ivu — Owner decisions (phase 3 review): 190 names `ReplyOnce`, new 382 (every ByteString as Base64).
+- 0.33.1 2026-12-22 @ivu — 349 names the shared `Scada.Messaging` location (SDS-MD-30).

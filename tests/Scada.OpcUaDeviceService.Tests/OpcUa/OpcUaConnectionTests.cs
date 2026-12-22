@@ -9,6 +9,7 @@ using Opc.Ua.Client.Subscriptions;
 using Opc.Ua.Client.Subscriptions.MonitoredItems;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
@@ -406,9 +407,33 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
 
         static CompanionSession? Create(OpcUaSettings settings) => OpcUaConnection.CreateCompanionSession(settings,
             profile => new InterfaceDiscovery(profile, new FakeViewServices(), new FakeAttributeServices(), new FakeAsyncTypeTable(new TypeTable(new NamespaceTable())),
-                new NamespaceTable()),
+                new TypeTable(new NamespaceTable()), new NamespaceTable(), NullLogger.Instance, "IMM_1"),
             (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask, new FakeNodeCache(new TypeTable(new NamespaceTable())).Cache,
             new NamespaceTable(), NullLogger.Instance, Guid.Empty, "IMM_1", () => { });
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    [Trait("Requirement", "FDS-CMP-03.20")]
+    [Trait("Requirement", "FDS-CMP-03.21")]
+    [Trait("Requirement", "SDS-CMP-176")]
+    public async Task Failed_first_discovery_ends_the_connection_only_with_reconnect_on_failed_discovery_on(bool reconnect, int failures)
+    {
+        var calls = 0;
+        var namespaces = new NamespaceTable();
+        namespaces.GetIndexOrAppend(DiIds.DiNamespace);
+        var views = new FakeViewServices { BrowseFailure = new ServiceResultException(StatusCodes.BadCommunicationError) };
+        var session = OpcUaConnection.CreateCompanionSession(
+            new OpcUaSettings { InterfaceProfile = InterfaceProfile.Euromap77, ReconnectOnFailedDiscovery = reconnect },
+            profile => new InterfaceDiscovery(profile, views, new FakeAttributeServices(), new FakeAsyncTypeTable(new TypeTable(namespaces)),
+                new TypeTable(namespaces), namespaces, NullLogger.Instance, "IMM_1"),
+            (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask, new FakeNodeCache(new TypeTable(namespaces)).Cache,
+            namespaces, NullLogger.Instance, Guid.Empty, "IMM_1", () => Interlocked.Increment(ref calls));
+
+        await session!.StartDiscovery(new RecordingSubscription().Subscription);
+
+        Assert.Equal(failures, Volatile.Read(ref calls));
     }
 
     [Fact]

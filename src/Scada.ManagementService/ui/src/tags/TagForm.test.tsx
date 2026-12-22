@@ -6,6 +6,7 @@ import type { DeviceDto } from "../api/types";
 import { texts } from "../texts";
 import { cssOf } from "../testCss";
 import { renderAt } from "../testRender";
+import type { TagPrefill } from "../devices/tagPrefill";
 
 afterEach(() => {
   cleanup();
@@ -16,7 +17,7 @@ const { id: _id, ...stored } = tag;
 const { deviceId: _deviceId, ...posted } = stored;
 const labels = texts.tagItems;
 const otherDevice: DeviceDto = { ...device, id: "0193a2b4-0000-7000-8000-000000000009", name: "Press 2" };
-const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const input = (label: string) => screen.getByLabelText(label, { selector: "input" }) as HTMLInputElement;
 const type = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
 const save = () => fireEvent.click(screen.getByRole("button", { name: texts.save }));
 const deviceSelector = () => screen.getByRole("combobox", { name: labels.deviceId });
@@ -59,7 +60,7 @@ describe("TagForm", () => {
 
     await screen.findByRole("heading", { level: 1, name: texts.tagNew });
     for (const [item, label] of Object.entries(labels)) {
-      const control = screen.getByLabelText(label);
+      const control = screen.getByLabelText(label, { selector: "input, button[role=combobox]" });
       expect(control.closest(".fui-Field")).not.toBeNull();
       if (item !== "deviceId" && item !== "isEnabled" && !enumItems.includes(item as (typeof enumItems)[number])) {
         expect(control.closest(".fui-Input")).not.toBeNull();
@@ -473,5 +474,44 @@ describe("TagForm", () => {
 
     await screen.findByText(texts.configurationError(texts.tagItems.scanRate, "The item is required."));
     expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ scanRate: null, deadband: null });
+  });
+
+  it("FDS-UI-14.2, SDS-UI-157 fills device, name, address, and data type from the TagPrefill router state", async () => {
+    stubRoutes({ "GET /api/devices": () => json(200, [device, otherDevice]) });
+    const prefill: TagPrefill = { deviceId: otherDevice.id, name: "Press 2.IMM.ActualCycleTime", address: "imm=IMM/x#Y", dataType: 6 };
+
+    renderAt("/tags/new", prefill);
+
+    await screen.findByRole("heading", { level: 1, name: texts.tagNew });
+    await waitFor(() => expect(deviceSelector().textContent).toBe("Press 2"));
+    expect(input(labels.name).value).toBe("Press 2.IMM.ActualCycleTime");
+    expect(input(labels.address).value).toBe("imm=IMM/x#Y");
+    expect(dropdown(labels.dataType).textContent).toBe("Double");
+    expect(input(labels.description).value).toBe("");
+    expect(dropdown(labels.tagType).textContent).toBe("");
+  });
+
+  it("FDS-UI-14.2, FDS-UI-14.4, SDS-UI-157 leaves the data type unfilled when the TagPrefill has none", async () => {
+    stubRoutes({ "GET /api/devices": () => json(200, [device]) });
+    const prefill: TagPrefill = { deviceId, name: "Press 1.IMM.Stamp", address: "imm=IMM/x#Stamp", dataType: undefined };
+
+    renderAt("/tags/new", prefill);
+
+    await screen.findByRole("heading", { level: 1, name: texts.tagNew });
+    expect(input(labels.name).value).toBe("Press 1.IMM.Stamp");
+    expect(dropdown(labels.dataType).textContent).toBe("");
+  });
+
+  it("FDS-UI-14.5, SDS-UI-160 shows the browse path syntax as help of the address", async () => {
+    stubRoutes({ "GET /api/devices": () => json(200, [device]) });
+    renderAt("/tags/new");
+    await screen.findByRole("heading", { level: 1, name: texts.tagNew });
+
+    expect(screen.queryByText(texts.tagAddressHelp)).toBeNull();
+    fireEvent.click(screen.getByLabelText(labels.address, { selector: "button" }));
+
+    const help = await screen.findByText(texts.tagAddressHelp);
+    expect(help.textContent).toContain("imm=<interface name>/<namespace URI>#<BrowseName>/");
+    expect(screen.queryAllByLabelText(labels.name, { selector: "button" })).toEqual([]);
   });
 });

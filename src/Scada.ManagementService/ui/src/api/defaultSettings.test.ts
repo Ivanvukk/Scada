@@ -13,6 +13,7 @@ const opcUaSettingsProperties = [
   "queueSize",
   "discardOldest",
   "interfaceProfile",
+  "reconnectOnFailedDiscovery",
   "securityPolicy",
 ];
 
@@ -41,8 +42,13 @@ describe("defaultSettings", () => {
       queueSize: null,
       discardOldest: null,
       interfaceProfile: "None",
+      reconnectOnFailedDiscovery: true,
       securityPolicy: null,
     });
+  });
+
+  it("FDS-UI-16.1, SDS-UI-174 turns Reconnect on failed discovery on by default", () => {
+    expect(defaultSettings[1]).toHaveProperty("reconnectOnFailedDiscovery", true);
   });
 
   it("FDS-UI-03.6, SDS-UI-94 gives the defaults as JSON indented by 2 spaces", () => {

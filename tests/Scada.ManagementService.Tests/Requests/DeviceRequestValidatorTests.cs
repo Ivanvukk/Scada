@@ -18,7 +18,7 @@ public sealed class DeviceRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-24")]
     public void Valid_body_has_no_errors()
     {
@@ -26,7 +26,7 @@ public sealed class DeviceRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "FDS-CFG-05.8")]
     [Trait("Requirement", "SDS-CFG-24")]
     public void Body_with_only_name_device_type_and_settings_has_no_errors()
@@ -51,7 +51,7 @@ public sealed class DeviceRequestValidatorTests
 
     [Theory]
     [Trait("Requirement", "FDS-CFG-05.3")]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-24")]
     [InlineData("name", "1")]
     [InlineData("description", "true")]
@@ -91,7 +91,7 @@ public sealed class DeviceRequestValidatorTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-24")]
     public void Credential_id_as_guid_string_and_unknown_items_are_accepted()
     {
@@ -116,7 +116,7 @@ public sealed class DeviceRequestValidatorTests
 
     [Fact]
     [Trait("Requirement", "FDS-CFG-05.14")]
-    [Trait("Requirement", "FDS-CFG-05.16")]
+    [Trait("Requirement", "FDS-CFG-05.21")]
     [Trait("Requirement", "SDS-CFG-72")]
     public void Empty_name_is_reported_on_name()
     {

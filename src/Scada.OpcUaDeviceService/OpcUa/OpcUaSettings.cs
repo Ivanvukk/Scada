@@ -1,3 +1,4 @@
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 
 namespace Scada.OpcUaDeviceService.OpcUa;
@@ -44,6 +45,12 @@ public sealed class OpcUaSettings
     /// </summary>
     // SDS-OPC-17 — Auto-accept off by default
     public bool AutoAcceptUntrustedCertificates { get; set; }
+
+    /// <summary>
+    /// Whether a failed first discovery of a session fails the connection attempt, so the device reconnects.
+    /// </summary>
+    // SDS-CMP-173 — Reconnect on failed discovery, on by default
+    public bool ReconnectOnFailedDiscovery { get; set; } = true;
 
     /// <summary>
     /// Longest time in milliseconds without a notification or keep-alive message from the server

@@ -4,8 +4,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Opc.Ua;
 using RabbitMQ.Client;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Messaging;
-using Scada.OpcUaDeviceService.OpcUa;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.OpcUa.Nodes;
@@ -39,7 +39,10 @@ public sealed class DiscoveryResultPublisherTests
               },
               "nestedPlaceholders": {
                 "InjectionUnits": ["InjectionUnit_1/TemperatureZone_1"]
-              }
+              },
+              "variables": [
+                { "component": "InjectionUnit_1/TemperatureZone_1", "name": "ActualTemperature", "address": "imm=IMM_Acme_12345/urn:acme#ActualTemperature", "dataType": "Double" }
+              ]
             }
           ],
           "analogItems": [
@@ -66,6 +69,9 @@ public sealed class DiscoveryResultPublisherTests
                     [EuromapIds.PowerUnits.Name] = ["PowerUnit_1"]
                 },
                 new Dictionary<string, IReadOnlyList<string>> { [EuromapIds.InjectionUnits.Name] = ["InjectionUnit_1/TemperatureZone_1"] })
+            {
+                Variables = [new VariableInfo("InjectionUnit_1/TemperatureZone_1", "ActualTemperature", "imm=IMM_Acme_12345/urn:acme#ActualTemperature", "Double")]
+            }
         ]);
 
     /// <summary>The ADR example with the timestamp as System.Text.Json writes it (no zero fraction), for an exact comparison.</summary>
@@ -86,6 +92,10 @@ public sealed class DiscoveryResultPublisherTests
     [Trait("Requirement", "SDS-CMP-123")]
     [Trait("Requirement", "SDS-CMP-124")]
     [Trait("Requirement", "SDS-OPC-375")]
+    [Trait("Requirement", "FDS-CMP-03.13")]
+    [Trait("Requirement", "FDS-CMP-03.14")]
+    [Trait("Requirement", "SDS-CMP-162")]
+    [Trait("Requirement", "SDS-CMP-164")]
     public void Message_built_from_the_discovery_result_serialises_to_the_ADR_0002_example()
     {
         var message = DiscoveryResultPublisher.CreateMessage(DeviceId, AdrTimestamp, InterfaceProfile.Euromap77, AdrExampleResult(), [AdrAnalogItem]);
@@ -208,9 +218,9 @@ public sealed class DiscoveryResultPublisherTests
     [Trait("Requirement", "SDS-CMP-120")]
     public void Discovery_results_go_to_durable_topic_exchange_scada_device_discovery_with_routing_key_device_id()
     {
-        Assert.Equal("scada.device-discovery", MessageContracts.DeviceDiscoveryExchange);
-        Assert.Equal("topic", MessageContracts.DeviceDiscoveryExchangeType);
-        Assert.True(MessageContracts.DeviceDiscoveryExchangeDurable);
+        Assert.Equal("scada.device-discovery", BrokerContracts.DeviceDiscoveryExchange);
+        Assert.Equal("topic", BrokerContracts.DeviceDiscoveryExchangeType);
+        Assert.True(BrokerContracts.DeviceDiscoveryExchangeDurable);
         Assert.Equal("device.0f8fad5b-d9cb-469f-a165-70867728950e", MessageContracts.DeviceDiscoveryRoutingKey(DeviceId));
     }
 

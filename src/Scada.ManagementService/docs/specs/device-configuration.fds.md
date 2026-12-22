@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-CFG-09, URS-SYS-23]
 status: Draft
 owner: "@ivu"
-version: 0.8.0
+version: 0.9.0
 last_updated: 2026-12-21
 ---
 
@@ -89,9 +89,12 @@ Device, Tag, Settings, Tag address, Scan rate, Deadband, Raw and scaled ranges, 
 - **FDS-CFG-05.13** When a device configuration is deleted, the ManagementService shall allow a new device configuration to use the name of the deleted device.
 - **FDS-CFG-05.14** If a create or update request gives a device an empty name, then the ManagementService shall report a configuration error for the name.
 - **FDS-CFG-05.15** If a create or update request gives a tag an empty name, then the ManagementService shall report a configuration error for the name.
-- **FDS-CFG-05.16** The ManagementService shall check a create or update request only for present required items, non-empty names, right item types, and defined enumeration values.
+- ~~**FDS-CFG-05.16** The ManagementService shall check a create or update request only for present required items, non-empty names, right item types, and defined enumeration values.~~ Replaced by FDS-CFG-05.21 (owner decision 2026-12-22, tag name parts).
 - **FDS-CFG-05.17** If a create or update request leaves out a required item or gives it no value, then the ManagementService shall report a configuration error that a value is required.
 - **FDS-CFG-05.18** If a create or update request gives an optional item no value, then the ManagementService shall store the default value for that item.
+- **FDS-CFG-05.19** If a create or update request gives a tag a name with an empty part before, between, or after its dots, then the ManagementService shall report a configuration error for the name.
+- **FDS-CFG-05.20** When the ManagementService reports the configuration error of FDS-CFG-05.19, it shall log an entry at severity Error with the rejected tag name.
+- **FDS-CFG-05.21** The ManagementService shall check a create or update request only for present required items, non-empty names, tag names without empty parts, right item types, and defined enumeration values.
 
 ### FDS-CFG-06 Kept across a restart · from URS-CFG-09
 - **FDS-CFG-06.1** When the ManagementService restarts, it shall return every device configuration stored before the restart with unchanged items.

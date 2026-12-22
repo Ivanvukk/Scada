@@ -32,3 +32,33 @@ export interface TagDto {
   scanRate: number;
   deadband: number;
 }
+
+// SDS-UI-141 — One Interface of the discovery result of ADR-0002
+export interface DiscoveredInterface {
+  name: string;
+  identification: Record<string, unknown>;
+  placeholders: Record<string, string[]>;
+  nestedPlaceholders: Record<string, string[]>;
+  // SDS-UI-172 — Optional, a missing list counts as empty
+  variables?: DiscoveredVariable[];
+}
+
+/** A listed variable of an Interface, as in the discovery result of ADR-0002. */
+export interface DiscoveredVariable {
+  component: string;
+  name: string;
+  address: string;
+  dataType: string;
+}
+
+// SDS-UI-141 — Stored Machine description with its discovery result
+export interface MachineDescriptionDto {
+  reportTime: string;
+  content: {
+    deviceId: string;
+    timestamp: string;
+    profile: number;
+    facets: string[];
+    interfaces: DiscoveredInterface[];
+  };
+}

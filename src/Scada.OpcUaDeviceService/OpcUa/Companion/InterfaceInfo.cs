@@ -26,7 +26,21 @@ internal sealed record InterfaceInfo(
     /// <summary>The NodeVersion property of each container that has one.</summary>
     // SDS-CMP-37 — NodeVersion nodes to monitor
     internal IReadOnlyList<NodeId> NodeVersions { get; init; } = [];
+
+    /// <summary>The variables of the Variable list that the server provides below the Interface and its components.</summary>
+    // SDS-CMP-159 — Variables filled by ReadInterfaceAsync
+    internal IReadOnlyList<VariableInfo> Variables { get; init; } = [];
 }
+
+/// <summary>
+/// One variable of the Variable list found by discovery.
+/// </summary>
+/// <param name="Component">Interface name, instance BrowseName, or <c>&lt;instance&gt;/&lt;nested&gt;</c>.</param>
+/// <param name="Name">Browse path of the variable below its component, with <c>/</c> between BrowseNames.</param>
+/// <param name="Address">Browse path tag address of the variable.</param>
+/// <param name="DataType">Built-in type name, <c>Enumeration</c>, <c>Structure</c>, or <c>Array</c>.</param>
+// SDS-CMP-159, SDS-CMP-160, SDS-CMP-166 — Record of one listed variable
+internal sealed record VariableInfo(string Component, string Name, string Address, string DataType);
 
 /// <summary>
 /// Result of one discovery: the facets of the server and its Interfaces.

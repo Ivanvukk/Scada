@@ -11,6 +11,7 @@ namespace Scada.OpcUaDeviceService.OpcUa.Companion;
 /// <param name="IdentificationProperties">Browse names of the identification properties.</param>
 /// <param name="Containers">Placeholder containers of an Interface.</param>
 /// <param name="Facets">Facet profile URIs of the profile, as the server lists them in ServerProfileArray.</param>
+/// <param name="VariableNamespaces">Namespace URIs whose variables below an Interface and its components discovery lists.</param>
 /// <param name="EventTypes">Event types whose events, and those of their subtypes, are requested from each Interface.</param>
 // SDS-CMP-03 — Names of one companion specification
 internal sealed record CompanionProfile(
@@ -20,6 +21,8 @@ internal sealed record CompanionProfile(
     IReadOnlyList<(string? NamespaceUri, string Name)> IdentificationProperties,
     IReadOnlyList<PlaceholderContainer> Containers,
     IReadOnlyList<string> Facets,
+    // SDS-CMP-155 — Namespaces of the Variable list
+    IReadOnlyList<string> VariableNamespaces,
     // SDS-CMP-59 — Event types of the profile
     IReadOnlyList<ExpandedNodeId> EventTypes);
 

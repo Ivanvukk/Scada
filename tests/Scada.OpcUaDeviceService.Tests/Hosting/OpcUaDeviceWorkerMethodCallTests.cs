@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Scada.Domain.Devices;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.Calling;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Hosting;

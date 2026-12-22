@@ -1,4 +1,5 @@
 using Scada.Domain.Devices;
+using Scada.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
 
@@ -170,6 +171,28 @@ public sealed class OpcUaSettingsTests
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-03.18")]
+    [Trait("Requirement", "FDS-CMP-03.19")]
+    [Trait("Requirement", "SDS-CMP-173")]
+    public void Omitted_reconnect_on_failed_discovery_is_on()
+    {
+        Assert.True(FromJson("""{ "EndpointUrl": "opc.tcp://plc01:4840" }""").ReconnectOnFailedDiscovery);
+        Assert.True(new OpcUaSettings().ReconnectOnFailedDiscovery);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [Trait("Requirement", "FDS-CMP-03.18")]
+    [Trait("Requirement", "SDS-CMP-173")]
+    public void Reconnect_on_failed_discovery_is_read_from_its_settings_key(string value, bool expected)
+    {
+        var settings = FromJson($$"""{ "EndpointUrl": "opc.tcp://plc01:4840", "reconnectOnFailedDiscovery": {{value}} }""");
+
+        Assert.Equal(expected, settings.ReconnectOnFailedDiscovery);
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-OPC-03.1")]
     [Trait("Requirement", "SDS-OPC-16")]
     public void Omitted_reconnect_period_is_5000_ms()
@@ -214,4 +237,5 @@ public sealed class OpcUaSettingsTests
 
         Assert.Equal(OpcUaSecurityPolicy.Basic256, settings.SecurityPolicy);
     }
+
 }

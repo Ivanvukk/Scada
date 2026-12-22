@@ -314,4 +314,15 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 28, Level = LogLevel.Warning,
         Message = "Call of method {MethodName} of object {ObjectPath} of {InterfaceName} on device {DeviceName} returned {StatusCode} after the reply deadline, outcome unknown was replied")]
     public static partial void LateCallResult(ILogger logger, string deviceName, string interfaceName, string objectPath, string methodName, Opc.Ua.StatusCode statusCode);
+
+    /// <summary>
+    /// Logs a listed variable left out of discovery because its DataType or ValueRank read was Bad.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="browsePath">Browse path of the variable below its component.</param>
+    // SDS-CMP-170 — Warning for an unreadable variable data type
+    [LoggerMessage(EventId = 31, Level = LogLevel.Warning,
+        Message = "Variable {BrowsePath} of device {DeviceName} left out of discovery because its data type could not be read")]
+    public static partial void VariableDataTypeUnreadable(ILogger logger, string deviceName, string browsePath);
 }
