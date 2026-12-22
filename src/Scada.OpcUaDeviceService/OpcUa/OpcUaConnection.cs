@@ -68,6 +68,10 @@ internal sealed class OpcUaConnection(
     // SDS-OPC-114, SDS-OPC-372 — Output data types of the session's monitored tags
     public IReadOnlyDictionary<Guid, BuiltInType> OutputDataTypes => Volatile.Read(ref _tags)?.OutputDataTypes ?? ReadOnlyDictionary<Guid, BuiltInType>.Empty;
 
+    /// <inheritdoc />
+    // SDS-CMP-72 — Session for the method call
+    public ISession? Session => Volatile.Read(ref _session);
+
     /// <summary>
     /// The subscription of the open session, or <c>null</c> before a connect and after a close, for the component tests.
     /// </summary>

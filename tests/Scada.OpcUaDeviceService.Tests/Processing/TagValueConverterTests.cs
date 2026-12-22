@@ -275,6 +275,54 @@ public sealed class TagValueConverterTests
         Assert.Equal("[{\"On\":true},{\"On\":false}]", ConvertToJson(new Variant(pumps)).ToJsonString());
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.1")]
+    [Trait("Requirement", "SDS-OPC-382")]
+    public void Scalar_byte_string_is_published_as_a_base64_string()
+    {
+        Assert.True(TagValueConverter.TryConvert(Variant.From(ByteString.From([0x89, 0x50, 0x4E, 0x47])), DataType.String, out var result));
+
+        Assert.Equal("iVBORw==", result);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.17")]
+    [Trait("Requirement", "SDS-OPC-382")]
+    [Trait("Requirement", "SDS-OPC-319")]
+    public void Array_of_byte_strings_is_a_json_array_of_base64_strings()
+    {
+        var json = ConvertToJson(Variant.From(new ArrayOf<ByteString>(new[] { ByteString.From([0x89, 0x50, 0x4E, 0x47]), ByteString.From([0x01]) })));
+
+        Assert.Equal("[\"iVBORw==\",\"AQ==\"]", json.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-382")]
+    [Trait("Requirement", "SDS-OPC-320")]
+    public void Byte_string_field_of_a_structure_is_a_base64_string()
+    {
+        var structure = new FakeStructure(("Id", new Variant(1)), ("Image", Variant.From(ByteString.From([0x89, 0x50, 0x4E, 0x47]))));
+
+        var json = ConvertToJson(new Variant(structure.ToExtensionObject()));
+
+        Assert.Equal("{\"Id\":1,\"Image\":\"iVBORw==\"}", json.ToJsonString());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-OPC-14.18")]
+    [Trait("Requirement", "SDS-OPC-382")]
+    [Trait("Requirement", "SDS-OPC-343")]
+    public void Byte_string_field_of_a_standard_structure_is_a_base64_string()
+    {
+        var optionSet = new OptionSet { Value = ByteString.From([0x89, 0x50, 0x4E, 0x47]), ValidBits = ByteString.From([0x01]) };
+
+        var json = Assert.IsType<JsonObject>(ConvertToJson(new Variant(new ExtensionObject(optionSet))));
+
+        Assert.Equal("iVBORw==", json["Value"]!.GetValue<string>());
+        Assert.Equal("AQ==", json["ValidBits"]!.GetValue<string>());
+    }
+
     private static Argument NewArgument(string name) => new()
     {
         Name = name,

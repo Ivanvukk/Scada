@@ -79,7 +79,15 @@ Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3
 - Reader: none yet. A separate listener stores events later (FDS-EMAP Q-07).
 - Delivery: transient (delivery mode 1). A message is dropped while the broker is unavailable (FDS-CMP-05.7), as tag values are.
 
-A write is never repeated (FDS-OPC-16.12, ADR-0001): the device service acknowledges a write request on receipt, before it writes, so the broker never redelivers it.
+**`scada.device.{deviceId}.call`**: method call requests to one device service (amendment 13)
+
+- Kind: queue, non-durable and exclusive.
+- Declared by: the device service it belongs to.
+- Sent through: the default exchange.
+- Messages: `MethodCallRequest`. The reply, `MethodCallResponse`, goes to the request's `reply-to`.
+- Reader: that device service only.
+
+A write is never repeated (FDS-OPC-16.12, ADR-0001): the device service acknowledges a write request on receipt, before it writes, so the broker never redelivers it. A method call is handled the same way (FDS-CMP-07.10).
 
 Why tag values and device state are transient: only the current value matters, and nothing is buffered while the broker is down (FDS-OPC-15.8). A value kept on disk across a broker restart would be stale when it arrives. Writing about 10,000 messages per second to disk (FDS-OPC-22.6) would also make the broker's disk the bottleneck and endanger the 100 ms publish limit (FDS-OPC-22.4). The exchanges stay durable: that keeps only their definition and bindings across a restart and costs nothing per message.
 
@@ -183,6 +191,24 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 
 `statusCode` is the OPC UA status code from the server when `result` is ServerStatus. Otherwise it is `null`. `reason` is set only when `result` is Rejected.
 
+**`MethodCallRequest`** on `scada.device.{deviceId}.call`, from TagService (FDS-CMP-07.9, amendment 13):
+
+```json
+{ "interfaceName": "IMM_Acme_12345", "objectPath": "Jobs", "methodName": "StartJob", "inputs": ["JOB-42", 3], "requestTimestamp": "2026-12-21T09:30:00.000Z" }
+```
+
+- `objectPath` is the browse path of the object under the Interface, `/`-separated, and empty for the Interface itself. `methodName` is the BrowseName of the method.
+- `inputs` holds one JSON value per input argument, in order, in the shapes the service publishes (FDS-CMP-07.2).
+- `requestTimestamp` is informational and not checked in phase 3.
+
+**`MethodCallResponse`** to `reply-to`, with the request's `correlation-id`, within the reply deadline of 5000 ms (FDS-CMP-07.5):
+
+```json
+{ "result": 0, "statusCode": 0, "reason": null, "outputs": [true] }
+```
+
+`statusCode` and `outputs` are set only when `result` is ServerStatus, otherwise they are `null`. `reason` is set only when `result` is Rejected.
+
 ### 4. Enum values on the wire
 
 - **`Quality`:** Good 0, Bad 1, Uncertain 2.
@@ -190,6 +216,8 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 
 Value 3 (Reconnecting) is reserved and no longer sent (amended 2026-12-16, see point 7 below).
 - **`WriteResult`:** ServerStatus 0, Rejected 1, OutcomeUnknown 2.
+- **`MethodCallResult`:** ServerStatus 0, Rejected 1, OutcomeUnknown 2 (amendment 13).
+- **`MethodCallRejectReason`:** NotConnected 0, FacetMissing 1 (reserved, phase 4), UnknownMethod 2, ConversionFailed 3 (amendment 13).
 - **`InterfaceProfile`:** None 0, Euromap77 1 (amendment 11). A new profile gets the next number.
 - **`WriteRejectReason`:** UnknownTag 0, TagDisabled 1, InputTag 2, ReadOnly 3, NotConnected 4, RequestTooOld 5, ConversionFailed 6, OutOfRange 7, Timeout 8.
 
@@ -224,6 +252,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 11. **Amendment 2026-12-21, owner decision:** the `DiscoveryResultMessage` body is generic for every companion profile, replacing the body of amendment 10 before any reader existed (architecture review A1): `profile` as `InterfaceProfile`, `facets` as a list of facet profile URIs, `interfaces` with `identification`, `placeholders`, and `nestedPlaceholders` keyed by container BrowseName. Container keys are data, so they keep the server's spelling and are not camelCased.
 
 12. **Amendment 2026-12-21, owner decision:** exchange `scada.device-events` and the `EventMessage` body above, the minimum for phase 2 (euromap77 SDS Q-10, event part). Routing key `device.{deviceId}` as on the other device exchanges. Event-type-specific fields and condition states are not in the body yet and come in a later amendment.
+
+13. **Amendment 2026-12-21, owner decision:** queue `scada.device.{deviceId}.call` and the `MethodCallRequest` and `MethodCallResponse` bodies above, mirroring the write path, for phase 3 method calls (companion-interfaces SDS-CMP-70 to 86).
 
 ## Consequences
 

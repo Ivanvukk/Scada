@@ -300,4 +300,18 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 27, Level = LogLevel.Error,
         Message = "Discovery of the companion interfaces failed for device {DeviceName}")]
     public static partial void DiscoveryFailed(ILogger logger, Exception exception, string deviceName);
+
+    /// <summary>
+    /// Logs a server method call result that arrived after the call cutoff had replied outcome unknown.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="interfaceName">Interface named in the request.</param>
+    /// <param name="objectPath">Object path named in the request.</param>
+    /// <param name="methodName">Method named in the request.</param>
+    /// <param name="statusCode">Status code the server returned.</param>
+    // SDS-CMP-143 — Warning for a late method call result
+    [LoggerMessage(EventId = 28, Level = LogLevel.Warning,
+        Message = "Call of method {MethodName} of object {ObjectPath} of {InterfaceName} on device {DeviceName} returned {StatusCode} after the reply deadline, outcome unknown was replied")]
+    public static partial void LateCallResult(ILogger logger, string deviceName, string interfaceName, string objectPath, string methodName, Opc.Ua.StatusCode statusCode);
 }

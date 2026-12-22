@@ -16,7 +16,7 @@ internal static class NodeReader
     /// <param name="views">View services of the current session.</param>
     /// <param name="namespaceUris">Namespace table of the current session.</param>
     /// <param name="immName">IMM name of the address.</param>
-    /// <param name="elements">Elements of the address.</param>
+    /// <param name="elements">Elements of the address. No element leads to the IMM interface itself.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The node id, or <see cref="NodeId.Null"/> when the path does not lead to exactly one node.</returns>
     // SDS-CMP-20 — Browse path resolved from the IMM interface
@@ -54,7 +54,18 @@ internal static class NodeReader
             }
         }
 
-        if (imm is null || TagAddressResolver.BuildRelativePath(elements, namespaceUris, imm.BrowseName.NamespaceIndex) is not { } relativePath)
+        if (imm is null)
+        {
+            return NodeId.Null;
+        }
+
+        // SDS-CMP-72 — No element: the Interface itself is the object
+        if (elements.Count == 0)
+        {
+            return ExpandedNodeId.ToNodeId(imm.NodeId, namespaceUris);
+        }
+
+        if (TagAddressResolver.BuildRelativePath(elements, namespaceUris, imm.BrowseName.NamespaceIndex) is not { } relativePath)
         {
             return NodeId.Null;
         }
@@ -210,8 +221,12 @@ internal static class NodeReader
 
     private static readonly IReadOnlyDictionary<long, string> NoNames = new Dictionary<long, string>();
 
-    // SDS-CMP-47, SDS-CMP-50 — Property of a variable by its standard BrowseName
-    private static async Task<Variant> ReadPropertyAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
+    /// <summary>
+    /// Reads the value of a property of a node by its standard BrowseName.
+    /// </summary>
+    /// <returns>The value, or <see cref="Variant.Null"/> when the property is missing or Bad.</returns>
+    // SDS-CMP-47, SDS-CMP-50, SDS-CMP-74 — Property of a node by its standard BrowseName
+    internal static async Task<Variant> ReadPropertyAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
         NamespaceTable namespaceUris, NodeId nodeId, string browseName, CancellationToken cancellationToken)
     {
         var path = PropertyPath(nodeId, browseName);

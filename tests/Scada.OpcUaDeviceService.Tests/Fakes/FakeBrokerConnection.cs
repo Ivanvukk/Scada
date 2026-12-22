@@ -8,7 +8,7 @@ using RabbitMQ.Client.Exceptions;
 namespace Scada.OpcUaDeviceService.Tests.Fakes;
 
 /// <summary>
-/// Broker connection fake for the write request consumer: queue declares fail or succeed as the test sets them up,
+/// Broker connection fake for the request consumers: queue declares fail or succeed as the test sets them up,
 /// and the test raises the connection's recovery and shutdown events.
 /// </summary>
 internal sealed class FakeBrokerConnection
@@ -40,6 +40,29 @@ internal sealed class FakeBrokerConnection
 
     public int Consumes => Volatile.Read(ref _consumes);
 
+    /// <summary>Every queue declare with its flags, in call order.</summary>
+    public ConcurrentQueue<(string Queue, bool Durable, bool Exclusive)> DeclaredQueues { get; } = new();
+
+    /// <summary>Every acknowledgement: delivery tag and the multiple flag.</summary>
+    public ConcurrentQueue<(ulong DeliveryTag, bool Multiple)> Acks { get; } = new();
+
+    /// <summary>Number of negative acknowledgements and rejections.</summary>
+    public int Nacks;
+
+    /// <summary>Every publish: routing key, correlation id, and body.</summary>
+    public ConcurrentQueue<(string RoutingKey, string? CorrelationId, byte[] Body)> Publishes { get; } = new();
+
+    /// <summary>The consumer of the last BasicConsume, to deliver messages to.</summary>
+    public IAsyncBasicConsumer? Consumer { get; private set; }
+
+    /// <summary>Number of connection closes.</summary>
+    public int ConnectionCloses;
+
+    /// <summary>Delivers one message to <see cref="Consumer"/>, as the broker does.</summary>
+    public Task DeliverAsync(ulong deliveryTag, string? replyTo, string? correlationId, byte[] body)
+        => Consumer!.HandleBasicDeliverAsync("consumer-tag", deliveryTag, false, string.Empty, "queue",
+            new BasicProperties { ReplyTo = replyTo, CorrelationId = correlationId }, body);
+
     /// <summary>Opens the connection, as the consumer's connect delegate.</summary>
     public Task<IConnection> ConnectAsync(CancellationToken cancellationToken)
     {
@@ -51,7 +74,7 @@ internal sealed class FakeBrokerConnection
     public static OperationInterruptedException ResourceLocked()
         => new(new ShutdownEventArgs(ShutdownInitiator.Peer, Constants.ResourceLocked, "RESOURCE_LOCKED - cannot obtain exclusive access to locked queue"));
 
-    /// <summary>Waits for the next call named <paramref name="name"/>: <c>declare</c> or <c>consume</c>.</summary>
+    /// <summary>Waits for the next call named <paramref name="name"/>: <c>declare</c>, <c>consume</c>, <c>publish</c>, or <c>close</c>.</summary>
     public async Task NextAsync(string name)
     {
         while (await _calls.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)) != name)
@@ -78,6 +101,10 @@ internal sealed class FakeBrokerConnection
                 return null;
             case nameof(IConnection.CreateChannelAsync):
                 return Task.FromResult(new FakeChannel(this).Channel);
+            case nameof(IConnection.CloseAsync):
+                Interlocked.Increment(ref ConnectionCloses);
+                _calls.Writer.TryWrite("close");
+                return null;
             default:
                 return null;
         }
@@ -112,14 +139,26 @@ internal sealed class FakeBrokerConnection
                         return Task.FromException<QueueDeclareOk>(failure);
                     }
 
+                    _connection.DeclaredQueues.Enqueue(((string)args[0]!, (bool)args[1]!, (bool)args[2]!));
                     _connection._calls.Writer.TryWrite("declare");
                     return Task.FromResult(new QueueDeclareOk((string)args[0]!, 0, 0));
                 case nameof(IChannel.BasicConsumeAsync):
+                    _connection.Consumer = args.OfType<IAsyncBasicConsumer>().Single();
                     Interlocked.Increment(ref _connection._consumes);
                     _connection._calls.Writer.TryWrite("consume");
                     return Task.FromResult("consumer-tag");
                 case nameof(IChannel.CloseAsync):
                     _open = false;
+                    return null;
+                case nameof(IChannel.BasicAckAsync):
+                    _connection.Acks.Enqueue(((ulong)args[0]!, (bool)args[1]!));
+                    return null;
+                case nameof(IChannel.BasicNackAsync) or nameof(IChannel.BasicRejectAsync):
+                    Interlocked.Increment(ref _connection.Nacks);
+                    return null;
+                case nameof(IChannel.BasicPublishAsync):
+                    _connection.Publishes.Enqueue(((string)args[1]!, ((IReadOnlyBasicProperties)args[3]!).CorrelationId, ((ReadOnlyMemory<byte>)args[4]!).ToArray()));
+                    _connection._calls.Writer.TryWrite("publish");
                     return null;
                 default:
                     return null;
