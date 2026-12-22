@@ -72,6 +72,8 @@ Two features wait on this contract: the device state message (FDS-OPC-18.2, 18.3
 
 **`scada.device-events`**: events and conditions from device services with an interface profile other than None (amendment 12)
 
+> **Removed by amendment 15 ([ADR-0004](0004-event-store-and-event-sourced-alarms.md)):** device services write events and alarm events to their databases instead. Kept here as history.
+
 - Kind: topic exchange, durable.
 - Declared by: the publishing device service.
 - Routing key: `device.{deviceId}`.
@@ -159,6 +161,8 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 - `analogItems` lists each active tag whose node is an analog item, with its EngineeringUnits and EURange. `engineeringUnits` or `euRange` is `null` when the server does not provide it.
 
 **`EventMessage`** on `scada.device-events`: one event or condition received from an Interface (FDS-CMP-05.3, 05.4, 06.2, amendment 12).
+
+> **Removed by amendment 15 ([ADR-0004](0004-event-store-and-event-sourced-alarms.md)):** device services write events and alarm events to their databases instead. Kept here as history.
 
 ```json
 {
@@ -262,6 +266,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 13. **Amendment 2026-12-21, owner decision:** queue `scada.device.{deviceId}.call` and the `MethodCallRequest` and `MethodCallResponse` bodies above, mirroring the write path, for phase 3 method calls (companion-interfaces SDS-CMP-70 to 86).
 
 14. **Amendment 2026-12-22, owner decision:** the ManagementService queue on `scada.device-discovery` and `variables` in each Interface of `DiscoveryResultMessage` (additive under rule 1.2) (machine-description and companion-interfaces SDS). The `Discover` command and the settings key `automaticDiscovery` were dropped before release (owner decision 2026-12-22: discovery is always automatic). The settings key `reconnectOnFailedDiscovery` was added (owner decision 2026-12-22).
+
+15. **Amendment 2026-12-22, owner decision:** the exchange `scada.device-events` and the `EventMessage` body are removed. Device services write events to the event store and alarm changes to the alarm database ([ADR-0004](0004-event-store-and-event-sourced-alarms.md)).
 
 ## Consequences
 

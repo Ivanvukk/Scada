@@ -1,0 +1,15 @@
+<!-- SDS-EVT-23 — Shared event store library for device services -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SDS-EVT-30 — Npgsql of the ManagementService version -->
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+  </ItemGroup>
+
+</Project>

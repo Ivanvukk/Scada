@@ -37,6 +37,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Scada.Domain\Scada.Domain.csproj" />
+    <!-- SDS-CMP-191 — Event store writer and records -->
+    <ProjectReference Include="..\Scada.EventStore\Scada.EventStore.csproj" />
     <!-- SDS-OPC-339 — Probe published next to the service, so it is in the image -->
     <ProjectReference Include="..\Scada.HealthProbe\Scada.HealthProbe.csproj" />
     <ProjectReference Include="..\Scada.Messaging\Scada.Messaging.csproj" />

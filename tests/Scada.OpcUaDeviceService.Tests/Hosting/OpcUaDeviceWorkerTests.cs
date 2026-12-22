@@ -14,6 +14,7 @@ using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Tests.Fakes;
 
@@ -31,12 +32,14 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
     private readonly Channel<DeviceCommand> _commands = Channel.CreateUnbounded<DeviceCommand>();
     private readonly ConcurrentQueue<FakeOpcUaConnection> _connections = new();
     private readonly TagValuePipeline _pipeline;
+    private readonly EventQueue _eventQueue;
     private OpcUaDeviceWorker? _worker;
 
     public OpcUaDeviceWorkerTests()
     {
         _pipeline = new TagValuePipeline(_publisher, new DeadbandFilter(), _time, Options.Create(new PublishingOptions()),
             FakeMeterFactory.Metrics(), NullLogger<TagValuePipeline>.Instance);
+        _eventQueue = new EventQueue(new FakeEventStoreWriter(), Options.Create(new PublishingOptions()), _time, NullLogger<EventQueue>.Instance);
         _publisher.RaiseBrokerAvailable();
     }
 
@@ -57,7 +60,7 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
                 _connections.Enqueue(connection);
                 return connection;
             },
-            _commands, _time, _log);
+            _commands, _time, _log, eventQueue: _eventQueue);
         await _worker.StartAsync(CancellationToken.None);
         return _worker;
     }
@@ -155,6 +158,20 @@ public sealed class OpcUaDeviceWorkerTests : IAsyncDisposable
         Assert.Equal(1, _config.LoadCount);
         Assert.Equal([input.Id, output.Id], LastConnection.ConnectedTags!.Select(t => t.Id));
         Assert.Equal("PLC_1", _pipeline.DeviceName);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.17")]
+    [Trait("Requirement", "SDS-CMP-194")]
+    [Trait("Requirement", "SDS-CMP-188")]
+    public async Task Configuration_load_sets_the_device_name_of_the_event_queue()
+    {
+        _config.Configuration = new DeviceConfiguration(FakeDeviceConfigurationProvider.ValidDevice(), [FakeDeviceConfigurationProvider.ActiveTag()]);
+
+        await StartAsync();
+        await EventuallyState(DeviceState.Connected);
+
+        Assert.Equal("PLC_1", _eventQueue.DeviceName);
     }
 
     [Fact]

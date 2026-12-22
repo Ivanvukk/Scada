@@ -1,0 +1,23 @@
+<!-- SDS-EVT-34, SDS-EVT-36 — Web SDK host on net10.0 -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SDS-EVT-04 — Numbered schema scripts embedded in the assembly -->
+    <EmbeddedResource Include="Schema\*.sql" LogicalName="Scada.EventService.Schema.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scada.EventService.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Scada.EventStore\Scada.EventStore.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -5,6 +5,8 @@ using Opc.Ua;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
+using Npgsql;
+using Scada.EventStore;
 using Scada.Messaging;
 using Scada.OpcUaDeviceService.Calling;
 using Scada.OpcUaDeviceService.Configuration;
@@ -12,6 +14,7 @@ using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Writing;
 
@@ -26,6 +29,12 @@ public static class OpcUaDeviceServiceHost
     /// Name of the OpenTelemetry resource attribute that carries the device id.
     /// </summary>
     public const string DeviceIdAttribute = "scada.device.id";
+
+    /// <summary>
+    /// Name of the event store connection string under <c>ConnectionStrings</c>.
+    /// </summary>
+    // SDS-CMP-189 — Connection string name EventStore
+    public const string EventStoreConnectionName = "EventStore";
 
     /// <summary>
     /// Creates the web application builder with every service of the device service registered.
@@ -92,11 +101,15 @@ public static class OpcUaDeviceServiceHost
         // SDS-OPC-376 — Connections get the publish delegate, not the publisher
         builder.Services.AddSingleton<PublishDiscoveryResult>(sp => sp.GetRequiredService<DiscoveryResultPublisher>().PublishAsync);
 
-        // SDS-CMP-126 — Event message publisher for the companion sessions
-        builder.Services.AddSingleton<EventMessagePublisher>();
-        builder.Services.AddHostedService(sp => sp.GetRequiredService<EventMessagePublisher>());
-        // SDS-CMP-130 — Connections get the event publish delegate, not the publisher
-        builder.Services.AddSingleton<PublishEvent>(sp => sp.GetRequiredService<EventMessagePublisher>().PublishAsync);
+        // SDS-CMP-189 — Event store writer on ConnectionStrings:EventStore from environment or user secrets
+        builder.Services.AddSingleton(sp => NpgsqlDataSource.Create(
+            sp.GetRequiredService<IConfiguration>().GetConnectionString(EventStoreConnectionName) ?? string.Empty));
+        builder.Services.AddSingleton<IEventStoreWriter, NpgsqlEventStoreWriter>();
+        // SDS-CMP-194, SDS-CMP-190 — Event queue singleton replaces the broker publisher
+        builder.Services.AddSingleton<EventQueue>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<EventQueue>());
+        // SDS-CMP-137 — Connections get the event delegate, not the queue
+        builder.Services.AddSingleton<PublishEvent>(sp => sp.GetRequiredService<EventQueue>().EnqueueAsync);
 
         // SDS-OPC-91 — Pipeline with its value and Bad readers
         builder.Services.AddSingleton<TagValuePipeline>();
@@ -159,6 +172,12 @@ public static class OpcUaDeviceServiceHost
     /// <returns>The application, ready to run.</returns>
     public static WebApplication Build(WebApplicationBuilder builder)
     {
+        // SDS-CMP-193 — Connection string ConnectionStrings:EventStore is required at start-up
+        if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString(EventStoreConnectionName)))
+        {
+            throw new InvalidOperationException($"ConnectionStrings:{EventStoreConnectionName} is not set.");
+        }
+
         var app = builder.Build();
         // SDS-OPC-143 — Map /health/live and /health/ready
         app.MapHealthEndpoints();

@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md, companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.15.2
+version: 0.15.3
 last_updated: 2026-12-22
 ---
 
@@ -209,7 +209,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 - ~~**SDS-EMAP-32**~~ Moved to SDS-CMP-121, 122 and 124 (owner decision 2026-12-21, architecture review A1).
 - ~~**SDS-EMAP-153**~~ Struck: facets are URIs on the wire, no facet booleans (owner decision 2026-12-21, architecture review A1).
 - ~~**SDS-EMAP-125**~~ Moved to SDS-CMP-123 (owner decision 2026-12-21, architecture review A1).
-- **SDS-EMAP-102** (FDS-CMP-05.3, 06.2) [phase 2] `Messaging/MessageContracts.cs` shall hold the exchange `scada.device-events` and the record `EventMessage`, serialised with `MessageSerializer.Options` (see Q-10).
+- ~~**SDS-EMAP-102**~~ Replaced by SDS-CMP-190 (owner decision 2026-12-22, ADR-0004).
 - **SDS-EMAP-103** (FDS-CMP-07.9) [phase 3] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.call` and the records `MethodCallRequest` and `MethodCallResponse`, serialised with `MessageSerializer.Options` (see Q-10).
 - **SDS-EMAP-104** (FDS-CMP-08.1) [on hold] `Messaging/MessageContracts.cs` shall hold the queue `scada.device.{Device:Id}.file` and the records `FileTransferRequest` and `FileTransferResponse`, serialised with `MessageSerializer.Options` (see Q-10).
 
@@ -271,3 +271,4 @@ The `DiscoveryResultMessage` body is generic and designed in SDS-CMP-120 to 124.
 - 0.1.1 2026-12-16 @ivu — NodeSet and SDK check by the main session: Q-01 and Q-11 resolved, Q-13 added (no watchdog time variable).
 - 0.1.0 2026-12-16 @ivu — Initial draft: SDS-EMAP-01 … 98 for FDS 0.6.0, Q-01 … Q-12.
 - 0.15.1 2026-12-22 @ivu — Q-14 resolved by the owner.
+- 0.15.3 2026-12-22 @ivu — Owner decision (ADR-0004): 102 struck, replaced by SDS-CMP-190.

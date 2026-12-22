@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.11.0
+version: 0.13.0
 last_updated: 2026-12-22
 ---
 
@@ -29,6 +29,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **InterfaceWatchdog** [PROPOSED]**:** the timer of one Interface that resets the watchdog of the server.
 - **ValueKind** [PROPOSED]**:** the per-tag record of which converter (`ValueKindType`) and which names a tag uses, read once per tag by `AddTagAsync`.
 - **ValueKindType** [PROPOSED]**:** the enum of the converter kinds in `Processing/ValueKind.cs`.
+- **EventQueue** [PROPOSED]**:** the per-device class in `OpcUa/Companion/EventQueue.cs` that holds the bounded channel of `EventRecord` and the loop that writes it to the Event store.
 - **Call cutoff:** 4500 ms after the receipt of a method call request, as the write cutoff of SDS-OPC-117.
 
 ## Design
@@ -168,30 +169,51 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 
 - **SDS-CMP-58** (FDS-CMP-05.1) `CompanionSession` shall add one monitored item per Interface on the EventNotifier attribute, with an `EventFilter`, to the `ISubscription` of SDS-OPC-66.
 - **SDS-CMP-59** (FDS-CMP-05.2) `EventFilterFactory` [PROPOSED] shall add one `FilterOperator.OfType` element per event type of `CompanionProfile.EventTypes`, chained pairwise with `FilterOperator.Or`.
-- **SDS-CMP-60** (FDS-CMP-05.10) `EventFilterFactory` shall add a `SimpleAttributeOperand` select clause for each of EventId, EventType, Time, Severity, Message, and SourceName of BaseEventType.
-- **SDS-CMP-61** (FDS-CMP-05.3) [deferred] `EventFilterFactory` shall add select clauses for the fields of each event type of the profile and of each subtype found by discovery.
+- **SDS-CMP-60** (FDS-CMP-05.13) `EventFilterFactory` shall add a `SimpleAttributeOperand` select clause for each of EventId, EventType, Time, Severity, Message, and SourceName of BaseEventType.
+- ~~**SDS-CMP-61**~~ Replaced by SDS-CMP-178 (owner decision 2026-12-22, ADR-0004), deferred select clauses of subtype fields dropped.
 - **SDS-CMP-62** (FDS-CMP-06.1) `EventFilterFactory` shall select the `NodeId` attribute of the condition instance, so a condition refresh and later updates name the same Condition.
-- **SDS-CMP-63** (FDS-CMP-05.3, 06.2) `OnEventDataNotificationAsync` shall map each event of a requested type to one `EventMessage` [PROPOSED] and ignore every other event type, such as RefreshStartEventType.
+- ~~**SDS-CMP-63**~~ Replaced by SDS-CMP-177 (owner decision 2026-12-22, ADR-0004).
 - ~~**SDS-CMP-64**~~ Replaced by SDS-CMP-125 (owner decision 2026-12-21, phase 2 minimum).
 - ~~**SDS-CMP-65**~~ Replaced by SDS-CMP-126 (owner decision 2026-12-21, phase 2 minimum).
-- **SDS-CMP-66** (FDS-CMP-05.7) `EventMessagePublisher` shall publish with delivery mode 1 and drop the message while the broker connection is down, as the tag value publisher does.
+- ~~**SDS-CMP-66**~~ Replaced by SDS-CMP-184 (owner decision 2026-12-22, ADR-0004).
 - **SDS-CMP-67** (FDS-CMP-05.5) `CompanionSession` shall add the event items again in each `ConnectAsync` on the new session and keep none across sessions.
 - ~~**SDS-CMP-68**~~ Replaced by SDS-CMP-127 (owner decision 2026-12-21, phase 2 minimum).
 - **SDS-CMP-69** (FDS-CMP-06.1) After the event items of a session are `Created`, `CompanionSession` shall call `ISubscription.ConditionRefreshAsync`, which calls ConditionType.ConditionRefresh for each server subscription.
 - **SDS-CMP-136** (FDS-CMP-06.1) `CompanionSession` shall check that the event items are `Created` in `OnSubscriptionStateChangedAsync` (Created or Modified) and once right after it adds them.
-- **SDS-CMP-125** (FDS-CMP-05.10, 06.2) `EventMessage` [PROPOSED] in `Messaging/MessageContracts.cs` shall have the fields `DeviceId`, `InterfaceName`, `EventId` (Base64), `EventType` (`nsu=` string), `EventTypeName`, `Time`, `Severity`, `Message`, `SourceName`, and `ConditionId` of ADR-0002 amendment 12.
-- **SDS-CMP-126** (FDS-CMP-05.3, 06.2) `EventMessagePublisher` [PROPOSED] in `Messaging/` shall use `BrokerConnection` to publish each `EventMessage` to topic exchange `scada.device-events` with routing key `device.{deviceId}`.
+- ~~**SDS-CMP-125**~~ Replaced by SDS-CMP-178 (owner decision 2026-12-22, ADR-0004).
+- ~~**SDS-CMP-126**~~ Replaced by SDS-CMP-183 (owner decision 2026-12-22, ADR-0004).
 - **SDS-CMP-127** (FDS-CMP-05.8) If an event item is not `Created` after `CompanionSession` adds it, then `OpcUaLog.EventItemRejected` shall log an Error with `{DeviceName}`, Interface name, and `{StatusCode}` before the connection ends (SDS-CMP-131).
 - ~~**SDS-CMP-128**~~ Replaced by SDS-CMP-132 and 133 (owner decision 2026-12-21, servers without condition refresh).
 - **SDS-CMP-132** (FDS-CMP-06.4) If ConditionRefresh of SDS-CMP-69 fails with BadNotSupported, BadNotImplemented, BadMethodInvalid, or BadNodeIdUnknown, then `OpcUaLog.ConditionRefreshNotSupported` shall log a Warning with `{DeviceName}` and `{StatusCode}`, and the session continues.
 - **SDS-CMP-133** (FDS-CMP-06.5) If ConditionRefresh of SDS-CMP-69 fails with any other status or exception, then `CompanionSession` shall log an Error with `{DeviceName}` and `{StatusCode}` before the connection ends as SDS-CMP-131 states.
 - **SDS-CMP-131** (FDS-CMP-05.8, 06.5) Because event items are added after the first discovery, outside `ConnectAsync`, a failure of SDS-CMP-127 or 133 shall complete `OpcUaConnection.Completion` as a lost connection does (SDS-OPC-42).
-- **SDS-CMP-129** (FDS-CMP-05.9) `OnEventDataNotificationAsync` shall wrap the mapping and publishing of each event in try/catch, log an Error with `OpcUaLog.EventDropped` [PROPOSED], and drop that event without throwing.
-- **SDS-CMP-130** (FDS-CMP-05.1, 05.3) `CompanionSession` shall add the event items where it adds the model change items, on the existing `ISubscription`.
-- **SDS-CMP-137** (FDS-CMP-05.3, 05.8) `CompanionSession` shall receive a `PublishEvent` delegate and an `onFailed` callback, like the discovery publish callback of SDS-OPC-376.
+- **SDS-CMP-129** (FDS-CMP-05.9) `OnEventDataNotificationAsync` shall wrap the mapping and queueing of each event in try/catch, log an Error with `OpcUaLog.EventDropped` [PROPOSED], and drop that event without throwing.
+- **SDS-CMP-130** (FDS-CMP-05.1) `CompanionSession` shall add the event items where it adds the model change items, on the existing `ISubscription`.
+- **SDS-CMP-137** (FDS-CMP-05.8, 05.12) `CompanionSession` shall receive a `PublishEvent` delegate and an `onFailed` callback, like the discovery publish callback of SDS-OPC-376.
 - **SDS-CMP-138** (FDS-CMP-05.8) A client-side refusal of an event item shall be logged by SDS-CMP-127 with `StatusCodes.Bad` as its status.
-- **SDS-CMP-134** (FDS-CMP-05.11) `CompanionSession` shall queue received events in arrival order on one unbounded `Channel<T>`, read by one task, and complete the channel when the session ends.
-- **SDS-CMP-135** (FDS-CMP-05.10) `EventTypeName` shall be the BrowseName from `INodeCache.GetNodeAsync`, with the subtype check by `INodeCache.IsTypeOfAsync`, both off the SDK callback thread.
+- ~~**SDS-CMP-134**~~ Replaced by SDS-CMP-180 (owner decision 2026-12-22, ADR-0004).
+- **SDS-CMP-135** (FDS-CMP-05.13) `EventTypeName` shall be the BrowseName from `INodeCache.GetNodeAsync`, with the subtype check by `INodeCache.IsTypeOfAsync`, both off the SDK callback thread.
+
+Event store write (ADR-0004, shared library `Scada.EventStore` of [event-history.sds.md](../../../Scada.EventService/docs/specs/event-history.sds.md) SDS-EVT-23)
+
+- **SDS-CMP-177** (FDS-CMP-05.12, 06.6) `OnEventDataNotificationAsync` shall map each event of a requested type to one `EventRecord` and ignore every other event type, such as RefreshStartEventType.
+- **SDS-CMP-178** (FDS-CMP-05.13) The mapping shall set `DeviceId` to `Device.Id`, `Kind` to `EventKind.Device`, `EventId` to the Base64 of the EventId field, and `DeviceTime` to the Time field in UTC.
+- **SDS-CMP-179** (FDS-CMP-05.13) The mapping shall set `EventType` to the `nsu=` string, `EventTypeName` as SDS-CMP-135 states, `Severity`, `Message`, and `SourceName` from the fields, and `ConditionId` to the `nsu=` string of the condition `NodeId` of SDS-CMP-62.
+- **SDS-CMP-180** (FDS-CMP-05.14) `CompanionSession` shall pass received events in arrival order through one unbounded `Channel<T>` to one task that maps them into the `EventQueue`, completing it at session end.
+- ~~**SDS-CMP-181** (FDS-CMP-05.15) `OpcUaDeviceWorker` shall own one `EventQueue` [PROPOSED] per device for its lifetime, so queued records survive the end of a session.~~ Replaced by SDS-CMP-194 (2026-12-22, built as a host singleton).
+- **SDS-CMP-194** (FDS-CMP-05.15) The host shall register one `EventQueue` singleton as a hosted service and pass it to `OpcUaDeviceWorker`, so queued records survive the end of a session.
+- **SDS-CMP-182** (FDS-CMP-05.16, 05.18) `EventQueue` shall hold a `Channel.CreateBounded<EventRecord>` of constant `EventQueue.Capacity` of 10,000 with `BoundedChannelFullMode.DropOldest`, as `TagValuePipeline` builds the value channel.
+- **SDS-CMP-183** (FDS-CMP-05.12) One loop task of `EventQueue` shall read up to `PublishingOptions.MaxBatchSize` records with `TryRead` and pass them to `IEventStoreWriter.WriteAsync` with the stopping token.
+- **SDS-CMP-184** (FDS-CMP-05.14, 05.15) If `IEventStoreWriter.WriteAsync` throws, then the loop shall keep that batch, wait `BrokerConnection.RetryDelay` of 5000 ms, and write the same batch again before it reads more.
+- **SDS-CMP-185** (FDS-CMP-05.17) `EventQueue` shall pass an `itemDropped` callback to `Channel.CreateBounded` that increments an episode drop counter with `Interlocked.Increment`, as SDS-OPC-227 does.
+- **SDS-CMP-186** (FDS-CMP-05.17) When its increment takes the episode drop counter from 0 to 1, the callback shall log `OpcUaLog.EventQueueOverflowStarted` [PROPOSED] (EventId 32) at Warning with `{DeviceName}`, and log nothing above 1.
+- **SDS-CMP-187** (FDS-CMP-05.17) When at most half full after a write or read, `EventQueue` shall reset a non-zero counter and log `OpcUaLog.EventQueueOverflowEnded` [PROPOSED] (EventId 33, Warning) with device name and count.
+- **SDS-CMP-188** (FDS-CMP-05.17) `OpcUaDeviceWorker` shall set `EventQueue.DeviceName` to `Device.Name` after each configuration load, as SDS-OPC-233 does for `TagValuePipeline`.
+- **SDS-CMP-189** (FDS-CMP-05.12) `NpgsqlEventStoreWriter` shall be registered as singleton `IEventStoreWriter` in the service `Program`, with the connection string of `ConnectionStrings:EventStore` [PROPOSED] from environment or user secrets, never `appsettings`.
+- **SDS-CMP-190** (FDS-CMP-05.12) The service shall no longer contain `EventMessagePublisher`, `EventMessage`, or any use of exchange `scada.device-events`.
+- **SDS-CMP-191** (FDS-CMP-05.12) The service project shall reference project `Scada.EventStore` [PROPOSED].
+- **SDS-CMP-192** (FDS-CMP-05.19) On each `IEventStoreWriter.WriteAsync` exception, the loop of SDS-CMP-184 shall log `OpcUaLog.EventStoreWriteFailed` [PROPOSED] (EventId 34, Warning) with `{DeviceName}` and the exception, before the retry delay.
+- **SDS-CMP-193** (FDS-CMP-05.12) If `ConnectionStrings:EventStore` is missing or empty at start-up, then the host shall throw `InvalidOperationException` naming that key, as SDS-EVT-40 does.
 
 ### Method calls [phase 3]
 
@@ -249,6 +271,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-108** (FDS-CMP-12.6) After a watchdog reset call throws or returns a Bad status, `InterfaceWatchdog` shall stay active and make its next call after the next wait.
 
 ## Notes
+- **Event store write, owner decisions 2026-12-22:** events still in the session channel of SDS-CMP-180 when a session ends are skipped, because the condition refresh of the next session sends active Conditions again. A batch that always fails blocks the queue of SDS-CMP-184 (accepted risk, made visible by SDS-CMP-192). A severity above 32,767 does not fit `EventRecord.Severity`, so the event is logged and dropped as SDS-CMP-129 states. Event times are UTC (SDS-EVT-43).
 
 Phase 1 members of `CompanionProfile` [PROPOSED], phase 2 and later members commented. Names are `(string? NamespaceUri, string Name)`:
 
@@ -271,7 +294,9 @@ Repeated discoveries are serialised per session (SDS-CMP-114), and Interfaces or
 
 An image byte array is compared by reference, so every image notification is published (accepted risk).
 
-In `EventMessage`, `eventType` and `conditionId` use `nsu=` for namespace 0 too.
+In `EventRecord`, `EventType` and `ConditionId` use `nsu=` for namespace 0 too.
+
+The batch held by the loop of SDS-CMP-184 is outside the channel, so up to `MaxBatchSize` records beyond 10,000 may be in memory (accepted risk, owner decision 2026-12-22).
 
 Accepted risks of phase 2: a discovery may still publish once after `End` if the server ignores cancellation, and an event item that never becomes Created means no refresh and no log.
 
@@ -283,7 +308,7 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 
 - Everything listed under Out of scope in the FDS.
 - Method call inputs of standard structure types without `IStructure`, Variant, Guid, NodeId, QualifiedName, abstract number types, and arrays of more than one dimension — they fail as `ConversionFailed` until a method needs them, owner decision 2026-12-21.
-- Alarm acknowledgement and storage of events — only forwarding as `EventMessage` is designed.
+- Alarm acknowledgement, and the schema and reading of the Event store — only the write as `EventRecord` is designed.
 
 `MethodCallRejectReason` value 1 (`FacetMissing`) stays reserved with no member until phase 4 (owner decision 2026-12-21).
 
@@ -300,6 +325,8 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 
 ## Changelog
 
+- 0.13.0 2026-12-22 @ivu — Owner decisions 2026-12-22: start-up check of the Event store connection string (193), session-end skip and blocking batch recorded in Notes, UTC only. SDS-CMP-194 replaces 181 (host singleton).
+
 - 0.1.0 2026-12-21 @ivu — Created from euromap77.sds.md 0.11.0 (owner decision: generic companion interfaces), SDS-EMAP lines moved to SDS-CMP-01 … 108 and renamed classes.
 - 0.2.0 2026-12-21 @ivu — Owner decisions, architecture review: discovery wire group per ADR-0002 amendment 11 (120 … 124), stored NodeId (15, 16 replaced by 109, 110), DiIds (111, 112), one gate (38 replaced by 114, 115), session end and resolution failure (116, 117, 42), session lifecycle (118, 119), facet URIs (35, Notes), leftovers.
 - 0.3.0 2026-12-21 @ivu — Implementation details from the architecture-review runs, owner decision 2026-12-21 (Connection-loss failure term, 05, 116, 117, 118, 119, 122, `[PROPOSED]` dropped on built items).
@@ -314,3 +341,5 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 - 0.9.2 2026-12-22 @ivu — Aligned with the build: 120, 123, 162 (path `src/Scada.Messaging`, init member), 158 (ValueRank read, unreadable variable left out), 163 (`session.TypeTree`), 165 (Containers by name), `[PROPOSED]` dropped on 155 … 162.
 - 0.10.0 2026-12-22 @ivu — Owner decisions: discovery is always automatic, 144 to 154 struck (151 replaced by 172), new 169 (depth 10), 170 (unreadable data type), 171 (first discovery fails), Q-02 reworded.
 - 0.11.0 2026-12-22 @ivu — Owner decision 2026-12-22: Reconnect on failed discovery (173 to 176 replace 171).
+- 0.12.0 2026-12-22 @ivu — For FDS 0.10.1 (ADR-0004): 61, 63, 66, 125, 126, 134 struck, 60, 129, 130, 135, 137 re-cited, new 177 to 190 (Event store write, `EventQueue`).
+- 0.12.1 2026-12-22 @ivu — For FDS 0.11.0 (owner decisions): new 192 (Warning log per failed write, FDS-CMP-05.19), batch-in-memory risk accepted in Notes.

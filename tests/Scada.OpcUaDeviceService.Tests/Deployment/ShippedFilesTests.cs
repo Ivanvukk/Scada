@@ -136,6 +136,18 @@ public sealed class ShippedFilesTests
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-05.12")]
+    [Trait("Requirement", "SDS-CMP-189")]
+    public void Event_store_connection_string_comes_from_a_compose_placeholder_and_never_from_appsettings()
+    {
+        Assert.Matches(@"\n      ConnectionStrings__EventStore: \$\{EVENT_STORE_CONNECTION_STRING:\?", RepoFiles.Read(ComposeFile));
+        foreach (var file in new[] { "appsettings.json", "appsettings.Development.json" })
+        {
+            Assert.DoesNotContain("ConnectionStrings", RepoFiles.Read("src/Scada.OpcUaDeviceService/" + file));
+        }
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-OPC-14.1")]
     [Trait("Requirement", "FDS-OPC-14.7")]
     [Trait("Requirement", "SDS-OPC-269")]

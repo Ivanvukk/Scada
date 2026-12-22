@@ -38,7 +38,7 @@ public sealed class EventFilterFactoryTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.10")]
+    [Trait("Requirement", "FDS-CMP-05.13")]
     [Trait("Requirement", "SDS-CMP-60")]
     public void Select_clauses_are_EventId_EventType_Time_Severity_Message_SourceName_of_BaseEventType()
     {

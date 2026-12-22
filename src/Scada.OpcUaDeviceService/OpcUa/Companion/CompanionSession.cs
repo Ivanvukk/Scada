@@ -3,8 +3,9 @@ using System.Threading.Channels;
 using Opc.Ua;
 using Opc.Ua.Client;
 using Opc.Ua.Client.Subscriptions;
+using Scada.EventStore;
+using EventRecord = Scada.EventStore.EventRecord;
 using Scada.OpcUaDeviceService.Diagnostics;
-using Scada.OpcUaDeviceService.Messaging;
 
 namespace Scada.OpcUaDeviceService.OpcUa.Companion;
 
@@ -28,12 +29,12 @@ internal sealed class CompanionSession
     private readonly ConcurrentDictionary<string, byte> _notifiedItems = new(StringComparer.Ordinal);
     // SDS-CMP-58, SDS-CMP-127 — Interface name of each event item
     private readonly ConcurrentDictionary<string, string> _eventItems = new(StringComparer.Ordinal);
-    // SDS-CMP-134 — Received events in arrival order, one reader
+    // SDS-CMP-180 — Received events in arrival order, one mapping task
     private readonly Channel<QueuedEvent> _events = Channel.CreateUnbounded<QueuedEvent>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _eventReader;
     private readonly InterfaceDiscovery _discovery;
     private readonly Func<DiscoveryResult, CancellationToken, ValueTask> _publish;
-    private readonly Func<EventMessage, CancellationToken, ValueTask> _publishEvent;
+    private readonly Func<EventRecord, CancellationToken, ValueTask> _publishEvent;
     private readonly INodeCache _nodeCache;
     private readonly NamespaceTable _namespaceUris;
     private readonly ILogger _logger;
@@ -61,7 +62,7 @@ internal sealed class CompanionSession
     /// <param name="profile">Companion profile of the device.</param>
     /// <param name="discovery">Discovery over the established session.</param>
     /// <param name="publish">Publishes a completed discovery result.</param>
-    /// <param name="publishEvent">Publishes one event message.</param>
+    /// <param name="publishEvent">Hands one event record to the event queue of the device.</param>
     /// <param name="nodeCache">Node cache of the session, for the event type tests and names.</param>
     /// <param name="namespaceUris">Namespace table of the session.</param>
     /// <param name="logger">Logger for failed and ended discoveries, refused watch items, and event failures.</param>
@@ -71,7 +72,7 @@ internal sealed class CompanionSession
     /// <param name="reconnectOnFailedDiscovery">Whether a failed first discovery calls <paramref name="onFailed"/>.</param>
     // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137, SDS-CMP-176 — Callbacks and settings fixed at construction
     internal CompanionSession(CompanionProfile profile, InterfaceDiscovery discovery, Func<DiscoveryResult, CancellationToken, ValueTask> publish,
-        Func<EventMessage, CancellationToken, ValueTask> publishEvent, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger,
+        Func<EventRecord, CancellationToken, ValueTask> publishEvent, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger,
         Guid deviceId, string deviceName, Action onFailed, bool reconnectOnFailedDiscovery)
     {
         Profile = profile;
@@ -86,7 +87,7 @@ internal sealed class CompanionSession
         _onFailed = onFailed;
         _reconnectOnFailedDiscovery = reconnectOnFailedDiscovery;
         _sessionEndToken = _sessionEnd.Token;
-        // SDS-CMP-134 — The one task that reads the event queue
+        // SDS-CMP-180 — The one task that maps the received events
         _eventReader = Task.Run(ReadEventsAsync, CancellationToken.None);
     }
 
@@ -118,7 +119,7 @@ internal sealed class CompanionSession
     // SDS-CMP-36 — Repeat when a model change names a container node
     internal Task OnEvent(string? itemName, ArrayOf<Variant> fields)
     {
-        // SDS-CMP-63, SDS-CMP-134 — Event item events queued, mapped off the SDK thread
+        // SDS-CMP-177, SDS-CMP-180 — Event item events queued, mapped off the SDK thread
         if (itemName is not null && _eventItems.TryGetValue(itemName, out var interfaceName))
         {
             return QueueEvent(interfaceName, fields);
@@ -170,7 +171,7 @@ internal sealed class CompanionSession
         }
 
         _sessionEnd.Cancel();
-        // SDS-CMP-134 — The reader drains the queue and exits
+        // SDS-CMP-180 — Channel completed at session end
         _events.Writer.TryComplete();
         if (TryEnterGate())
         {
@@ -424,14 +425,14 @@ internal sealed class CompanionSession
         }
     }
 
-    // SDS-CMP-134 — Queue in arrival order without blocking the SDK thread
+    // SDS-CMP-180 — Queue in arrival order without blocking the SDK thread
     private Task QueueEvent(string interfaceName, ArrayOf<Variant> fields)
     {
         var handled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         return _events.Writer.TryWrite(new QueuedEvent(interfaceName, fields, handled)) ? handled.Task : Task.CompletedTask;
     }
 
-    // SDS-CMP-134 — One reader handles the events in arrival order
+    // SDS-CMP-180 — One task maps the events in arrival order
     private async Task ReadEventsAsync()
     {
         await foreach (var queued in _events.Reader.ReadAllAsync(CancellationToken.None))
@@ -445,7 +446,7 @@ internal sealed class CompanionSession
         }
     }
 
-    // SDS-CMP-63, SDS-CMP-129 — Map and publish one event, drop it on failure
+    // SDS-CMP-177, SDS-CMP-129 — Map and queue one event, drop it on failure
     private async Task HandleEventAsync(string interfaceName, ArrayOf<Variant> fields)
     {
         var sessionEnd = _sessionEndToken;
@@ -456,7 +457,7 @@ internal sealed class CompanionSession
                 throw new InvalidOperationException("The event has no EventType.");
             }
 
-            // SDS-CMP-63 — Other event types, such as RefreshStartEventType, are ignored
+            // SDS-CMP-177 — Other event types, such as RefreshStartEventType, are ignored
             if (!await IsRequestedAsync(eventType, sessionEnd))
             {
                 return;
@@ -465,8 +466,8 @@ internal sealed class CompanionSession
             // SDS-CMP-135 — EventTypeName is the BrowseName from the node cache
             var typeNode = await _nodeCache.GetNodeAsync(eventType, sessionEnd);
             var typeName = typeNode.BrowseName.Name ?? throw new InvalidOperationException("The event type has no BrowseName.");
-            var message = CreateEventMessage(_deviceId, interfaceName, fields, typeName, _namespaceUris);
-            await _publishEvent(message, sessionEnd);
+            var record = CreateEventRecord(_deviceId, fields, typeName, _namespaceUris);
+            await _publishEvent(record, sessionEnd);
         }
         catch (Exception) when (sessionEnd.IsCancellationRequested)
         {
@@ -479,7 +480,7 @@ internal sealed class CompanionSession
         }
     }
 
-    // SDS-CMP-63, SDS-CMP-135 — A profile event type or one of its subtypes
+    // SDS-CMP-177, SDS-CMP-135 — A profile event type or one of its subtypes
     private async ValueTask<bool> IsRequestedAsync(NodeId eventType, CancellationToken cancellationToken)
     {
         foreach (var requested in Profile.EventTypes)
@@ -495,18 +496,17 @@ internal sealed class CompanionSession
     }
 
     /// <summary>
-    /// Builds the event message of one received event.
+    /// Builds the event record of one received event.
     /// </summary>
     /// <param name="deviceId">Id of the served device.</param>
-    /// <param name="interfaceName">BrowseName of the Interface of the event item.</param>
     /// <param name="fields">Event fields in the order of the <see cref="EventFilterFactory"/> field indexes.</param>
     /// <param name="eventTypeName">BrowseName of the event type.</param>
     /// <param name="namespaceUris">Namespace table of the session.</param>
-    /// <returns>The event message.</returns>
+    /// <returns>The event record of kind <see cref="EventKind.Device"/>.</returns>
     /// <exception cref="InvalidOperationException">The event lacks EventId, EventType, Time, or Severity.</exception>
-    // SDS-CMP-63, SDS-CMP-125 — One event message from the selected fields
-    internal static EventMessage CreateEventMessage(Guid deviceId, string interfaceName, ArrayOf<Variant> fields, string eventTypeName,
-        NamespaceTable namespaceUris)
+    /// <exception cref="OverflowException">The severity does not fit the record.</exception>
+    // SDS-CMP-178, SDS-CMP-179 — One event record from the selected fields
+    internal static EventRecord CreateEventRecord(Guid deviceId, ArrayOf<Variant> fields, string eventTypeName, NamespaceTable namespaceUris)
     {
         var span = fields.Span;
         if (!span[EventFilterFactory.EventIdField].TryGetValue(out ByteString eventId)
@@ -522,11 +522,13 @@ internal sealed class CompanionSession
         string? conditionId = span[EventFilterFactory.ConditionIdField].TryGetValue(out NodeId condition) && !condition.IsNull
             ? ToNsuString(condition, namespaceUris)
             : null;
-        return new EventMessage(deviceId, interfaceName, Convert.ToBase64String(eventId.Span), ToNsuString(eventType, namespaceUris),
-            eventTypeName, DateTime.SpecifyKind(time.ToDateTime(), DateTimeKind.Utc), severity, message, sourceName, conditionId);
+        // SDS-CMP-178 — Device time in UTC, offset zero
+        var deviceTime = new DateTimeOffset(DateTime.SpecifyKind(time.ToDateTime(), DateTimeKind.Utc));
+        return new EventRecord(deviceId, EventKind.Device, Convert.ToBase64String(eventId.Span), ToNsuString(eventType, namespaceUris),
+            eventTypeName, deviceTime, checked((short)severity), message, sourceName, conditionId);
     }
 
-    // SDS-CMP-125 — NodeId with its namespace URI instead of its index
+    // SDS-CMP-179 — NodeId with its namespace URI instead of its index
     private static string ToNsuString(NodeId nodeId, NamespaceTable namespaceUris)
         => new ExpandedNodeId(nodeId, namespaceUris.GetString(nodeId.NamespaceIndex)).ToString();
 

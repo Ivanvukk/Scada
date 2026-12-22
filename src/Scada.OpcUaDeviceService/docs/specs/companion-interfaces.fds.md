@@ -3,10 +3,10 @@ title: Companion interfaces
 level: FDS
 area: CMP
 project: Scada.OpcUaDeviceService
-parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
+parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.9.0
+version: 0.11.0
 last_updated: 2026-12-21
 ---
 
@@ -37,7 +37,9 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **Variable list:** the variables of a Companion profile, per component type, that the product offers for tag creation.
 - **Reconnect on failed discovery:** the device setting that says whether a failed first discovery of a session ends the session so that the next connection attempt repeats the discovery.
 - **Discovery result message** [PROPOSED]**:** a message from the service to ManagementService listing what discovery found on an Interface. Its fields are the same for every profile.
-- **Event message** [PROPOSED]**:** a message on the message broker announcing one event to the consumers.
+- **Event store:** the database of the EventService in which device services keep event records, see [event-history.fds.md](../../../Scada.EventService/docs/specs/event-history.fds.md).
+- **Event record:** the stored copy of one event, as in [events.urs.md](../../../../docs/requirements/events.urs.md).
+- **Event queue:** the bounded queue of event records of one device that wait to be written into the Event store.
 - **Security policy** [PROPOSED]**:** the device setting that selects the OPC UA security policy of the secure channel.
 - **Interface profile** [PROPOSED]**:** the device setting that selects the Companion profile of the device.
 - **File transfer option** [PROPOSED]**:** the device setting that enables File transfer for the device.
@@ -98,27 +100,37 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-04.7** When a value is an Enumeration value, the service shall publish it as the JSON object `{ "value", "name" }`, with its integer and its name.
 - **FDS-CMP-04.8** The service shall read the structure type definitions of the server, whether the server provides them as a DataTypeDefinition attribute or as a data type dictionary.
 
-### FDS-CMP-05 Events [phase 2] · from URS-SYS-15, URS-DAQ-12
+### FDS-CMP-05 Events [phase 2] · from URS-SYS-15, URS-DAQ-12, URS-EVT-01, URS-EVT-02
 
 - **FDS-CMP-05.1** While the device is Connected, the service shall subscribe to events of each Interface found.
 - **FDS-CMP-05.2** The service shall request events of the event types of the profile and their subtypes.
-- **FDS-CMP-05.3** The service shall send each event of an event type of the profile, or of a subtype, as an Event message.
+- ~~**FDS-CMP-05.3** The service shall send each event of an event type of the profile, or of a subtype, as an Event message.~~ Replaced by FDS-CMP-05.12 (owner decision 2026-12-22, ADR-0004 event store).
 - ~~**FDS-CMP-05.4** The service shall include the event time, the severity, and the event type in each Event message.~~ Replaced by FDS-CMP-05.10 (owner decision 2026-12-21, content as in ADR 0002).
-- **FDS-CMP-05.10** The service shall include the event id, event type, event time, severity, message, and source name in each Event message, and the condition id for a Condition.
-- **FDS-CMP-05.11** The service shall send the Event messages of a device in the order in which it receives the events.
+- ~~**FDS-CMP-05.10** The service shall include the event id, event type, event time, severity, message, and source name in each Event message, and the condition id for a Condition.~~ Replaced by FDS-CMP-05.13 (owner decision 2026-12-22, ADR-0004 event store).
+- ~~**FDS-CMP-05.11** The service shall send the Event messages of a device in the order in which it receives the events.~~ Replaced by FDS-CMP-05.14 (owner decision 2026-12-22, ADR-0004 event store).
 - **FDS-CMP-05.5** When a session is established, the service shall renew the event subscription of each Interface.
 - ~~**FDS-CMP-05.6** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code.~~ Replaced by FDS-CMP-05.8 (owner decision 2026-12-21, log and throw).
-- **FDS-CMP-05.7** While the message broker is unavailable, the service shall drop each Event message, as it does for tag values.
+- ~~**FDS-CMP-05.7** While the message broker is unavailable, the service shall drop each Event message, as it does for tag values.~~ Replaced by FDS-CMP-05.15 to 05.17 (owner decision 2026-12-22, ADR-0004 event store).
 - **FDS-CMP-05.8** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.
 - **FDS-CMP-05.9** If the service cannot handle one received event, then the service shall log an entry at severity Error and drop that event.
+- **FDS-CMP-05.12** The service shall write each event of an event type of the profile, or of a subtype, as an event record into the Event store.
+- **FDS-CMP-05.13** The service shall write the device, event id, event type, event time, severity, message, and source name into each event record, and the condition id for a Condition.
+- **FDS-CMP-05.14** The service shall write the event records of a device in the order in which it receives the events.
+- **FDS-CMP-05.15** While the Event store cannot be written, the service shall keep the event records of a device in its Event queue and retry writing them.
+- **FDS-CMP-05.16** If the Event queue of a device is full, then the service shall discard the oldest event record in it for each new one.
+- **FDS-CMP-05.17** The service shall log the discarded event records of an overflow episode of the Event queue as FDS-OPC-15.10 to 15.12 state for values.
+- **FDS-CMP-05.18** The service shall hold up to 10,000 event records in the Event queue of a device.
+- **FDS-CMP-05.19** If writing event records into the Event store fails, then the service shall log an entry at severity Warning naming the device.
 
-### FDS-CMP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12
+
+### FDS-CMP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12, URS-EVT-03
 
 - **FDS-CMP-06.1** When a session is established, the service shall request a condition refresh so that it knows the active Conditions.
-- **FDS-CMP-06.2** The service shall send each Condition it receives as an Event message.
+- ~~**FDS-CMP-06.2** The service shall send each Condition it receives as an Event message.~~ Replaced by FDS-CMP-06.6 (owner decision 2026-12-22, ADR-0004 event store).
 - ~~**FDS-CMP-06.3** If the condition refresh fails, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.~~ Replaced by FDS-CMP-06.4 and 06.5 (owner decision 2026-12-21, servers without condition refresh).
 - **FDS-CMP-06.4** If the server reports that it does not support the condition refresh, then the service shall log an entry at severity Warning and continue without it.
 - **FDS-CMP-06.5** If the condition refresh fails for any other reason, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.
+- **FDS-CMP-06.6** The service shall write each Condition it receives as an event record into the Event store.
 
 ### FDS-CMP-07 Method calls [phase 3] · from URS-DAQ-12, URS-SYS-06, URS-SYS-18
 
@@ -197,21 +209,24 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - Being an OPC UA server — the service is a client only.
 - History read from an Interface — history is owned by HistorianService.
 - Acknowledge and Confirm of Conditions by SCADA users — owner decision 2026-12-16, alarm handling comes later.
-- Storing events in a database — done by an event listener [PROPOSED] that reads the event messages.
+- Keeping event records in the Event store — the EventService, [event-history.fds.md](../../../Scada.EventService/docs/specs/event-history.fds.md).
 - Role check for method calls — not in this version, owner decision 2026-12-16.
 - User confirmation and the audit trail record of a method call — done on the requester's side as for writes (URS-SYS-08, SYS-18).
 - Events and method calls in opc-ua-device.fds.md Out of scope — this FDS lifts them for devices whose Interface profile is not None.
 - Watching an Interface or Container that first appears in a repeated discovery — owner decision 2026-12-20, it is picked up at the next session.
-- Condition states, event-type-specific fields in the Event message, and a limit on the event rate — deferred, owner decision 2026-12-21 (phase 2 minimum).
+- Condition states, event-type-specific fields in the event record, and a limit on the event rate — deferred, owner decision 2026-12-21 (phase 2 minimum).
 
 ## Open questions
-
+- ~~**Q-04**~~ Resolved in 0.10.1: the Event queue holds 10,000 event records (05.18, owner decision 2026-12-22).
 - ~~**Q-01**~~ Resolved in 0.2.0: Basic256 lines stay in euromap77.fds.md (owner decision 2026-12-21).
 - ~~**Q-02**~~ Resolved in 0.2.0: cycle parameters event lines stay in euromap77.fds.md (owner decision 2026-12-21).
 - ~~**Q-03**~~ Resolved in 0.2.0: temperature zone naming stays in euromap77.fds.md (owner decision 2026-12-21).
 
 ## Changelog
 
+- 0.11.0 2026-12-22 @ivu — Owner decision 2026-12-22: failed Event store write logged at Warning (05.19).
+- 0.10.1 2026-12-22 @ivu — Owner decision 2026-12-22: Q-04 resolved, Event queue of 10,000 event records (05.18).
+- 0.10.0 2026-12-22 @ivu — Owner decision 2026-12-22 (ADR-0004): events and Conditions are written as event records into the Event store (05.12 to 05.17, 06.6 replace 05.3, 05.7, 05.10, 05.11, 06.2), Event message term removed, Q-04 Event queue size.
 - 0.9.0 2026-12-22 @ivu — Owner decision 2026-12-22: Reconnect on failed discovery setting, default on (03.18 to 03.21 replace 03.17).
 - 0.8.0 2026-12-22 @ivu — Owner decisions 2026-12-22: discovery is always automatic (group 13 and its terms withdrawn), nesting limit 10 (03.15), unreadable data type logged (03.16), failed first discovery fails the connection attempt (03.17).
 - 0.7.0 2026-12-22 @ivu — Owner decision 2026-12-22: discovery on a Discover command, Automatic discovery setting (default on), new group 13, variables present in the Discovery result message (03.13, 03.14).

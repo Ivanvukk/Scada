@@ -53,6 +53,8 @@ internal sealed class ServiceContainer : IAsyncDisposable
             .WithNetwork(images.Rig.Network)
             .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
             .WithEnvironment("RabbitMq__Uri", images.Rig.NetworkBrokerUri.ToString())
+            // SDS-CMP-189: the writer needs a connection string to be built; no test writes into an event store.
+            .WithEnvironment("ConnectionStrings__EventStore", "Host=event-store.invalid")
             .WithResourceMapping(appSettings, FilePath.Of($"{ContentRoot}/appsettings.Development.json"));
         if (pkiVolume is not null)
         {

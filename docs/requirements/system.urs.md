@@ -4,8 +4,8 @@ level: URS
 area: SYS
 status: Draft
 owner: "@ivu"
-version: 0.3.0
-last_updated: 2026-12-10
+version: 0.4.0
+last_updated: 2026-12-22
 ---
 
 # System-wide — User Requirements
@@ -68,7 +68,7 @@ The roles, shared terms, and quality needs that apply to the whole SCADA system 
 
 ### Data retention and integrity
 - **URS-SYS-14** The system shall keep raw values in history for at least 1 year.
-- **URS-SYS-15** The system shall keep alarms and events in history for at least 3 years.
+- **URS-SYS-15** The system shall keep alarms and events in history for at least 1 year.
 - **URS-SYS-16** The system shall visibly mark each gap wherever history is shown.
 - **URS-SYS-17** The system shall not allow any user to change stored history.
 
@@ -103,3 +103,4 @@ None.
 - 0.1.0 2026-12-09 @ivu — Initial draft with roles, terms, and system-wide quality needs as decided by the owner.
 - 0.2.0 2026-12-09 @ivu — Resolved Q-01 (dropped), Q-02, Q-03, Q-04 (moot), Q-05, and Q-06 as decided by the owner. Removed URS-SYS-11 and URS-SYS-25, and the term "Announcement period", because the product URS covers the SCADA product, not site procedures or site performance. Defined "Write-permitted role", excluded planned downtime from URS-SYS-10, narrowed URS-SYS-20 to successful logins, and added URS-SYS-26 to URS-SYS-28.
 - 0.3.0 2026-12-10 @ivu — Removed URS-SYS-13 as decided by the owner, because an outage leaves no device values to store. Kept the term "Outage" (used by URS-SYS-12). Added the term "Connection (of a device)" so that URS-SYS-05 also covers losing the device connection through a fault inside the SCADA system.
+- 0.4.0 2026-12-22 @ivu — Owner decision 2026-12-22: URS-SYS-15 retention of alarms and events lowered from 3 years to 1 year. Backing up older history is a site procedure.

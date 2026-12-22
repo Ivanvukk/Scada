@@ -7,3 +7,4 @@ One file per decision: `NNNN-short-title.md`. Numbers are permanent. A supersede
 | [0001](0001-rabbitmq-client-library.md) | Use RabbitMQ.Client behind our own interfaces for device service messaging | Accepted | 2026-12-10 |
 | [0002](0002-message-wire-contract.md) | Message wire contract between device services and the other services | Accepted | 2026-12-14 |
 | [0003](0003-configuration-ui-react.md) | React configuration UI, served by ManagementService | Accepted | 2026-12-17 |
+| [0004](0004-event-store-and-event-sourced-alarms.md) | Event store and event-sourced alarms | Accepted | 2026-12-22 |

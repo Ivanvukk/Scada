@@ -8,12 +8,15 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
+using Npgsql;
 using OpenTelemetry.Logs;
 using Scada.Domain.Devices;
+using Scada.EventStore;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.Messaging;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 
 namespace Scada.OpcUaDeviceService.Tests.Hosting;
 
@@ -24,12 +27,15 @@ public sealed class OpcUaDeviceServiceHostTests : IAsyncDisposable
 {
     private static readonly Guid DeviceId = Guid.Parse("6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5");
 
+    private const string EventStoreHost = "event-store.test";
+
     private readonly List<(IReadOnlyDictionary<string, object> Resource, string? Message)> _exported = [];
     private WebApplication? _app;
 
     private WebApplication Build(Action<WebApplicationBuilder>? configure = null, string environment = "Production")
     {
-        var builder = OpcUaDeviceServiceHost.CreateBuilder([$"--Device:Id={DeviceId}", $"--environment={environment}"]);
+        var builder = OpcUaDeviceServiceHost.CreateBuilder(
+            [$"--Device:Id={DeviceId}", $"--environment={environment}", $"--ConnectionStrings:EventStore=Host={EventStoreHost}"]);
         configure?.Invoke(builder);
         _app = OpcUaDeviceServiceHost.Build(builder);
         return _app;
@@ -185,6 +191,68 @@ public sealed class OpcUaDeviceServiceHostTests : IAsyncDisposable
 
         Assert.Same(publisher, app.Services.GetRequiredService<IDeviceStatePublisher>());
         Assert.Contains(publisher, app.Services.GetServices<IHostedService>());
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.12")]
+    [Trait("Requirement", "SDS-CMP-189")]
+    [Trait("Requirement", "SDS-CMP-194")]
+    [Trait("Requirement", "SDS-CMP-137")]
+    public void Event_store_writer_is_a_singleton_on_ConnectionStrings_EventStore_and_the_event_queue_runs_as_a_hosted_service()
+    {
+        var app = Build();
+
+        var writer = app.Services.GetRequiredService<IEventStoreWriter>();
+        var queue = app.Services.GetRequiredService<EventQueue>();
+
+        Assert.IsType<NpgsqlEventStoreWriter>(writer);
+        Assert.Same(writer, app.Services.GetRequiredService<IEventStoreWriter>());
+        Assert.Contains($"Host={EventStoreHost}", app.Services.GetRequiredService<NpgsqlDataSource>().ConnectionString);
+        Assert.Contains(queue, app.Services.GetServices<IHostedService>());
+        Assert.Same(queue, app.Services.GetRequiredService<PublishEvent>().Target);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.15")]
+    [Trait("Requirement", "SDS-CMP-194")]
+    public void Worker_receives_the_registered_event_queue_singleton()
+    {
+        var app = Build();
+
+        var worker = app.Services.GetRequiredService<OpcUaDeviceWorker>();
+
+        Assert.Same(app.Services.GetRequiredService<EventQueue>(), worker.EventQueue);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [Trait("Requirement", "FDS-CMP-05.12")]
+    [Trait("Requirement", "SDS-CMP-193")]
+    public void Start_up_without_the_event_store_connection_string_fails_naming_the_key(string? connectionString)
+    {
+        var args = new List<string> { $"--Device:Id={DeviceId}", "--environment=Production" };
+        if (connectionString is not null)
+        {
+            args.Add($"--ConnectionStrings:EventStore={connectionString}");
+        }
+
+        var builder = OpcUaDeviceServiceHost.CreateBuilder([.. args]);
+
+        var error = Assert.Throws<InvalidOperationException>(() => _app = OpcUaDeviceServiceHost.Build(builder));
+        Assert.Contains("ConnectionStrings:EventStore", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.12")]
+    [Trait("Requirement", "SDS-CMP-190")]
+    public void Service_has_no_event_message_publisher_no_event_message_and_no_device_events_exchange()
+    {
+        var types = typeof(OpcUaDeviceServiceHost).Assembly.GetTypes();
+
+        Assert.DoesNotContain(types, t => t.Name is "EventMessagePublisher" or "EventMessage");
+        Assert.DoesNotContain(typeof(MessageContracts).GetFields(), f => f.IsLiteral && Equals(f.GetRawConstantValue(), "scada.device-events"));
     }
 
     /// <summary>Keeps every exported log record with the resource attributes of its provider.</summary>

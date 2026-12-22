@@ -1,11 +1,10 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
-using Scada.OpcUaDeviceService.Messaging;
+using Scada.EventStore;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.Tests.Fakes;
+using EventRecord = Scada.EventStore.EventRecord;
 
 namespace Scada.OpcUaDeviceService.Tests.OpcUa.Companion;
 
@@ -21,7 +20,7 @@ public sealed class CompanionSessionTests
     private readonly RecordingSubscription _subscription = new();
     private readonly ListLogger<CompanionSessionTests> _log = new();
     private readonly List<DiscoveryResult> _published = [];
-    private readonly List<EventMessage> _events = [];
+    private readonly List<EventRecord> _events = [];
     private readonly TaskCompletionSource _failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly FakeNodeCache _nodeCache;
     private readonly NodeId _logbook;
@@ -33,7 +32,7 @@ public sealed class CompanionSessionTests
     private readonly NodeId _mouldsVersion;
     private readonly ushort _machine;
     private int _failures;
-    private Func<EventMessage, ValueTask>? _publishEvent;
+    private Func<EventRecord, ValueTask>? _publishEvent;
 
     public CompanionSessionTests()
     {
@@ -75,22 +74,6 @@ public sealed class CompanionSessionTests
 
     private static readonly DateTime AdrTime = new(2026, 12, 21, 9, 30, 0, 125, DateTimeKind.Utc);
 
-    // The EventMessage body of ADR-0002 section 3 (amendment 12), with ids for the "…" placeholders.
-    private const string AdrEventExample = """
-        {
-          "deviceId": "0f8fad5b-d9cb-469f-a165-70867728950e",
-          "interfaceName": "IMM_Acme_12345",
-          "eventId": "AAECAwQFBgcICQoLDA0ODw==",
-          "eventType": "nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1011",
-          "eventTypeName": "LogbookEventType",
-          "time": "2026-12-21T09:30:00.125Z",
-          "severity": 500,
-          "message": "Mould changed",
-          "sourceName": "IMM_Acme_12345",
-          "conditionId": null
-        }
-        """;
-
     private NodeId EventType(ExpandedNodeId id, NodeId superType, string name)
     {
         var nodeId = ExpandedNodeId.ToNodeId(id, _namespaces);
@@ -111,16 +94,16 @@ public sealed class CompanionSessionTests
         condition is null ? default : Variant.From(condition.Value)
     };
 
-    private ValueTask PublishEvent(EventMessage message, CancellationToken cancellationToken)
+    private ValueTask PublishEvent(EventRecord record, CancellationToken cancellationToken)
     {
         if (_publishEvent is not null)
         {
-            return _publishEvent(message);
+            return _publishEvent(record);
         }
 
         lock (_events)
         {
-            _events.Add(message);
+            _events.Add(record);
         }
 
         return ValueTask.CompletedTask;
@@ -796,9 +779,9 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.11")]
-    [Trait("Requirement", "SDS-CMP-134")]
-    public async Task Events_are_published_in_arrival_order_when_the_first_takes_longer_to_map()
+    [Trait("Requirement", "FDS-CMP-05.14")]
+    [Trait("Requirement", "SDS-CMP-180")]
+    public async Task Events_are_queued_in_arrival_order_when_the_first_takes_longer_to_map()
     {
         var firstMapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _nodeCache.FirstGetNodeDelay = firstMapped.Task;
@@ -815,8 +798,8 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.11")]
-    [Trait("Requirement", "SDS-CMP-134")]
+    [Trait("Requirement", "FDS-CMP-05.14")]
+    [Trait("Requirement", "SDS-CMP-180")]
     public async Task End_completes_the_event_reader_and_later_events_are_not_queued()
     {
         var session = NewSession();
@@ -831,11 +814,13 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.3")]
-    [Trait("Requirement", "FDS-CMP-05.10")]
-    [Trait("Requirement", "SDS-CMP-63")]
+    [Trait("Requirement", "FDS-CMP-05.12")]
+    [Trait("Requirement", "FDS-CMP-05.13")]
+    [Trait("Requirement", "SDS-CMP-177")]
+    [Trait("Requirement", "SDS-CMP-178")]
+    [Trait("Requirement", "SDS-CMP-179")]
     [Trait("Requirement", "SDS-CMP-135")]
-    public async Task Event_of_a_subtype_of_a_profile_event_type_is_published_as_one_event_message()
+    public async Task Event_of_a_subtype_of_a_profile_event_type_is_queued_as_one_device_event_record()
     {
         var session = NewSession();
         await Start(session);
@@ -844,18 +829,20 @@ public sealed class CompanionSessionTests
 
         var message = Assert.Single(_events);
         Assert.Equal(DeviceId, message.DeviceId);
-        Assert.Equal("IMM_1", message.InterfaceName);
+        Assert.Equal(EventKind.Device, message.Kind);
         Assert.Equal("MachineLogbookEventType", message.EventTypeName);
         Assert.Equal("nsu=urn:test:machine;s=MachineLogbookEventType", message.EventType);
         Assert.Null(message.ConditionId);
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-06.2")]
+    [Trait("Requirement", "FDS-CMP-06.6")]
+    [Trait("Requirement", "FDS-CMP-05.13")]
     [Trait("Requirement", "SDS-CMP-62")]
-    [Trait("Requirement", "SDS-CMP-63")]
+    [Trait("Requirement", "SDS-CMP-177")]
+    [Trait("Requirement", "SDS-CMP-179")]
     [Trait("Requirement", "SDS-CMP-135")]
-    public async Task Condition_is_published_with_the_NodeId_of_its_condition_instance()
+    public async Task Condition_is_queued_with_the_NodeId_of_its_condition_instance()
     {
         var session = NewSession();
         await Start(session);
@@ -868,8 +855,8 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.3")]
-    [Trait("Requirement", "SDS-CMP-63")]
+    [Trait("Requirement", "FDS-CMP-05.12")]
+    [Trait("Requirement", "SDS-CMP-177")]
     public async Task Events_of_other_types_such_as_RefreshStartEventType_are_ignored()
     {
         var session = NewSession();
@@ -902,9 +889,9 @@ public sealed class CompanionSessionTests
     [Fact]
     [Trait("Requirement", "FDS-CMP-05.9")]
     [Trait("Requirement", "SDS-CMP-129")]
-    public async Task Event_whose_publish_fails_is_logged_at_error_and_dropped_without_throwing()
+    public async Task Event_whose_queueing_fails_is_logged_at_error_and_dropped_without_throwing()
     {
-        _publishEvent = _ => throw new InvalidOperationException("broker channel closed");
+        _publishEvent = _ => throw new InvalidOperationException("event queue failed");
         var session = NewSession();
         await Start(session);
 
@@ -916,13 +903,18 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.10")]
-    [Trait("Requirement", "SDS-CMP-125")]
-    public void Event_message_serialises_to_the_ADR_0002_example()
+    [Trait("Requirement", "FDS-CMP-05.13")]
+    [Trait("Requirement", "SDS-CMP-178")]
+    [Trait("Requirement", "SDS-CMP-179")]
+    public void Event_record_holds_every_field_with_the_device_time_in_UTC()
     {
-        var message = CompanionSession.CreateEventMessage(DeviceId, "IMM_Acme_12345", Fields(_logbook), "LogbookEventType", _namespaces);
+        var record = CompanionSession.CreateEventRecord(DeviceId, Fields(_logbook), "LogbookEventType", _namespaces);
 
-        Assert.Equal(JsonNode.Parse(AdrEventExample)!.ToJsonString(), JsonSerializer.Serialize(message, MessageSerializer.Options));
+        Assert.Equal(new EventRecord(DeviceId, EventKind.Device, "AAECAwQFBgcICQoLDA0ODw==",
+            "nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1011", "LogbookEventType", new DateTimeOffset(AdrTime), 500,
+            "Mould changed", "IMM_Acme_12345", null), record);
+        Assert.Equal(TimeSpan.Zero, record.DeviceTime.Offset);
+        Assert.Equal(AdrTime.Ticks, record.DeviceTime.UtcTicks);
     }
 
     [Fact]

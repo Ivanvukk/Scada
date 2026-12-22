@@ -9,6 +9,7 @@ using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.Processing;
 
 namespace Scada.OpcUaDeviceService.Hosting;
@@ -27,7 +28,9 @@ public sealed class OpcUaDeviceWorker(
     Channel<DeviceCommand> commands,
     TimeProvider timeProvider,
     ILogger<OpcUaDeviceWorker> logger,
-    Func<MethodCallConsumer>? methodCallConsumer = null) : BackgroundService
+    Func<MethodCallConsumer>? methodCallConsumer = null,
+    // SDS-CMP-194 — Event queue singleton passed by the host
+    EventQueue? eventQueue = null) : BackgroundService
 {
     // SDS-OPC-184 — Retry delay starts at 5000 ms
     internal static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(5000);
@@ -104,6 +107,11 @@ public sealed class OpcUaDeviceWorker(
     /// </summary>
     // SDS-CMP-143 — Device named in the late call result log
     internal string? DeviceName => Volatile.Read(ref _device)?.Name;
+
+    /// <summary>
+    /// Event queue given by the host, read only by tests.
+    /// </summary>
+    internal EventQueue? EventQueue => eventQueue;
 
     /// <summary>
     /// Finds a tag of the loaded configuration, whatever its type or enabled state.
@@ -306,6 +314,8 @@ public sealed class OpcUaDeviceWorker(
         _device = device;
         // SDS-OPC-233 — Device name for the overflow Warnings
         pipeline.DeviceName = device.Name;
+        // SDS-CMP-188 — Device name for the event queue log entries
+        eventQueue?.DeviceName = device.Name;
         // SDS-OPC-184, SDS-OPC-257 — Retry delay takes a positive reconnect period
         if (device.ReconnectPeriod > 0)
         {

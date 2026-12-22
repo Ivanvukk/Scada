@@ -325,4 +325,36 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 31, Level = LogLevel.Warning,
         Message = "Variable {BrowsePath} of device {DeviceName} left out of discovery because its data type could not be read")]
     public static partial void VariableDataTypeUnreadable(ILogger logger, string deviceName, string browsePath);
+
+    /// <summary>
+    /// Logs the start of an overflow episode of the event queue.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-CMP-186 — Warning at event queue overflow episode start
+    [LoggerMessage(EventId = 32, Level = LogLevel.Warning,
+        Message = "Event queue of device {DeviceName} is full, the oldest event records are being discarded")]
+    public static partial void EventQueueOverflowStarted(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs the end of an overflow episode of the event queue with the number of discarded event records.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="droppedCount">Number of event records discarded during the episode.</param>
+    // SDS-CMP-187 — Warning with the discarded count at episode end
+    [LoggerMessage(EventId = 33, Level = LogLevel.Warning,
+        Message = "Event queue overflow of device {DeviceName} ended, {DroppedCount} event records were discarded")]
+    public static partial void EventQueueOverflowEnded(ILogger logger, string deviceName, long droppedCount);
+
+    /// <summary>
+    /// Logs a failed write of a batch of event records into the event store, before the retry delay.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="exception">Failure of the write.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-CMP-192 — Warning per failed event store write
+    [LoggerMessage(EventId = 34, Level = LogLevel.Warning,
+        Message = "Writing event records of device {DeviceName} into the event store failed, retrying")]
+    public static partial void EventStoreWriteFailed(ILogger logger, Exception exception, string deviceName);
 }
