@@ -55,6 +55,8 @@ public static class TagValueConverter
         {
             LocalizedText text => text.Text,
             DateTimeUtc dateTime => dateTime.ToDateTime().ToString("O", CultureInfo.InvariantCulture),
+            // SDS-OPC-382 — Scalar ByteString as Base64 string
+            ByteString bytes => Convert.ToBase64String(bytes.Span),
             var other => other
         };
 
@@ -272,8 +274,14 @@ public static class TagValueConverter
         return result is not null;
     }
 
-    // SDS-OPC-88, SDS-OPC-323 — Convert one element or field, recursing into nesting
-    private static bool TryToJson(object? value, out JsonNode? node)
+    /// <summary>
+    /// Converts one server value, array element, or structure field to JSON, recursing into arrays and structures.
+    /// </summary>
+    /// <param name="value">Value to convert, also a <see cref="Variant"/>.</param>
+    /// <param name="node">The JSON value, <c>null</c> for a null value or on failure.</param>
+    /// <returns><c>false</c> on a conversion failure.</returns>
+    // SDS-OPC-88, SDS-OPC-323, SDS-CMP-77 — Convert one value, element, or field, recursing into nesting
+    internal static bool TryToJson(object? value, out JsonNode? node)
     {
         node = null;
         object? nested;
@@ -297,6 +305,10 @@ public static class TagValueConverter
                 return true;
             case DateTimeUtc dateTime:
                 node = JsonValue.Create(dateTime.ToDateTime().ToString("O", CultureInfo.InvariantCulture));
+                return true;
+            // SDS-OPC-382 — ByteString element or field as Base64 string
+            case ByteString bytes:
+                node = JsonValue.Create(Convert.ToBase64String(bytes.Span));
                 return true;
             // SDS-OPC-241 — Non-finite element is a conversion failure
             case double d:

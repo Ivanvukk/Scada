@@ -5,6 +5,7 @@ using Opc.Ua;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
+using Scada.OpcUaDeviceService.Calling;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Messaging;
@@ -111,6 +112,12 @@ public static class OpcUaDeviceServiceHost
         // SDS-OPC-106 — Consume write requests and hand them to the handler
         builder.Services.AddSingleton<WriteRequestHandler>();
         builder.Services.AddHostedService<WriteRequestConsumer>();
+
+        // SDS-CMP-07, SDS-CMP-70 — Call consumer, started by the worker for a companion profile
+        builder.Services.AddSingleton<MethodCallHandler>();
+        builder.Services.AddSingleton<MethodCallConsumer>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<MethodCallConsumer>());
+        builder.Services.AddSingleton<Func<MethodCallConsumer>>(sp => sp.GetRequiredService<MethodCallConsumer>);
 
         // SDS-OPC-154 — One worker serving the single device of Device:Id
         builder.Services.AddSingleton<OpcUaDeviceWorker>();

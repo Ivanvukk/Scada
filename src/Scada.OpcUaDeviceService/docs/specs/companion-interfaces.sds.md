@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.6.0
+version: 0.8.1
 last_updated: 2026-12-21
 ---
 
@@ -29,7 +29,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **InterfaceWatchdog** [PROPOSED]**:** the timer of one Interface that resets the watchdog of the server.
 - **ValueKind** [PROPOSED]**:** the per-tag record of which converter (`ValueKindType`) and which names a tag uses, read once per tag by `AddTagAsync`.
 - **ValueKindType** [PROPOSED]**:** the enum of the converter kinds in `Processing/ValueKind.cs`.
-- **Call cutoff** [PROPOSED]**:** 4500 ms after the receipt of a method call request, as the write cutoff of SDS-OPC-117.
+- **Call cutoff:** 4500 ms after the receipt of a method call request, as the write cutoff of SDS-OPC-117.
 
 ## Design
 
@@ -41,7 +41,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-04** (FDS-CMP-11.1, 11.3) `CompanionProfiles.For(InterfaceProfile)` shall return the `CompanionProfile` of each `InterfaceProfile` value other than `None`, which `CompanionSession` holds.
 - **SDS-CMP-05** (FDS-CMP-11.3) `OpcUaConnection.CreateCompanionSession` shall take a `Func<CompanionProfile, InterfaceDiscovery>` discovery factory and create the `CompanionSession` with the `CompanionProfile` from `CompanionProfiles.For`, only when `InterfaceProfile` is not `None`.
 - **SDS-CMP-06** (FDS-CMP-11.4, 11.5) `CompanionSession` shall be the only starter of `InterfaceDiscovery` and of the event monitored items, so a device with profile `None` runs neither.
-- **SDS-CMP-07** (FDS-CMP-11.6) [phase 3] `OpcUaDeviceWorker` shall declare and start `MethodCallConsumer` [PROPOSED] only while `InterfaceProfile` is not `None`.
+- **SDS-CMP-07** (FDS-CMP-11.6) [phase 3] `OpcUaDeviceWorker` shall activate `MethodCallConsumer` only while `InterfaceProfile` is not `None`.
 - **SDS-CMP-08** (FDS-CMP-11.7) [on hold] `OpcUaDeviceWorker` shall declare and start `FileTransferConsumer` [PROPOSED] only while `InterfaceProfile` is not `None`.
 - **SDS-CMP-09** (FDS-CMP-08.13) [on hold] `OpcUaSettings.FileTransferEnabled` [PROPOSED] shall be a `bool` initialised to false.
 - **SDS-CMP-10** (FDS-CMP-08.11) [on hold] While `FileTransferEnabled` is true, `FileTransferHandler` [PROPOSED] shall start the transfer of each valid file transfer request.
@@ -156,11 +156,11 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 
 ### Method calls [phase 3]
 
-- **SDS-CMP-70** (FDS-CMP-07.9) `MethodCallConsumer` shall consume `MethodCallRequest` [PROPOSED] from queue `scada.device.{Device:Id}.call` [PROPOSED], declared non-durable, and reply to `ReplyTo` with the request's `CorrelationId`.
+- **SDS-CMP-70** (FDS-CMP-07.9) `MethodCallConsumer` shall consume `MethodCallRequest` from queue `scada.device.{Device:Id}.call`, declared non-durable and exclusive, and reply to `ReplyTo` with the request's `CorrelationId`.
 - **SDS-CMP-71** (FDS-CMP-07.10) `MethodCallConsumer` shall acknowledge each request on receipt and never requeue it, as SDS-OPC-121.
-- **SDS-CMP-72** (FDS-CMP-07.1) `MethodCallHandler` [PROPOSED] shall make the Method call with `ISession.CallAsync` and one `CallMethodRequest`, whose method and object come from the browse path resolution of SDS-CMP-20.
-- **SDS-CMP-73** (FDS-CMP-07.13) [phase 4, optional] `MethodCallRequest` shall name the target object by browse path under the Interface and the method by BrowseName, with no list of allowed methods in `MethodCallHandler`.
-- **SDS-CMP-74** (FDS-CMP-07.2) `ArgumentConverter` [PROPOSED] shall read the InputArguments property of the method and convert each JSON argument to a `Variant` by `Argument.DataType` and `ValueRank`.
+- **SDS-CMP-72** (FDS-CMP-07.1) `MethodCallHandler` shall make the Method call with `ISession.CallAsync` and one `CallMethodRequest`, whose method and object come from the browse path resolution of SDS-CMP-20.
+- **SDS-CMP-73** (FDS-CMP-07.13) `MethodCallRequest` shall name the target object by browse path under the Interface and the method by BrowseName, with no list of allowed methods in `MethodCallHandler`.
+- **SDS-CMP-74** (FDS-CMP-07.2) `ArgumentConverter` shall read the InputArguments property of the method and convert each JSON argument to a `Variant` by `Argument.DataType` and `ValueRank`.
 - **SDS-CMP-75** (FDS-CMP-07.2) `ArgumentConverter` shall accept as input the JSON shapes that SDS-CMP-45 to 53 publish.
 - **SDS-CMP-76** (FDS-CMP-07.7) `ArgumentConverter` shall build a Structure value as an `ExtensionObject` of the `IEncodeable` type that `ComplexTypeSystem` registered for the argument data type.
 - **SDS-CMP-77** (FDS-CMP-07.3) `MethodCallHandler` shall convert `CallMethodResult.OutputArguments` to JSON with the converters of the read path and return them in `outputs`.
@@ -169,10 +169,14 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-80** (FDS-CMP-07.8) At the call cutoff, `MethodCallHandler` shall call `TryReply` with `OutcomeUnknown`, which does nothing when the server result replied first, as SDS-OPC-190.
 - **SDS-CMP-81** (FDS-CMP-07.6) `MethodCallHandler` shall reply `Rejected` with reason `NotConnected` while `OpcUaDeviceWorker.State` is not `Connected`.
 - **SDS-CMP-82** (FDS-CMP-07.10) `MethodCallHandler` shall make exactly one `CallAsync` per request with no retry policy, as SDS-OPC-122.
-- **SDS-CMP-83** (FDS-CMP-07.5, 07.6, 07.8) The enums shall be `MethodCallResult` [PROPOSED] `ServerStatus` 0, `Rejected` 1, `OutcomeUnknown` 2, and `MethodCallRejectReason` [PROPOSED] `NotConnected` 0.
+- **SDS-CMP-83** (FDS-CMP-07.5, 07.6, 07.8) The enums shall be `MethodCallResult` `ServerStatus` 0, `Rejected` 1, `OutcomeUnknown` 2, and `MethodCallRejectReason` `NotConnected` 0.
 - **SDS-CMP-84** (FDS-CMP-07.11) If the browse path resolution of SDS-CMP-20 does not resolve the method path, then `MethodCallHandler` shall reply `Rejected` with reason `UnknownMethod` and make no `CallAsync`.
 - **SDS-CMP-85** (FDS-CMP-07.12) If `ArgumentConverter` cannot convert an input argument, then `MethodCallHandler` shall reply `Rejected` with reason `ConversionFailed` and make no `CallAsync`.
 - **SDS-CMP-86** (FDS-CMP-07.11, 07.12) `MethodCallRejectReason` shall also hold `UnknownMethod` 2 and `ConversionFailed` 3, leaving 1 to `FacetMissing` of SDS-EMAP-100.
+- **SDS-CMP-140** (FDS-CMP-07.3) `MethodCallHandler` shall return `null` in `outputs` for an output argument that the read-path converters cannot convert.
+- **SDS-CMP-141** (FDS-CMP-07.2) `ArgumentConverter` shall keep the default value of a structure field whose JSON member is null.
+- **SDS-CMP-142** (FDS-CMP-07.12) `ArgumentConverter` shall fail the conversion of a top-level input that is JSON null.
+- **SDS-CMP-143** (FDS-CMP-07.14) When the server's `CallAsync` returns after the call cutoff replied `OutcomeUnknown`, `OpcUaLog.LateCallResult` shall log a Warning with the device, interface, object path, method, and status code.
 
 ### File transfer [on hold]
 
@@ -231,12 +235,19 @@ In `EventMessage`, `eventType` and `conditionId` use `nsu=` for namespace 0 too.
 
 Accepted risks of phase 2: a discovery may still publish once after `End` if the server ignores cancellation, and an event item that never becomes Created means no refresh and no log.
 
+Accepted risk (owner decision 2026-12-21): a `UInt64` value above `long.MaxValue` in a discovery result or tag value is a JSON number that a reader parsing signed 64-bit integers or JavaScript numbers cannot read exactly.
+
 Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.md) for FDS-OPC-14.17 … 14.23. The converters above call that design for them.
 
 ## Out of scope
 
 - Everything listed under Out of scope in the FDS.
+- Method call inputs of standard structure types without `IStructure`, Variant, Guid, NodeId, QualifiedName, abstract number types, and arrays of more than one dimension — they fail as `ConversionFailed` until a method needs them, owner decision 2026-12-21.
 - Alarm acknowledgement and storage of events — only forwarding as `EventMessage` is designed.
+
+`MethodCallRejectReason` value 1 (`FacetMissing`) stays reserved with no member until phase 4 (owner decision 2026-12-21).
+
+Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays declared while a device is Misconfigured, a LocalizedText input loses its locale, and a request whose path resolution or input conversion takes longer than the call cutoff is replied `OutcomeUnknown` although no call was made. A shutdown event of the closed call connection may cause one extra channel restart after reactivation, and a request in progress when `MethodCallHandler` is disposed may still try its `OutcomeUnknown` reply, skipped once the channel is closed.
 
 ## Open questions
 
@@ -250,3 +261,6 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 - 0.4.0 2026-12-21 @ivu — Owner decision, phase 2 minimum (log and throw): 64, 65, 68 replaced by 125 … 127, new 128 … 130, 39 and 61 deferred, `EventTypes` in the Notes.
 - 0.5.0 2026-12-21 @ivu — Owner decisions: 128 replaced by 132, 133 (06.4, 06.5), event order 134, 135, neutral 42, wording of 59, 69, 127, 130, 131, accepted risks in the Notes.
 - 0.6.0 2026-12-21 @ivu — Owner decision: 32 narrowed to other integer types, new 139 maps UInt64 properties to `DataType.UInt64`.
+- 0.7.0 2026-12-21 @ivu — Owner decisions for phase 3: 73 moved from phase 4 to phase 3, queue of 70 exclusive as the write queue, wire contract in ADR-0002 amendment 13.
+- 0.8.0 2026-12-21 @ivu — Owner decisions (phase 3 review): 07 reworded (activate), new 140 to 143, Out-of-scope input types, Notes on `FacetMissing` and accepted risks, `[PROPOSED]` dropped on built items.
+- 0.8.1 2026-12-22 @ivu — Owner decisions (phase 3 checkpoint): 143 adds the object path, two more accepted risks in Notes.

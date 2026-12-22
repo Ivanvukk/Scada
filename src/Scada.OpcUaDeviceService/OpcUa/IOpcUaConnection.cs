@@ -26,6 +26,12 @@ public interface IOpcUaConnection : IOpcUaTagWriter, IAsyncDisposable
     DateTime LastServerContact { get; }
 
     /// <summary>
+    /// The open session, or <c>null</c> before a connect and after a close.
+    /// </summary>
+    // SDS-CMP-72 — Session for the method call
+    Opc.Ua.Client.ISession? Session { get; }
+
+    /// <summary>
     /// Connects to the server and subscribes to the given tags.
     /// </summary>
     /// <param name="device">Device to connect to.</param>

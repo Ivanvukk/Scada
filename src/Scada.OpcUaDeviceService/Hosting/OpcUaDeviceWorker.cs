@@ -25,7 +25,8 @@ public sealed class OpcUaDeviceWorker(
     Func<IOpcUaConnection> connectionFactory,
     Channel<DeviceCommand> commands,
     TimeProvider timeProvider,
-    ILogger<OpcUaDeviceWorker> logger) : BackgroundService
+    ILogger<OpcUaDeviceWorker> logger,
+    Func<MethodCallConsumer>? methodCallConsumer = null) : BackgroundService
 {
     // SDS-OPC-184 — Retry delay starts at 5000 ms
     internal static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(5000);
@@ -96,6 +97,12 @@ public sealed class OpcUaDeviceWorker(
     /// </summary>
     // SDS-OPC-107, SDS-OPC-359 — Write path sees only the tag writer
     internal IOpcUaTagWriter? TagWriter => Connection;
+
+    /// <summary>
+    /// Name of the loaded device, or <c>null</c> before the first load.
+    /// </summary>
+    // SDS-CMP-143 — Device named in the late call result log
+    internal string? DeviceName => Volatile.Read(ref _device)?.Name;
 
     /// <summary>
     /// Finds a tag of the loaded configuration, whatever its type or enabled state.
@@ -311,6 +318,8 @@ public sealed class OpcUaDeviceWorker(
         }
 
         _settings = settings;
+        // SDS-CMP-07 — Call queue consumed only while the profile is not None
+        methodCallConsumer?.Invoke().SetActive(settings.InterfaceProfile != InterfaceProfile.None);
         // SDS-OPC-160 — Warning for a publishing interval above 500 ms
         if (settings.PublishingInterval > PublishingIntervalWarningLimit)
         {

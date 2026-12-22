@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using RabbitMQ.Client;
 using Scada.Domain.Devices;
 using Scada.OpcUaDeviceService.OpcUa;
@@ -75,6 +76,27 @@ public static class MessageContracts
     /// </summary>
     // SDS-OPC-282 — Non-durable queue must be exclusive on RabbitMQ 4
     public const bool WriteQueueExclusive = true;
+
+    private const string CallQueueSuffix = ".call";
+
+    /// <summary>
+    /// Returns the queue from which the service consumes method call requests.
+    /// </summary>
+    /// <param name="deviceId">Id of the served device, from config key <c>Device:Id</c>.</param>
+    // SDS-CMP-70 — Queue scada.device.{Device:Id}.call
+    public static string CallQueue(Guid deviceId) => string.Concat(DeviceQueuePrefix, deviceId.ToString("D"), CallQueueSuffix);
+
+    /// <summary>
+    /// Whether the queue of <see cref="CallQueue"/> is declared durable.
+    /// </summary>
+    // SDS-CMP-70 — Non-durable call queue
+    public const bool CallQueueDurable = false;
+
+    /// <summary>
+    /// Whether the queue of <see cref="CallQueue"/> is declared exclusive to the service's connection.
+    /// </summary>
+    // SDS-CMP-70 — Exclusive call queue, as the write queue
+    public const bool CallQueueExclusive = true;
 
     /// <summary>
     /// AMQP <c>type</c> property of a device configuration change message.
@@ -397,4 +419,68 @@ public enum WriteRejectReason
 
     /// <summary>The write was not sent to the server by the write cutoff.</summary>
     Timeout = 8
+}
+
+/// <summary>
+/// Method call request from TagService on the call queue of the device.
+/// </summary>
+/// <param name="InterfaceName">BrowseName of the Interface under the DeviceSet.</param>
+/// <param name="ObjectPath">Browse path of the object under the Interface, <c>/</c>-separated, empty for the Interface itself.</param>
+/// <param name="MethodName">BrowseName of the method.</param>
+/// <param name="Inputs">One JSON value per input argument, in order.</param>
+/// <param name="RequestTimestamp">UTC time at which the requester created the request. Not checked.</param>
+// SDS-CMP-73 — Body interfaceName, objectPath, methodName, inputs, requestTimestamp (ADR-0002)
+public sealed record MethodCallRequest(string InterfaceName, string? ObjectPath, string MethodName, IReadOnlyList<JsonElement>? Inputs,
+    DateTime RequestTimestamp);
+
+/// <summary>
+/// Reply to one method call request, sent to its <c>reply-to</c> with its <c>correlation-id</c>.
+/// </summary>
+/// <param name="Result">Kind of the reply, written as its integer value.</param>
+/// <param name="StatusCode">Server status code when <paramref name="Result"/> is <see cref="MethodCallResult.ServerStatus"/>, otherwise <c>null</c>.</param>
+/// <param name="Reason">Rejection reason when <paramref name="Result"/> is <see cref="MethodCallResult.Rejected"/>, otherwise <c>null</c>.</param>
+/// <param name="Outputs">Output arguments as JSON when <paramref name="Result"/> is <see cref="MethodCallResult.ServerStatus"/>, otherwise <c>null</c>.</param>
+// SDS-CMP-77, SDS-CMP-78, SDS-CMP-83 — Body result, statusCode, reason, outputs (ADR-0002)
+public sealed record MethodCallResponse(MethodCallResult Result, uint? StatusCode, MethodCallRejectReason? Reason, IReadOnlyList<JsonNode?>? Outputs)
+{
+    /// <summary>
+    /// Returns the reply that carries the server's status code and the output arguments.
+    /// </summary>
+    /// <param name="statusCode">Status code the server returned for the call.</param>
+    /// <param name="outputs">Output arguments as JSON.</param>
+    // SDS-CMP-78 — Server status code with result ServerStatus
+    public static MethodCallResponse ServerStatus(uint statusCode, IReadOnlyList<JsonNode?> outputs)
+        => new(MethodCallResult.ServerStatus, statusCode, null, outputs);
+}
+
+/// <summary>
+/// Kind of a method call reply. The numbers are the wire values of <c>result</c>.
+/// </summary>
+// SDS-CMP-83 — Server status, rejection, or outcome unknown
+public enum MethodCallResult
+{
+    /// <summary>The server returned a status code.</summary>
+    ServerStatus = 0,
+
+    /// <summary>The service rejected the request without calling.</summary>
+    Rejected = 1,
+
+    /// <summary>The method may or may not have run.</summary>
+    OutcomeUnknown = 2
+}
+
+/// <summary>
+/// Why a method call request was rejected. The numbers are the wire values of <c>reason</c>. Value 1 is reserved.
+/// </summary>
+// SDS-CMP-83, SDS-CMP-86 — Wire numbers, 1 left to FacetMissing
+public enum MethodCallRejectReason
+{
+    /// <summary>The device is not Connected.</summary>
+    NotConnected = 0,
+
+    /// <summary>The method path does not resolve on the server.</summary>
+    UnknownMethod = 2,
+
+    /// <summary>An input argument cannot be converted.</summary>
+    ConversionFailed = 3
 }

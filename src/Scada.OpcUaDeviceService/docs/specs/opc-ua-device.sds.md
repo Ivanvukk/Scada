@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.32.0
+version: 0.33.0
 last_updated: 2026-12-21
 ---
 
@@ -244,6 +244,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-329** (FDS-OPC-20.11) When `ComplexTypeSystem.LoadAsync` cannot load the definition of a structure data type, `OpcUaLog.StructureTypeLoadFailed` [PROPOSED] shall log an Error with `{DeviceName}` and `{DataTypeName}` (see SDS-OPC-141).
 - **SDS-OPC-367** (FDS-OPC-14.19, 20.11) `ComplexTypeLoader` (`OpcUa/Nodes/ComplexTypeLoader.cs`) shall hold the type loading of SDS-OPC-321 and the load-failure logging of SDS-OPC-329, called by `OpcUaConnection.ConnectAsync`.
 - **SDS-OPC-323** (FDS-OPC-14.20, 14.21) The JSON mapping of SDS-OPC-319, 320, and 343 shall recurse over each element and field, so nested structures, arrays, and arrays of structures become nested JSON.
+- **SDS-OPC-382** (FDS-OPC-14.1, 14.17, 14.18) `TagValueConverter` shall publish every `ByteString`, scalar, array element, or structure field, as a Base64 JSON string.
 - **SDS-OPC-345** (FDS-OPC-14.24) `TagValueConverter.ContainsStructure` [PROPOSED] shall report whether a `Variant` holds an `ExtensionObject` or `IEncodeable`, as a scalar or as an array element.
 - **SDS-OPC-346** (FDS-OPC-14.24) `TagValuePipeline` shall keep a `ConcurrentDictionary<Guid, bool>` [PROPOSED] of tag ids already warned, beside `_lastBadPublishedAt`, in memory only.
 - **SDS-OPC-347** (FDS-OPC-14.24) When `TryConvert` fails and `ContainsStructure` is true, `TagValuePipeline.Process` shall log through `OpcUaLog.StructureNotConvertible` [PROPOSED] only if `TryAdd` of the tag id succeeds.
@@ -362,7 +363,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-187** (FDS-OPC-16.3) `AddTagAsync` shall resolve the read DataType `NodeId` to a `BuiltInType` with `TypeInfo.GetBuiltInType` over the session's type tree (see Q-20).
 - **SDS-OPC-188** (FDS-OPC-16.16, 16.17, 16.18) `WriteJob` shall hold one `int` state that moves from `Pending` to either `Dispatched` or `TimedOut` only through `Interlocked.CompareExchange`.
 - **SDS-OPC-189** (FDS-OPC-16.16, 16.17) At the write cutoff, `WriteRequestHandler` shall reply `Rejected` with reason `Timeout` when its `CompareExchange` of the state from `Pending` to `TimedOut` succeeds (see FDS Q-40).
-- **SDS-OPC-190** (FDS-OPC-16.15) `WriteJob.TryReply` [PROPOSED] shall send at most one reply per request, guarded by `Interlocked.Exchange` on a replied flag.
+- **SDS-OPC-190** (FDS-OPC-16.15) `ReplyOnce.TryReply`, inherited by `WriteJob`, shall send at most one reply per request, guarded by `Interlocked.Exchange` on a replied flag.
 - **SDS-OPC-191** (FDS-OPC-16.18) If the state is `Dispatched` at the write cutoff, then `WriteRequestHandler` shall call `WriteJob.TryReply` with `OutcomeUnknown`, which does nothing when the server result replied first.
 - **SDS-OPC-220** (FDS-OPC-16.14) `WriteValueConverter` shall narrow to the CLR type of the cached `BuiltInType` with a `checked` conversion and treat `OverflowException` or a finite value becoming infinite `float` as out of range.
 - **SDS-OPC-221** (FDS-OPC-16.14) `WriteRequestHandler` shall reject an out-of-range value with reason `OutOfRange` without calling `OpcUaConnection.WriteAsync`.
@@ -641,3 +642,4 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.30.0 2026-12-21 @ivu — Owner decisions, architecture review: `MonitoredTags` (new 369 … 374, 185 and 114 and Terms reworded), `AnalogItem` and publish delegate (375, 376), 352 replaced by 377 (353 reworded), `Volatile` (378), `_watchdogStop` (379).
 - 0.31.0 2026-12-21 @ivu — Implementation details from the architecture-review runs, owner decision 2026-12-21 (369, 371, 372, 376, 114, 138, Notes, `[PROPOSED]` dropped on built items).
 - 0.32.0 2026-12-21 @ivu — Owner decision 2026-12-21: unsigned data types, new SDS-OPC-380, 381, Integer type term extended, Notes entry "Watchdog stop".
+- 0.33.0 2026-12-21 @ivu — Owner decisions (phase 3 review): 190 names `ReplyOnce`, new 382 (every ByteString as Base64).

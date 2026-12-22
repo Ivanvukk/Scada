@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
+version: 0.6.0
 last_updated: 2026-12-21
 ---
 
@@ -123,7 +123,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-07.10** If the connection is lost before a Method call completes, then the service shall not repeat the Method call after reconnecting.
 - **FDS-CMP-07.11** If the method path of a method call request does not resolve on the server, then the service shall reply Rejected with the reason UnknownMethod.
 - **FDS-CMP-07.12** If an input argument of a method call request cannot be converted, then the service shall reply Rejected with the reason ConversionFailed.
-- **FDS-CMP-07.13** [phase 4, optional] The service shall accept a method call request that targets any method of an Interface.
+- **FDS-CMP-07.13** The service shall accept a method call request that targets any method of an Interface.
+- **FDS-CMP-07.14** If the server answers a Method call after the service replied Outcome unknown, then the service shall log an entry at severity Warning identifying the call.
 
 ### FDS-CMP-08 File transfer [on hold] · from URS-DAQ-12
 
@@ -192,6 +193,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.6.0 2026-12-21 @ivu — Owner decision (phase 3 review): a late Method call answer is logged at Warning (07.14).
+- 0.5.0 2026-12-21 @ivu — Owner decision: 07.13 (any method of an Interface) moved from phase 4 to phase 3.
 - 0.4.0 2026-12-21 @ivu — Owner decision: a server without condition refresh gets a Warning, not a failed connection (06.3 replaced by 06.4, 06.5), events sent in arrival order (05.11).
 - 0.3.0 2026-12-21 @ivu — Owner decision, phase 2 minimum (log and throw): 05.6 replaced by 05.8, 05.4 by 05.10, added 05.9, 06.3, one Out-of-scope item.
 - 0.2.0 2026-12-21 @ivu — Owner decisions: browse path failure is a tag error (02.8), ended discovery logged at Information (03.12), Q-01 … Q-03 resolved.

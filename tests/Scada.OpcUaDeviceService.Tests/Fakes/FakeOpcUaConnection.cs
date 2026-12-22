@@ -40,6 +40,9 @@ internal sealed class FakeOpcUaConnection : IOpcUaConnection
 
     public IReadOnlyDictionary<Guid, BuiltInType> OutputDataTypes => DataTypes;
 
+    /// <summary>Session handed to the method call path. Null by default, as before a connect.</summary>
+    public Opc.Ua.Client.ISession? Session { get; set; }
+
     /// <summary>Every write sent to the server, in call order.</summary>
     public ConcurrentQueue<(Tag Tag, Variant Value)> Writes { get; } = new();
 
