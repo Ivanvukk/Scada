@@ -199,7 +199,7 @@ An array value is a JSON array and a structure value is a JSON object (amended 2
 
 `statusCode` is the OPC UA status code from the server when `result` is ServerStatus. Otherwise it is `null`. `reason` is set only when `result` is Rejected.
 
-**`MethodCallRequest`** on `scada.device.{deviceId}.call`, from TagService (FDS-CMP-07.9, amendment 13):
+**`MethodCallRequest`** on `scada.device.{deviceId}.call`, from TagService (FDS-CMP-07.9, amendment 13) and from ManagementService (amendment 16, proposed):
 
 ```json
 { "interfaceName": "IMM_Acme_12345", "objectPath": "Jobs", "methodName": "StartJob", "inputs": ["JOB-42", 3], "requestTimestamp": "2026-12-21T09:30:00.000Z" }
@@ -268,6 +268,8 @@ These points were new in this ADR, not yet in any spec, and accepted by the owne
 14. **Amendment 2026-12-22, owner decision:** the ManagementService queue on `scada.device-discovery` and `variables` in each Interface of `DiscoveryResultMessage` (additive under rule 1.2) (machine-description and companion-interfaces SDS). The `Discover` command and the settings key `automaticDiscovery` were dropped before release (owner decision 2026-12-22: discovery is always automatic). The settings key `reconnectOnFailedDiscovery` was added (owner decision 2026-12-22).
 
 15. **Amendment 2026-12-22, owner decision:** the exchange `scada.device-events` and the `EventMessage` body are removed. Device services write events to the event store and alarm changes to the alarm database ([ADR-0004](0004-event-store-and-event-sourced-alarms.md)).
+
+16. **Amendment 2026-12-24, proposed, awaiting owner decision:** ManagementService also sends `MethodCallRequest` on `scada.device.{deviceId}.call`, to send production jobs to a device (jobs FDS and SDS). It receives `MethodCallResponse` on its own reply queue: non-durable, auto-delete, exclusive, named by the broker. The queue and the bodies are unchanged (additive under rule 1.2).
 
 ## Consequences
 
