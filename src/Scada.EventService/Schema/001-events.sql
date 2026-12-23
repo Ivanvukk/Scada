@@ -36,3 +36,6 @@ $$;
 
 -- SDS-EVT-12 — events_writer may only insert into events
 GRANT INSERT ON events TO events_writer;
+
+-- SDS-EVT-57 — Index for the latest records, newest first
+CREATE INDEX IF NOT EXISTS events_device_time_sequence_idx ON events (device_time DESC, sequence DESC);
