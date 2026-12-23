@@ -6,7 +6,7 @@ project: Scada.AlarmService
 parents: [URS-ALM-01, URS-ALM-02, URS-ALM-03, URS-ALM-04, URS-ALM-05, URS-ALM-08, URS-ALM-09, URS-SYS-10, URS-SYS-15, URS-SYS-17]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
+version: 0.3.1
 last_updated: 2026-12-23
 ---
 
@@ -62,6 +62,7 @@ Alarm, Alarm change, Active alarm, System alarm, and Alarm change record have th
 ### FDS-ALM-06 Active alarms · from URS-ALM-08
 - **FDS-ALM-06.1** When asked for the active alarms, the AlarmService shall return up to 100 active alarms of all devices, latest change first by the device time of their latest alarm change record.
 - **FDS-ALM-06.2** The AlarmService shall return each such alarm with its device, Kind, severity, message text, and the device time of its latest alarm change record.
+- **FDS-ALM-06.3** The AlarmService shall order active alarms with equal device time by Store order of their latest alarm change record, the latest first.
 
 ## Out of scope
 - Backing up alarm change records before they are removed — a site procedure (same decision as the Event store).
@@ -76,6 +77,7 @@ Alarm, Alarm change, Active alarm, System alarm, and Alarm change record have th
 - ~~**Q-02**~~ Closed in 0.2.0: moot, the AlarmService does not time out gaps, 02.5 handles a late record exactly once (owner decision 2026-12-23).
 
 ## Changelog
+- 0.3.1 2026-12-23 @ivu — Owner decision 2026-12-23: tie order of active alarms (06.3).
 - 0.3.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0006): active alarms of all devices (group 06), viewing out-of-scope line narrowed.
 - 0.2.0 2026-12-23 @ivu — Owner decisions 2026-12-23: last in Store order decides (02.6 replaces 02.2), alarm required (01.7), rebuild request out of scope, Q-01 and Q-02 closed.
 - 0.1.1 2026-12-23 @ivu — Duplicates identified by device, Change id, and device time as in ADR-0004 section 2.3 (01.2, 01.4), so an active and an inactive change at the same time are both kept.

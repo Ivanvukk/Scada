@@ -97,4 +97,23 @@ public sealed class SchemaTests(PostgresFixture postgres)
         Assert.DoesNotContain("kind", (string)constraints[0][1]!);
         Assert.Equal(["u", "UNIQUE (device_id, event_id, device_time)"], constraints[1]);
     }
+
+    // SDS-EVT-58 — Index on device_time DESC, sequence DESC through pg_indexes
+    [Fact]
+    [Trait("Requirement", "FDS-EVT-04.1")]
+    [Trait("Requirement", "FDS-EVT-04.3")]
+    [Trait("Requirement", "SDS-EVT-57")]
+    [Trait("Requirement", "SDS-EVT-58")]
+    public async Task Script_creates_the_latest_records_index_and_runs_twice()
+    {
+        await using var database = await TestDatabase.CreateAsync(postgres, Now);
+        await new SchemaInitializer(database.DataSource).RunAsync(CancellationToken.None);
+
+        var indexes = await database.QueryAsync("""
+            SELECT indexdef FROM pg_indexes
+            WHERE tablename = 'events' AND schemaname = current_schema() AND indexdef LIKE '%(device_time DESC, sequence DESC)%'
+            """);
+
+        Assert.Single(indexes);
+    }
 }

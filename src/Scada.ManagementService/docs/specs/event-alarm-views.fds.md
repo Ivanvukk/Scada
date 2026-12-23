@@ -6,7 +6,7 @@ project: Scada.ManagementService
 parents: [URS-EVT-05, URS-ALM-08]
 status: Draft
 owner: "@ivu"
-version: 0.1.0
+version: 0.3.0
 last_updated: 2026-12-23
 ---
 
@@ -27,6 +27,8 @@ The UI shows the latest event records and the active alarms of all devices in tw
 - **FDS-VIEW-01.2** When the UI asks for the active alarms, the ManagementService shall forward the request to the AlarmService and return its answer unchanged.
 - **FDS-VIEW-01.3** If the EventService cannot be reached, then the ManagementService shall answer the UI that it cannot be reached.
 - **FDS-VIEW-01.4** If the AlarmService cannot be reached, then the ManagementService shall answer the UI that it cannot be reached.
+- **FDS-VIEW-01.5** If the EventService does not answer within 10 s, then the ManagementService shall answer the UI that the EventService cannot be reached.
+- **FDS-VIEW-01.6** If the AlarmService does not answer within 10 s, then the ManagementService shall answer the UI that the AlarmService cannot be reached.
 
 ### FDS-VIEW-02 Events tab · from URS-EVT-05
 - **FDS-VIEW-02.1** The UI shall offer an Events tab of its own.
@@ -50,6 +52,11 @@ The UI shows the latest event records and the active alarms of all devices in tw
 - **FDS-VIEW-04.5** If the EventService cannot be reached, then the UI shall show in the Events tab a message that the events cannot be reached.
 - **FDS-VIEW-04.6** If the AlarmService cannot be reached, then the UI shall show in the Alarms tab a message that the alarms cannot be reached.
 - **FDS-VIEW-04.7** While one of the two tabs shows a message that its service cannot be reached, the other tabs of the UI shall keep working.
+- **FDS-VIEW-04.8** If there are no event records to show, then the UI shall show "No events" in the Events tab instead of an empty table.
+- **FDS-VIEW-04.9** If there are no active alarms, then the UI shall show "No active alarms" in the Alarms tab instead of an empty table.
+- **FDS-VIEW-04.10** While the UI loads the table of a tab, the UI shall show "Loading…" in that tab.
+- **FDS-VIEW-04.11** If the EventService or AlarmService answers that a request failed, then the UI shall show in that tab that the request failed, as FDS-UI-11.2 (configuration-ui.fds.md) states.
+- **FDS-VIEW-04.12** If the device list cannot be loaded, then the UI shall still show the table with device ids in place of device names.
 
 ## Out of scope
 - Time ranges and views of one device (URS-EVT-04, URS-ALM-06, URS-ALM-07) — later step.
@@ -62,4 +69,6 @@ The UI shows the latest event records and the active alarms of all devices in tw
 None.
 
 ## Changelog
+- 0.3.0 2026-12-23 @ivu — Owner decisions 2026-12-23: 10 s timeout (01.5, 01.6), failed request and device list failure (04.11, 04.12).
+- 0.2.0 2026-12-23 @ivu — Owner decisions 2026-12-23: empty and loading messages (04.8 to 04.10).
 - 0.1.0 2026-12-23 @ivu — Initial draft (owner decisions 2026-12-23, ADR-0006).

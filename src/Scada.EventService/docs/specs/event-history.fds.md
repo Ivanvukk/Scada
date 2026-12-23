@@ -6,7 +6,7 @@ project: Scada.EventService
 parents: [URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-EVT-05, URS-SYS-10, URS-SYS-15, URS-SYS-17]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
+version: 0.4.1
 last_updated: 2026-12-23
 ---
 
@@ -46,6 +46,7 @@ Event and Event record have the meaning given in [events.urs.md](../../../../doc
 ### FDS-EVT-04 Latest event records · from URS-EVT-05
 - **FDS-EVT-04.1** When asked for the latest event records, the EventService shall return the 100 event records of all devices with the latest device time, latest first.
 - **FDS-EVT-04.2** The EventService shall return each such record with its device, device time, severity, event type name, message, and whether it holds an alarm change.
+- **FDS-EVT-04.3** The EventService shall order event records with equal device time by the order in which the Event store received them, the latest received first.
 
 ## Out of scope
 - Backing up event records before they are removed — a site procedure (owner decision 2026-12-22).
@@ -58,6 +59,7 @@ Event and Event record have the meaning given in [events.urs.md](../../../../doc
 - ~~**Q-01**~~ Resolved in 0.1.1: Writers can add event records for at least 1 month while the EventService is not running (02.4, owner decision 2026-12-22).
 
 ## Changelog
+- 0.4.1 2026-12-23 @ivu — Owner decision 2026-12-23: tie order for equal device time (04.3).
 - 0.4.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0006): latest event records of all devices (group 04), out-of-scope lines updated.
 - 0.3.0 2026-12-23 @ivu — Owner decision 2026-12-23 (ADR-0005): event record also holds whether it is an alarm change (01.7 replaces 01.2).
 - 0.2.0 2026-12-22 @ivu — Owner decisions 2026-12-22: retention 1 year (02.5 replaces 02.2), removal within 35 days (02.6 replaces 02.3), liveness endpoint (group 03), backup out of scope.

@@ -1,5 +1,6 @@
 using Npgsql;
 using Scada.EventService.Diagnostics;
+using Scada.EventService.Endpoints;
 using Scada.EventService.Partitions;
 using Scada.EventService.Schema;
 
@@ -28,6 +29,8 @@ var app = builder.Build();
 await app.Services.GetRequiredService<SchemaInitializer>().RunAsync(CancellationToken.None);
 
 app.MapHealthEndpoints();
+// SDS-EVT-48 — Latest records endpoint beside the health endpoint
+app.MapEventEndpoints();
 
 await app.RunAsync();
 

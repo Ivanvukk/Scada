@@ -6,7 +6,7 @@ project: Scada.AlarmService
 parents: [alarm-state.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.2.0
+version: 0.3.1
 last_updated: 2026-12-23
 ---
 
@@ -79,7 +79,23 @@ The alarm store and the alarm state are implemented by the [PROPOSED] ASP.NET Co
 - **SDS-ALM-46** (FDS-ALM-01.1) `NpgsqlAlarmStoreWriter` shall take an `NpgsqlDataSource`, pass the `CancellationToken` to every Npgsql call, and let every database exception reach the caller.
 - **SDS-ALM-47** (FDS-ALM-01.2) If a record's `DeviceTime` has a non-zero offset, then `NpgsqlAlarmStoreWriter` shall throw `ArgumentException` before any database call.
 
+### Kind in the alarm state
+- **SDS-ALM-57** (FDS-ALM-06.2) Script `002-alarm-state.sql` shall declare column `kind smallint NOT NULL` [PROPOSED] in `alarm_state`, edited into the script in place (ADR-0005).
+- **SDS-ALM-58** (FDS-ALM-06.2) `AlarmProjectionService` shall read `kind` from `alarm_events` and copy it into `alarm_state`, also in the `DO UPDATE` branch of the upsert.
+
+### Active alarms endpoint
+- **SDS-ALM-59** (FDS-ALM-06.1) Class `AlarmEndpoints` [PROPOSED] in `Endpoints/AlarmEndpoints.cs` shall map `GET /api/alarms/active` through an extension that `Program.cs` calls beside `MapHealthEndpoints`.
+- **SDS-ALM-60** (FDS-ALM-06.1) The handler shall read from the registered `NpgsqlDataSource` with one `SELECT` over `alarm_state` where `active` is true, with no filter on device.
+- ~~**SDS-ALM-61** (FDS-ALM-06.1) The `SELECT` shall end with `ORDER BY device_time DESC` and `LIMIT 100`.~~ Replaced by SDS-ALM-67 (tie order).
+- **SDS-ALM-67** (FDS-ALM-06.1, 06.3) The `SELECT` shall end with `ORDER BY device_time DESC, tx_id DESC, sequence DESC` and `LIMIT 100`, using the `tx_id` and `sequence` of SDS-ALM-16.
+- **SDS-ALM-62** (FDS-ALM-06.2) The handler shall answer HTTP 200 with a JSON array of objects with `deviceId`, `kind` as integer, `severity`, `message`, and `deviceTime`, from the columns of the same names.
+- **SDS-ALM-63** (FDS-ALM-06.1) The handler shall pass the request `CancellationToken` to every Npgsql call and let a database exception reach the host, which answers HTTP 500.
+
 ### Tests
+- **SDS-ALM-64** (FDS-ALM-06.1) Integration tests shall project active and inactive alarms and assert that `GET /api/alarms/active` returns only the active ones, latest device time first.
+- **SDS-ALM-65** (FDS-ALM-06.1) An integration test shall project 101 active alarms and assert that the endpoint returns the 100 with the latest device time.
+- **SDS-ALM-66** (FDS-ALM-06.2) An integration test shall project a device alarm and a System alarm and assert the five fields of each, with `kind` as written.
+- **SDS-ALM-68** (FDS-ALM-06.3) An integration test shall project active alarms with equal device times and assert that the endpoint returns them in descending `(tx_id, sequence)` order.
 - **SDS-ALM-48** (FDS-ALM-01.1, 01.2, 01.3, 01.4, 01.5, 01.6) Integration test project `tests/Scada.AlarmService.IntegrationTests` [PROPOSED] shall run the schema scripts and `NpgsqlAlarmStoreWriter` against a Testcontainers PostgreSQL.
 - **SDS-ALM-49** (FDS-ALM-04.1) Integration tests shall connect as a login granted `alarms_writer` and assert that `UPDATE` and `DELETE` on `alarm_events` and any access to `alarm_state` are denied.
 - **SDS-ALM-50** (FDS-ALM-04.2, 04.3, 04.4) Integration tests shall run `PartitionMaintenanceService` with a fake `TimeProvider` and assert which partitions exist after each pass.
@@ -95,7 +111,7 @@ The alarm store and the alarm state are implemented by the [PROPOSED] ASP.NET Co
 - **Gaps:** `ON CONFLICT DO NOTHING` consumes identity values, so permanent gaps in `sequence` are normal and a projector that waits on gaps would stall.
 - **Late rows (SDS-ALM-30):** a row is read only when its transaction has finished, so no earlier row can still appear. FDS Q-02, a timeout for gaps, is not needed.
 - **Rebuild (SDS-ALM-34):** the FDS leaves a request from outside out of scope (owner decision 2026-12-23), so the design is an internal method that tests call.
-- **Test lines:** SDS-ALM-48 to 56 are traced by Requirement traits only, with no code comment.
+- **Test lines:** SDS-ALM-48 to 56, 64 to 66, and 68 are traced by Requirement traits only, with no code comment.
 - **Shared role (SDS-ALM-18):** `alarms_writer` exists once per PostgreSQL server, with the same accepted race as `events_writer`.
 
 ```csharp
@@ -110,5 +126,7 @@ public interface IAlarmStoreWriter
 - ~~**Q-02**~~ Resolved in 0.2.0: rebuild stays an internal method (FDS out of scope, 2026-12-23).
 
 ## Changelog
+- 0.3.1 2026-12-23 @ivu — FDS-ALM-06.3: tie order (67 replaces 61), equal-time test (68).
+- 0.3.0 2026-12-23 @ivu — FDS-ALM-06, ADR-0006: kind in alarm_state (57, 58), active alarms endpoint (59 to 63), tests (64 to 66).
 - 0.2.0 2026-12-23 @ivu — FDS 0.2.0: SDS-ALM-56 new (01.7, 07 re-cited). 02.2 re-pointed to 02.6 in 15, 16, 31, 51. Reworded to the code: 03, 06, 31, 32, 34, 41. Q-01, Q-02 closed.
 - 0.1.0 2026-12-23 @ivu — Initial draft (alarm-state.fds.md 0.1.1, ADR-0004 sections 3 to 5).
