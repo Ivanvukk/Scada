@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [opc-ua-device.fds.md]
 status: In Review
 owner: "@ivu"
-version: 0.33.1
-last_updated: 2026-12-21
+version: 0.35.0
+last_updated: 2026-12-23
 ---
 
 # OPC UA device service — Software Design
 
-FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
+FDS 0.27.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .NET 10 hosted service in the `Scada.OpcUaDeviceService` namespaces (root, `Configuration`, `OpcUa`, `Processing`, `Messaging`) on OPC Foundation client SDK 2.0.3 and `RabbitMQ.Client` 7.3.0 ([ADR-0001](../../../../docs/adr/0001-rabbitmq-client-library.md)) and the wire contract of [ADR-0002](../../../../docs/adr/0002-message-wire-contract.md), using the `Scada.Domain` device and tag types.
 
 ## Terms
 
@@ -37,6 +37,7 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **Broker-down flag** [PROPOSED]**:** a `TagValuePipeline` flag, set from construction and on `BrokerUnavailable` until the next `BrokerAvailable` (SDS-OPC-237, 240).
 - **Reply deadline:** as in the FDS, 5000 ms after the receipt of a write request.
 - **Write cutoff** [PROPOSED]**:** 4500 ms after the receipt of a write request, when `WriteRequestHandler` decides the reply of a request without a server result, leaving 500 ms of the reply deadline for delivery (see Q-28).
+- **Cause key** [PROPOSED]**:** the fixed string that is the `ConditionId` of a System alarm and the `EventType` of its event records (SDS-OPC-384).
 - **Credential item:** one of `CredentialId`, the credential itself, `UserName`, `Password`, or `CertificatePath`.
 
 ## Design
@@ -403,6 +404,23 @@ FDS 0.26.0 ([opc-ua-device.fds.md](opc-ua-device.fds.md)) is implemented as a .N
 - **SDS-OPC-209** (FDS-OPC-17.18) When a reload passes the configuration checks for an enabled device while `State` is `Misconfigured`, `OpcUaDeviceWorker` shall start a connection attempt unless a stop override is held.
 - **SDS-OPC-210** (FDS-OPC-01.4, 05.5, 17.19, 17.20) When a reload passes the configuration checks for a disabled or stop-overridden device while `State` is `Misconfigured`, `OpcUaDeviceWorker` shall call `SetState(DeviceState.Stopped)` (see FDS Q-42).
 
+### System alarms
+
+- **SDS-OPC-383** (FDS-OPC-26.9) `SystemAlarmWriter` (`Hosting/SystemAlarmWriter.cs`, public sealed) shall take `AlarmQueue`, `EventQueue`, and `TimeProvider`, and write only through `RecordQueue<TRecord>.Enqueue` (SDS-CMP-203).
+- **SDS-OPC-384** (FDS-OPC-26.1, 26.3, 26.5, 26.7) `SystemAlarmCauses` [PROPOSED] (public static class) shall hold the cause keys `scada:ConfigurationError` and `scada:ConfigurationNotApplied` as string constants.
+- **SDS-OPC-385** (FDS-OPC-26.1, 26.3, 26.5, 26.7) `SystemAlarmWriter.WriteChange(Guid deviceId, string deviceName, string cause, bool active)` shall enqueue one `AlarmRecord` of `EventKind.System` with `ConditionId`, `EventType`, and `EventTypeName` set to the cause key.
+- **SDS-OPC-386** (FDS-OPC-26.2, 26.4, 26.6, 26.8) `WriteChange` shall also enqueue one `EventRecord` of `EventKind.System` with `EventType` and `EventTypeName` set to the cause key and `ConditionId` null.
+- **SDS-OPC-387** (FDS-OPC-26.9) `WriteChange` shall give each record a new `Guid.NewGuid().ToString()` as `EventId`, `TimeProvider.GetUtcNow()` as `DeviceTime`, and a null `SourceName`.
+- **SDS-OPC-388** (FDS-OPC-26.10) `WriteChange` shall give each record `Severity` 700 and the message "Configuration error of device {name}" or "Configuration change not applied on device {name}" by cause.
+- **SDS-OPC-389** (FDS-OPC-26.1, 26.2) When `SetState` changes `State` to `Misconfigured`, `OpcUaDeviceWorker` shall call `WriteChange` with cause `scada:ConfigurationError` and `active` true after the side effects of SDS-OPC-129.
+- **SDS-OPC-390** (FDS-OPC-26.3, 26.4) When `SetState` changes `State` from `Misconfigured` to any other value, `OpcUaDeviceWorker` shall call `WriteChange` with cause `scada:ConfigurationError` and `active` false.
+- **SDS-OPC-391** (FDS-OPC-26.5, 26.6, 26.7, 26.8) `OpcUaDeviceWorker` shall change its `_configurationOutdated` flag only in `SetConfigurationOutdated(bool)`, which calls `ReportConfigurationOutdated` on each call and which SDS-OPC-298 calls instead of it.
+- **SDS-OPC-392** (FDS-OPC-26.5, 26.6, 26.7, 26.8) When the flag changes, `SetConfigurationOutdated` shall call `WriteChange` with cause `scada:ConfigurationNotApplied` and the new value as `active`.
+- **SDS-OPC-393** (FDS-OPC-26.11) `SystemAlarmWriter.WriteStart(Guid deviceId, string deviceName, bool misconfigured, bool outdated)` shall enqueue one `AlarmRecord` per cause with `active` as given and no `EventRecord`.
+- **SDS-OPC-394** (FDS-OPC-26.11) On its first call, tracked by field `_applied`, `ApplyConfigurationAsync` shall call `WriteStart` with `State == Misconfigured` and `_configurationOutdated` before the configuration checks.
+- **SDS-OPC-395** (FDS-OPC-26.9) The host shall register `SystemAlarmWriter` as a singleton passed to `OpcUaDeviceWorker` as optional parameter `SystemAlarmWriter? systemAlarmWriter = null` next to `EventQueue`.
+- **SDS-OPC-396** (FDS-OPC-26.12) `WriteChange` shall set `IsAlarm` [PROPOSED] true on the `EventRecord` it enqueues, although that record has no `ConditionId`.
+
 ### Device state reporting
 
 - **SDS-OPC-130** (FDS-OPC-18.1) `SetState` shall keep logging `Device state {Previous} -> {New}` at Information.
@@ -644,3 +662,5 @@ enum WriteRejectReason { UnknownTag = 0, TagDisabled = 1, InputTag = 2, ReadOnly
 - 0.32.0 2026-12-21 @ivu — Owner decision 2026-12-21: unsigned data types, new SDS-OPC-380, 381, Integer type term extended, Notes entry "Watchdog stop".
 - 0.33.0 2026-12-21 @ivu — Owner decisions (phase 3 review): 190 names `ReplyOnce`, new 382 (every ByteString as Base64).
 - 0.33.1 2026-12-22 @ivu — 349 names the shared `Scada.Messaging` location (SDS-MD-30).
+- 0.34.0 2026-12-23 @ivu — FDS 0.27.0 (group 26, owner-requested change while In Review): new SDS-OPC-383 to 395, `SystemAlarmWriter` and System alarm hooks in the worker, Terms entry Cause key.
+- 0.35.0 2026-12-23 @ivu — FDS 0.28.0 (26.12): new SDS-OPC-396. Reworded to the code: 383, 384, 385, 388, 391, 393, 394 (Q-53, Q-54 resolved). 26.10, 26.11 cites still fit.

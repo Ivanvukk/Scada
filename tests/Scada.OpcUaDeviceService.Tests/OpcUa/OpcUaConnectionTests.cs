@@ -35,6 +35,7 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             pipeline, _factory.Filter, time ?? _factory.Time,
             (_, _, _, _, _) => ValueTask.CompletedTask,
             (_, _) => ValueTask.CompletedTask,
+            (_, _) => ValueTask.CompletedTask,
             logger ?? NullLogger<OpcUaConnection>.Instance);
     }
 
@@ -408,7 +409,8 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
         static CompanionSession? Create(OpcUaSettings settings) => OpcUaConnection.CreateCompanionSession(settings,
             profile => new InterfaceDiscovery(profile, new FakeViewServices(), new FakeAttributeServices(), new FakeAsyncTypeTable(new TypeTable(new NamespaceTable())),
                 new TypeTable(new NamespaceTable()), new NamespaceTable(), NullLogger.Instance, "IMM_1"),
-            (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask, new FakeNodeCache(new TypeTable(new NamespaceTable())).Cache,
+            (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask,
+            new FakeNodeCache(new TypeTable(new NamespaceTable())).Cache,
             new NamespaceTable(), NullLogger.Instance, Guid.Empty, "IMM_1", () => { });
     }
 
@@ -428,7 +430,8 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             new OpcUaSettings { InterfaceProfile = InterfaceProfile.Euromap77, ReconnectOnFailedDiscovery = reconnect },
             profile => new InterfaceDiscovery(profile, views, new FakeAttributeServices(), new FakeAsyncTypeTable(new TypeTable(namespaces)),
                 new TypeTable(namespaces), namespaces, NullLogger.Instance, "IMM_1"),
-            (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask, new FakeNodeCache(new TypeTable(namespaces)).Cache,
+            (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask, (_, _) => ValueTask.CompletedTask,
+            new FakeNodeCache(new TypeTable(namespaces)).Cache,
             namespaces, NullLogger.Instance, Guid.Empty, "IMM_1", () => Interlocked.Increment(ref calls));
 
         await session!.StartDiscovery(new RecordingSubscription().Subscription);

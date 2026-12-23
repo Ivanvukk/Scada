@@ -13,7 +13,8 @@ namespace Scada.EventStore;
 /// <param name="Message">Message, or null when the device sends none.</param>
 /// <param name="SourceName">Source name, or null when the device sends none.</param>
 /// <param name="ConditionId">Condition id, set only for a condition.</param>
-// SDS-EVT-24 — Event record with the ADR-0004 columns
+/// <param name="IsAlarm">Whether the record holds an alarm change.</param>
+// SDS-EVT-24, SDS-EVT-45 — Event record with the ADR-0004 columns and alarm flag
 public sealed record EventRecord(
     Guid DeviceId,
     EventKind Kind,
@@ -24,4 +25,5 @@ public sealed record EventRecord(
     short Severity,
     string? Message,
     string? SourceName,
-    string? ConditionId);
+    string? ConditionId,
+    bool IsAlarm);

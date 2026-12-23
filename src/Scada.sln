@@ -29,6 +29,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.EventService", "Scada
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.EventService.IntegrationTests", "..\tests\Scada.EventService.IntegrationTests\Scada.EventService.IntegrationTests.csproj", "{E75E1A89-9109-4E91-9C8A-044C0D09D34E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.AlarmService", "Scada.AlarmService\Scada.AlarmService.csproj", "{D03826DA-C43A-44B6-BF23-3D94D028DBC5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Scada.AlarmService.IntegrationTests", "..\tests\Scada.AlarmService.IntegrationTests\Scada.AlarmService.IntegrationTests.csproj", "{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -195,6 +199,30 @@ Global
 		{E75E1A89-9109-4E91-9C8A-044C0D09D34E}.Release|x64.Build.0 = Release|Any CPU
 		{E75E1A89-9109-4E91-9C8A-044C0D09D34E}.Release|x86.ActiveCfg = Release|Any CPU
 		{E75E1A89-9109-4E91-9C8A-044C0D09D34E}.Release|x86.Build.0 = Release|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Debug|x64.Build.0 = Debug|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Debug|x86.Build.0 = Debug|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Release|x64.ActiveCfg = Release|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Release|x64.Build.0 = Release|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Release|x86.ActiveCfg = Release|Any CPU
+		{D03826DA-C43A-44B6-BF23-3D94D028DBC5}.Release|x86.Build.0 = Release|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Debug|x64.Build.0 = Debug|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Debug|x86.Build.0 = Debug|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Release|x64.ActiveCfg = Release|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Release|x64.Build.0 = Release|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Release|x86.ActiveCfg = Release|Any CPU
+		{F2AB87CA-0523-4995-93F1-D5BC6E96D75A}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

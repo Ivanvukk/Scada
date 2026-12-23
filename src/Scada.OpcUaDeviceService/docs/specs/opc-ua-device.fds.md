@@ -3,11 +3,11 @@ title: OPC UA device service
 level: FDS
 area: OPC
 project: Scada.OpcUaDeviceService
-parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
+parents: [URS-SYS-05, URS-SYS-06, URS-SYS-08, URS-SYS-09, URS-SYS-10, URS-SYS-12, URS-SYS-14, URS-SYS-16, URS-SYS-18, URS-SYS-23, URS-DAQ-01, URS-DAQ-02, URS-DAQ-03, URS-DAQ-04, URS-DAQ-05, URS-DAQ-06, URS-DAQ-07, URS-DAQ-08, URS-DAQ-09, URS-DAQ-10, URS-DAQ-11, URS-ALM-03, URS-ALM-09, URS-EVT-01, URS-SEC-01, URS-SEC-02, URS-SEC-03, URS-SEC-04, URS-SEC-05, URS-SEC-06, URS-SEC-07]
 status: In Review
 owner: "@ivu"
-version: 0.26.0
-last_updated: 2026-12-17
+version: 0.28.0
+last_updated: 2026-12-23
 ---
 
 # OPC UA device service — Functional Design
@@ -65,6 +65,8 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **Configuration change message** [PROPOSED]**:** a "Device config changed" or "Tag config changed" message from ManagementService.
 - **Start command, stop command** [PROPOSED]**:** messages from ManagementService that start or stop the device.
 - **Device state:** one of Stopped (session closed on purpose), Connecting (establishing or re-establishing a connection), Connected (receiving data), Faulted (no working connection because of a fault listed in FDS-OPC-09 or 17.23, the service retries), or Misconfigured (configuration invalid, no connection until a valid configuration is received).
+- **System alarm:** as in [alarms.urs.md](../../../../docs/requirements/alarms.urs.md). The service knows two causes, configuration error and configuration change not applied.
+- **Alarm store, Alarm change record, Alarm queue, Event queue, Event record:** as in [companion-interfaces.fds.md](companion-interfaces.fds.md).
 - **Connection event:** the start or the outcome of one connection attempt, whether or not the device state changes.
 - **Device state message** [PROPOSED]**:** a message announcing the current device state to ManagementService and the UI.
 - **Health check endpoint** [PROPOSED]**:** an endpoint that container orchestration polls to check the service.
@@ -323,6 +325,21 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - **FDS-OPC-18.3** While the service is running and connected to the message broker, the service shall publish a device state message at least every 1 s.
 - **FDS-OPC-18.4** From a failed reload (FDS-OPC-05.9) until the next successful load, the service shall mark each device state message as configuration outdated.
 
+### FDS-OPC-26 System alarms · from URS-ALM-03, URS-ALM-09, URS-DAQ-09, URS-DAQ-11, URS-EVT-01
+
+- **FDS-OPC-26.1** When the device enters device state Misconfigured, the service shall write an active alarm change record with cause configuration error into the Alarm store.
+- **FDS-OPC-26.2** When the device enters device state Misconfigured, the service shall write an event record of kind system with cause configuration error into the Event store.
+- **FDS-OPC-26.3** When the device leaves device state Misconfigured, the service shall write an inactive alarm change record with cause configuration error into the Alarm store.
+- **FDS-OPC-26.4** When the device leaves device state Misconfigured, the service shall write a matching event record of kind system into the Event store.
+- **FDS-OPC-26.5** When the service starts to mark device state messages as configuration outdated (FDS-OPC-18.4), the service shall write an active alarm change record with cause configuration change not applied into the Alarm store.
+- **FDS-OPC-26.6** When the service starts to mark device state messages as configuration outdated, the service shall write an event record of kind system with that cause into the Event store.
+- **FDS-OPC-26.7** When the next successful load ends the marking as configuration outdated, the service shall write an inactive alarm change record with cause configuration change not applied into the Alarm store.
+- **FDS-OPC-26.8** When the next successful load ends the marking as configuration outdated, the service shall write a matching event record of kind system into the Event store.
+- **FDS-OPC-26.9** The service shall write each System alarm change record and its event record through the Alarm queue and the Event queue, as FDS-CMP-06.9 to 06.13 and FDS-CMP-05.15 to 05.19 state.
+- **FDS-OPC-26.10** The service shall write severity 700 and a message text naming the cause and the device into each System alarm change record and its event record.
+- **FDS-OPC-26.11** When the service starts, the service shall write the current state of each System alarm of the device as a new alarm change record with the start time.
+- **FDS-OPC-26.12** The service shall mark each event record of a System alarm as an alarm change.
+
 ### FDS-OPC-19 Error handling · from URS-SYS-10
 
 - **FDS-OPC-19.1** If loading the configuration fails, then the service shall retry loading it after the reconnect period of the last loaded configuration, or 5000 ms if none was loaded.
@@ -417,7 +434,8 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - Keeping the audit trail record of a write — the service does not know the user, so the requester's side records it.
 - Encryption of credentials at rest — a duty of the secret store, the service never persists credentials (FDS-OPC-04.4).
 - Starting without ManagementService from a local copy of the last configuration — not in this version, the service needs ManagementService to start (FDS-OPC-01.6).
-- Raising alarms, and displaying log entries and metrics — done by other parts of the system from the device state message, the log entries, and the metrics.
+- Displaying log entries and metrics — done by other parts of the system from the log entries and the metrics.
+- ~~Raising alarms from the device state message~~ Replaced by group 26 (owner decision 2026-12-23, the service writes System alarms).
 - Publishing device state changes that occur while the message broker is unavailable — owner decision 2026-12-16: the broker is critical, no state changes are expected while it is down, and they are not published afterwards (FDS-OPC-18.2, 18.3).
 - Informing users that the message broker is unavailable — later work, owner decision 2026-12-16.
 - Recovering the current device state after a broker outage by pulling it from the devices — later work, owner decision 2026-12-16.
@@ -465,7 +483,7 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - ~~**Q-36**~~ Resolved in 0.10.0: trace spans dropped, timings only as summary metrics (FDS-OPC-21.3), per DAQ Q-02.
 - ~~**Q-37**~~ Resolved in 0.11.0: the device state message is the heartbeat, detection belongs to the watching component, default 3 s (Out of scope, FDS-OPC-18.3).
 - ~~**Q-38**~~ Resolved in 0.11.0: keep-alive ≤ 1000 ms stays, silence limit is a per-device setting with default 2000 ms, warning on a revised interval (FDS-OPC-02.12, 03.8, 23.7, 23.8).
-- ~~**Q-39**~~ Resolved in 0.10.0: the log entry and the Misconfigured device state are this service's part. The system raises an alarm from that state (URS-DAQ-09), and the Process engineer opens the device's log entries (URS-DAQ-10, FDS-OPC-20.7).
+- ~~**Q-39**~~ Resolved in 0.10.0: the log entry and the Misconfigured device state are this service's part. The service writes the System alarm from that state (URS-DAQ-09, group 26 since 0.27.0), and the Process engineer opens the device's log entries (URS-DAQ-10, FDS-OPC-20.7).
 - **Q-40** @ivu — Which reply does the requester get for a write request that has not been sent to the server by the reply deadline? Default: a rejection with reason timeout (FDS-OPC-16.16), because the value was certainly not written.
 - ~~**Q-41**~~ Resolved in 0.11.0: rounding half away from zero also applies to write values (FDS-OPC-16.20).
 - ~~**Q-42**~~ Resolved in 0.12.0: disabled device gives Stopped (FDS-OPC-17.20), configuration and credential are loaded again after each reconnect period (FDS-OPC-17.21).
@@ -479,6 +497,8 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - ~~**Q-50**~~ Resolved in 0.20.0: new tag data type Json [PROPOSED] (FDS-OPC-14.22).
 - ~~**Q-51**~~ Resolved in 0.20.0: read only in this version (Out of scope).
 - ~~**Q-52**~~ Resolved in 0.20.0: not scaled (FDS-OPC-14.23), change filtering compares the whole value (FDS-OPC-13.5).
+- ~~**Q-53**~~ Resolved in 0.28.0: severity 700 for both causes, message text naming the cause and the device (FDS-OPC-26.10, owner decision 2026-12-23).
+- ~~**Q-54**~~ Resolved in 0.28.0: at start the current state is written again as a new record with the start time (FDS-OPC-26.11, owner decision 2026-12-23).
 
 ## Changelog
 
@@ -508,4 +528,6 @@ The service connects the Scada system to one OPC UA server, acquires and filters
 - 0.26.0 2026-12-17 @ivu — Owner accepted the risks of the OPC UA JSON encoding for standard structures (one Out-of-scope item).
 - 0.22.0 2026-12-17 @ivu — Owner decisions of 2026-12-17: value queue fixed at 100,000 values (15.13, Q-48 resolved, one Out-of-scope item), write requests received again within 30 s after broker connection restored (16.21, owner 2026-12-17).
 - 0.19.0 2026-12-16 @ivu — Owner decisions of 2026-12-16: arrays and structures published as JSON for every device (14.11, 14.12 struck, 14.17 … 14.21 added), deferred-conversion Out-of-scope item deleted, events, browsing, and method calls moved to euromap77.fds.md for EUROMAP 77 devices, Q-50 … Q-52.
+- 0.27.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0004 section 4): System alarms written into the Alarm and Event stores (group 26), Out-of-scope item on raising alarms replaced, Q-39 pointed to group 26, Q-53 and Q-54.
+- 0.28.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0005): System alarm event records marked as alarm change (26.12), Q-53 and Q-54 resolved.
 - 0.10.0 2026-12-14 @ivu — Traced to URS 0.2.0: added URS-DAQ-09 and URS-DAQ-10 as parents (groups 17, 18, 20), added 20.7, struck 21.5, 21.6, renamed group 21 to Metrics, resolved Q-36, Q-39, added one Out-of-scope item.

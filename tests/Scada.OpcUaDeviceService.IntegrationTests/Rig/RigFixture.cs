@@ -4,13 +4,15 @@ using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Networks;
+using Npgsql;
+using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 using Testcontainers.Toxiproxy;
 
 namespace Scada.OpcUaDeviceService.IntegrationTests.Rig;
 
 /// <summary>
-/// The containers of the test rig on one Docker network: RabbitMQ, OPC PLC, and Toxiproxy in front of both.
+/// The containers of the test rig on one Docker network: RabbitMQ, OPC PLC, Toxiproxy in front of both, and PostgreSQL for the stores.
 /// Shared by every test of the <see cref="RigCollection"/>. Each test uses its own device id, queues, and PKI folder.
 /// Tests that need other OPC PLC options, or that stop OPC PLC, get an own OPC PLC container with its own proxy.
 /// </summary>
@@ -21,6 +23,9 @@ public sealed class RigFixture : IAsyncLifetime
 
     /// <summary>Network alias of RabbitMQ.</summary>
     public const string RabbitMqAlias = "rabbitmq";
+
+    /// <summary>Network alias of PostgreSQL.</summary>
+    public const string PostgreSqlAlias = "postgres";
 
     /// <summary>Network alias of Toxiproxy.</summary>
     public const string ToxiproxyAlias = "toxiproxy";
@@ -54,6 +59,7 @@ public sealed class RigFixture : IAsyncLifetime
     private INetwork? _network;
     private RabbitMqContainer? _rabbitMq;
     private ToxiproxyContainer? _toxiproxy;
+    private PostgreSqlContainer? _postgreSql;
     private OpcPlcServer? _opcPlc;
     private OpcPlcServer? _noAnonymousOpcPlc;
     private byte[] _nodes = [];
@@ -89,6 +95,18 @@ public sealed class RigFixture : IAsyncLifetime
     /// <summary>Broker URI a service container on the rig network uses: RabbitMQ directly, by its network alias.</summary>
     public Uri NetworkBrokerUri => new UriBuilder(DirectBrokerUri) { Host = RabbitMqAlias, Port = RabbitMqBuilder.RabbitMqPort }.Uri;
 
+    /// <summary>Connection string of the event and alarm stores for the service on the host: PostgreSQL by its mapped port.</summary>
+    // SDS-CMP-221 — Store connection string for host access
+    public string StoresConnectionString => _postgreSql?.GetConnectionString() ?? throw new InvalidOperationException("Rig not started.");
+
+    /// <summary>Connection string of the event and alarm stores for a service container on the rig network, by network alias.</summary>
+    // SDS-CMP-221 — Store connection string for the rig network
+    public string NetworkStoresConnectionString => new NpgsqlConnectionStringBuilder(StoresConnectionString)
+    {
+        Host = PostgreSqlAlias,
+        Port = PostgreSqlBuilder.PostgreSqlPort
+    }.ConnectionString;
+
     /// <summary>The rig's Docker network, for a service container.</summary>
     internal INetwork Network => _network ?? throw new InvalidOperationException("Rig not started.");
 
@@ -109,7 +127,16 @@ public sealed class RigFixture : IAsyncLifetime
             .WithNetwork(_network)
             .WithNetworkAliases(ToxiproxyAlias, ContainerProxyAlias)
             .Build();
-        await Task.WhenAll(_rabbitMq.StartAsync(), _toxiproxy.StartAsync());
+        // SDS-CMP-219 — One PostgreSQL container on the rig network
+        _postgreSql = new PostgreSqlBuilder(TestImages.PostgreSql)
+            .WithDatabase("scada_stores")
+            .WithUsername("scada-it")
+            .WithPassword(TestSecrets.NewPassword())
+            .WithNetwork(_network)
+            .WithNetworkAliases(PostgreSqlAlias)
+            .Build();
+        await Task.WhenAll(_rabbitMq.StartAsync(), _toxiproxy.StartAsync(), _postgreSql.StartAsync());
+        await CreateStoresAsync();
 
         Proxies = new ToxiproxyClient(new Uri(string.Create(CultureInfo.InvariantCulture,
             $"http://{_toxiproxy.Hostname}:{_toxiproxy.GetMappedPublicPort(ToxiproxyBuilder.ToxiproxyControlPort)}")));
@@ -177,12 +204,33 @@ public sealed class RigFixture : IAsyncLifetime
             await _rabbitMq.DisposeAsync();
         }
 
+        if (_postgreSql is not null)
+        {
+            await _postgreSql.DisposeAsync();
+        }
+
         if (_network is not null)
         {
             await _network.DisposeAsync();
         }
 
         _serversLock.Dispose();
+    }
+
+    /// <summary>Runs the schema scripts of both stores in the one database, then adds the rig-only DEFAULT partitions.</summary>
+    // SDS-CMP-220 — Store schemas and DEFAULT partitions in one database
+    private async Task CreateStoresAsync()
+    {
+        await using var dataSource = NpgsqlDataSource.Create(StoresConnectionString);
+        foreach (var script in new[] { "001-events.sql", "001-alarm-events.sql" })
+        {
+            await using var schema = dataSource.CreateCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Schema", script)));
+            await schema.ExecuteNonQueryAsync();
+        }
+
+        await using var partitions = dataSource.CreateCommand(
+            "CREATE TABLE events_default PARTITION OF events DEFAULT; CREATE TABLE alarm_events_default PARTITION OF alarm_events DEFAULT;");
+        await partitions.ExecuteNonQueryAsync();
     }
 
     private Task<OpcPlcServer> StartServerAsync(bool ownedByTest, params string[] extraOptions)

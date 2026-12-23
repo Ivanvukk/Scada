@@ -29,13 +29,16 @@ public sealed class OpcUaDeviceServiceHostTests : IAsyncDisposable
 
     private const string EventStoreHost = "event-store.test";
 
+    private const string AlarmStoreHost = "alarm-store.test";
+
     private readonly List<(IReadOnlyDictionary<string, object> Resource, string? Message)> _exported = [];
     private WebApplication? _app;
 
     private WebApplication Build(Action<WebApplicationBuilder>? configure = null, string environment = "Production")
     {
         var builder = OpcUaDeviceServiceHost.CreateBuilder(
-            [$"--Device:Id={DeviceId}", $"--environment={environment}", $"--ConnectionStrings:EventStore=Host={EventStoreHost}"]);
+            [$"--Device:Id={DeviceId}", $"--environment={environment}", $"--ConnectionStrings:EventStore=Host={EventStoreHost}",
+                $"--ConnectionStrings:AlarmStore=Host={AlarmStoreHost}"]);
         configure?.Invoke(builder);
         _app = OpcUaDeviceServiceHost.Build(builder);
         return _app;
@@ -242,6 +245,63 @@ public sealed class OpcUaDeviceServiceHostTests : IAsyncDisposable
 
         var error = Assert.Throws<InvalidOperationException>(() => _app = OpcUaDeviceServiceHost.Build(builder));
         Assert.Contains("ConnectionStrings:EventStore", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.7")]
+    [Trait("Requirement", "FDS-CMP-06.9")]
+    [Trait("Requirement", "SDS-CMP-210")]
+    [Trait("Requirement", "SDS-CMP-211")]
+    [Trait("Requirement", "SDS-CMP-212")]
+    [Trait("Requirement", "SDS-CMP-213")]
+    public void Alarm_store_writer_uses_the_keyed_data_source_on_ConnectionStrings_AlarmStore_and_the_alarm_queue_runs_as_a_hosted_service()
+    {
+        var app = Build();
+
+        var writer = app.Services.GetRequiredService<IAlarmStoreWriter>();
+        var queue = app.Services.GetRequiredService<AlarmQueue>();
+
+        Assert.IsType<NpgsqlAlarmStoreWriter>(writer);
+        Assert.Same(writer, app.Services.GetRequiredService<IAlarmStoreWriter>());
+        Assert.Contains($"Host={AlarmStoreHost}", app.Services.GetRequiredKeyedService<NpgsqlDataSource>("AlarmStore").ConnectionString);
+        Assert.Contains($"Host={EventStoreHost}", app.Services.GetRequiredService<NpgsqlDataSource>().ConnectionString);
+        Assert.Contains(queue, app.Services.GetServices<IHostedService>());
+        Assert.Same(queue, app.Services.GetRequiredService<PublishAlarm>().Target);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.9")]
+    [Trait("Requirement", "FDS-OPC-26.9")]
+    [Trait("Requirement", "SDS-CMP-210")]
+    [Trait("Requirement", "SDS-OPC-395")]
+    public void Worker_receives_the_registered_alarm_queue_and_system_alarm_writer_singletons()
+    {
+        var app = Build();
+
+        var worker = app.Services.GetRequiredService<OpcUaDeviceWorker>();
+
+        Assert.Same(app.Services.GetRequiredService<AlarmQueue>(), worker.AlarmQueue);
+        Assert.Same(app.Services.GetRequiredService<SystemAlarmWriter>(), worker.SystemAlarmWriter);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [Trait("Requirement", "FDS-CMP-06.7")]
+    [Trait("Requirement", "SDS-CMP-214")]
+    public void Start_up_without_the_alarm_store_connection_string_fails_naming_the_key(string? connectionString)
+    {
+        var args = new List<string> { $"--Device:Id={DeviceId}", "--environment=Production", $"--ConnectionStrings:EventStore=Host={EventStoreHost}" };
+        if (connectionString is not null)
+        {
+            args.Add($"--ConnectionStrings:AlarmStore={connectionString}");
+        }
+
+        var builder = OpcUaDeviceServiceHost.CreateBuilder([.. args]);
+
+        var error = Assert.Throws<InvalidOperationException>(() => _app = OpcUaDeviceServiceHost.Build(builder));
+        Assert.Contains("ConnectionStrings:AlarmStore", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -4,13 +4,13 @@ level: URS
 area: EVT
 status: Draft
 owner: "@ivu"
-version: 0.1.1
-last_updated: 2026-12-22
+version: 0.2.0
+last_updated: 2026-12-23
 ---
 
 # Event history — User Requirements
 
-What Shift supervisors and Auditors need from the record of events that devices report, building on the roles and terms of [system.urs.md](system.urs.md).
+What Operators, Shift supervisors, and Auditors need from the record of events that devices report, building on the roles and terms of [system.urs.md](system.urs.md).
 
 ## Terms
 - **Event:** a notification that a device reports about something that happened on it, for example a mould change or an alarm becoming active.
@@ -25,6 +25,7 @@ What Shift supervisors and Auditors need from the record of events that devices 
 
 ### Viewing events
 - **URS-EVT-04** The Shift supervisor and the Auditor shall be able to view the event records of a device for a chosen time range.
+- **URS-EVT-05** The Operator shall be able to view the latest event records of all devices together.
 
 ## Out of scope
 - Alarm state, alarm acknowledgement, and alarm shelving — a separate alarm area.
@@ -37,5 +38,6 @@ What Shift supervisors and Auditors need from the record of events that devices 
 - ~~**Q-01**~~ Resolved 2026-12-22 by @ivu: recording comes first, viewing (URS-EVT-04) in a later step.
 
 ## Changelog
+- 0.2.0 2026-12-23 @ivu — Added URS-EVT-05 (latest events of all devices together); intro names Operators.
 - 0.1.1 2026-12-22 @ivu — Q-01 resolved: recording first, viewing later.
 - 0.1.0 2026-12-22 @ivu — Initial draft (owner decision 2026-12-22: a new service records device events).

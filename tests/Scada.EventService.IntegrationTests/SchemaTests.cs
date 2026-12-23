@@ -13,7 +13,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
     private static readonly DateTimeOffset Now = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    [Trait("Requirement", "FDS-EVT-01.2")]
+    [Trait("Requirement", "FDS-EVT-01.7")]
     [Trait("Requirement", "FDS-EVT-01.3")]
     [Trait("Requirement", "FDS-EVT-01.5")]
     [Trait("Requirement", "SDS-EVT-04")]
@@ -22,6 +22,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
     [Trait("Requirement", "SDS-EVT-07")]
     [Trait("Requirement", "SDS-EVT-31")]
     [Trait("Requirement", "SDS-EVT-41")]
+    [Trait("Requirement", "SDS-EVT-44")]
     public async Task Script_creates_events_with_the_ADR_columns_and_runs_twice()
     {
         await using var database = await TestDatabase.CreateAsync(postgres, Now);
@@ -45,13 +46,14 @@ public sealed class SchemaTests(PostgresFixture postgres)
             ["message", "text", "YES", "", "NO", ""],
             ["source_name", "text", "YES", "", "NO", ""],
             ["condition_id", "text", "YES", "", "NO", ""],
+            ["is_alarm", "boolean", "NO", "", "NO", ""],
         ];
         Assert.Equal(expected, columns.ConvertAll(static row => Array.ConvertAll(row, static value => (string)value!)));
     }
 
     [Fact]
     [Trait("Requirement", "FDS-EVT-01.1")]
-    [Trait("Requirement", "FDS-EVT-01.2")]
+    [Trait("Requirement", "FDS-EVT-01.7")]
     [Trait("Requirement", "SDS-EVT-05")]
     [Trait("Requirement", "SDS-EVT-18")]
     [Trait("Requirement", "SDS-EVT-31")]
@@ -73,7 +75,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-EVT-01.2")]
+    [Trait("Requirement", "FDS-EVT-01.7")]
     [Trait("Requirement", "FDS-EVT-01.4")]
     [Trait("Requirement", "FDS-EVT-01.6")]
     [Trait("Requirement", "SDS-EVT-08")]

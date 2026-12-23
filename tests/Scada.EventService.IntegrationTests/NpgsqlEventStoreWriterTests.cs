@@ -15,7 +15,7 @@ public sealed class NpgsqlEventStoreWriterTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Requirement", "FDS-EVT-01.1")]
-    [Trait("Requirement", "FDS-EVT-01.2")]
+    [Trait("Requirement", "FDS-EVT-01.7")]
     [Trait("Requirement", "FDS-EVT-01.3")]
     [Trait("Requirement", "FDS-EVT-01.6")]
     [Trait("Requirement", "SDS-EVT-06")]
@@ -28,8 +28,8 @@ public sealed class NpgsqlEventStoreWriterTests(PostgresFixture postgres)
     {
         await using var database = await TestDatabase.CreateAsync(postgres, Now);
         var deviceTime = new DateTimeOffset(2026, 12, 14, 8, 30, 15, 123, TimeSpan.Zero);
-        var full = new EventRecord(Guid.NewGuid(), EventKind.System, "evt-1", "nsu=urn:x;i=7", "AlarmType", deviceTime, 1000, "Overheat", "Heater", "cond-1");
-        var minimal = new EventRecord(Guid.NewGuid(), EventKind.Device, "evt-2", "nsu=urn:x;i=8", "BaseEventType", deviceTime, 1, null, null, null);
+        var full = new EventRecord(Guid.NewGuid(), EventKind.System, "evt-1", "nsu=urn:x;i=7", "AlarmType", deviceTime, 1000, "Overheat", "Heater", "cond-1", true);
+        var minimal = new EventRecord(Guid.NewGuid(), EventKind.Device, "evt-2", "nsu=urn:x;i=8", "BaseEventType", deviceTime, 1, null, null, null, false);
         var before = (DateTime)(await database.QueryAsync("SELECT clock_timestamp()"))[0][0]!;
 
         await database.Writer().WriteAsync([full, minimal], CancellationToken.None);
@@ -43,6 +43,25 @@ public sealed class NpgsqlEventStoreWriterTests(PostgresFixture postgres)
         Assert.Equal([full.DeviceId, (short)1, "evt-1", "nsu=urn:x;i=7", "AlarmType", deviceTime.UtcDateTime, (short)1000, "Overheat", "Heater", "cond-1"], rows[0][..10]);
         Assert.Equal([minimal.DeviceId, (short)0, "evt-2", "nsu=urn:x;i=8", "BaseEventType", deviceTime.UtcDateTime, (short)1, null, null, null], rows[1][..10]);
         Assert.InRange((DateTime)rows[0][10]!, before, after);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EVT-01.7")]
+    [Trait("Requirement", "SDS-EVT-44")]
+    [Trait("Requirement", "SDS-EVT-45")]
+    [Trait("Requirement", "SDS-EVT-46")]
+    [Trait("Requirement", "SDS-EVT-47")]
+    public async Task Alarm_flag_is_kept_as_written()
+    {
+        await using var database = await TestDatabase.CreateAsync(postgres, Now);
+        var deviceId = Guid.NewGuid();
+        var alarm = Records.Event(deviceId, Now, "evt-alarm") with { IsAlarm = true };
+        var noAlarm = Records.Event(deviceId, Now, "evt-plain") with { IsAlarm = false };
+
+        await database.Writer().WriteAsync([alarm, noAlarm], CancellationToken.None);
+
+        var rows = await database.QueryAsync("SELECT event_id, is_alarm FROM events ORDER BY sequence");
+        Assert.Equal<object?[]>([["evt-alarm", true], ["evt-plain", false]], rows);
     }
 
     [Fact]
@@ -89,7 +108,7 @@ public sealed class NpgsqlEventStoreWriterTests(PostgresFixture postgres)
 
     [Fact]
     [Trait("Requirement", "FDS-EVT-01.1")]
-    [Trait("Requirement", "FDS-EVT-01.2")]
+    [Trait("Requirement", "FDS-EVT-01.7")]
     [Trait("Requirement", "SDS-EVT-10")]
     [Trait("Requirement", "SDS-EVT-27")]
     [Trait("Requirement", "SDS-EVT-29")]

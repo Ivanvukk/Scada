@@ -26,7 +26,7 @@ public sealed class EventQueueTests : IAsyncDisposable
     }
 
     private static EventRecord Record(int n) => new(DeviceId, EventKind.Device, n.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        "nsu=urn:test;s=T", "T", new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.Zero), 500, null, null, null);
+        "nsu=urn:test;s=T", "T", new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.Zero), 500, null, null, null, false);
 
     private static void Enqueue(EventQueue queue, int from, int count)
     {

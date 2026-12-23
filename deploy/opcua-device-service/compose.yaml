@@ -1,7 +1,8 @@
 # OPC UA device service for Docker Compose, one service per device.
 # Copy the "opcua-device-01" service and its volume per device, and give each copy its own host name and volume.
 # Values come from the environment or from an env file next to this file that is never committed:
-#   OPCUA_DEVICE_01_ID, MANAGEMENT_SERVICE_BASE_URL, RABBITMQ_URI, EVENT_STORE_CONNECTION_STRING
+#   OPCUA_DEVICE_01_ID, MANAGEMENT_SERVICE_BASE_URL, RABBITMQ_URI, EVENT_STORE_CONNECTION_STRING,
+#   ALARM_STORE_CONNECTION_STRING
 
 services:
 
@@ -18,6 +19,8 @@ services:
       RabbitMq__Uri: ${RABBITMQ_URI:?set RABBITMQ_URI}
       # SDS-CMP-189 — Event store connection string from the environment only
       ConnectionStrings__EventStore: ${EVENT_STORE_CONNECTION_STRING:?set EVENT_STORE_CONNECTION_STRING}
+      # SDS-CMP-212 — Alarm store connection string from the environment only
+      ConnectionStrings__AlarmStore: ${ALARM_STORE_CONNECTION_STRING:?set ALARM_STORE_CONNECTION_STRING}
       # SDS-OPC-342 — PKI root inside the mounted volume
       OpcUa__PkiRoot: /home/app/pki
     volumes:

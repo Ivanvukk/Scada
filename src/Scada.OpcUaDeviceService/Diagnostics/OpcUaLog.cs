@@ -357,4 +357,36 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 34, Level = LogLevel.Warning,
         Message = "Writing event records of device {DeviceName} into the event store failed, retrying")]
     public static partial void EventStoreWriteFailed(ILogger logger, Exception exception, string deviceName);
+
+    /// <summary>
+    /// Logs the start of an overflow episode of the alarm queue.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-CMP-206 — Warning at alarm queue overflow episode start
+    [LoggerMessage(EventId = 35, Level = LogLevel.Warning,
+        Message = "Alarm queue of device {DeviceName} is full, the oldest alarm change records are being discarded")]
+    public static partial void AlarmQueueOverflowStarted(ILogger logger, string deviceName);
+
+    /// <summary>
+    /// Logs the end of an overflow episode of the alarm queue with the number of discarded alarm change records.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="droppedCount">Number of alarm change records discarded during the episode.</param>
+    // SDS-CMP-206 — Warning with the discarded count at episode end
+    [LoggerMessage(EventId = 36, Level = LogLevel.Warning,
+        Message = "Alarm queue overflow of device {DeviceName} ended, {DroppedCount} alarm change records were discarded")]
+    public static partial void AlarmQueueOverflowEnded(ILogger logger, string deviceName, long droppedCount);
+
+    /// <summary>
+    /// Logs a failed write of a batch of alarm change records into the alarm store, before the retry delay.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="exception">Failure of the write.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    // SDS-CMP-207 — Warning per failed alarm store write
+    [LoggerMessage(EventId = 37, Level = LogLevel.Warning,
+        Message = "Writing alarm change records of device {DeviceName} into the alarm store failed, retrying")]
+    public static partial void AlarmStoreWriteFailed(ILogger logger, Exception exception, string deviceName);
 }

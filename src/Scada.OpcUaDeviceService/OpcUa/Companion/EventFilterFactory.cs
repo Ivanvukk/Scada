@@ -28,6 +28,14 @@ internal static class EventFilterFactory
     /// <summary>Index of the NodeId of the condition instance in the selected event fields.</summary>
     internal const int ConditionIdField = 6;
 
+    /// <summary>Index of the ActiveState/Id field of AlarmConditionType in the selected event fields.</summary>
+    // SDS-CMP-199 — ActiveState/Id field index 7
+    internal const int ActiveStateIdField = 7;
+
+    /// <summary>Index of the Retain field of ConditionType in the selected event fields.</summary>
+    // SDS-CMP-199 — Retain field index 8
+    internal const int RetainField = 8;
+
     /// <summary>
     /// Creates the event filter of the event types of a profile.
     /// </summary>
@@ -46,6 +54,9 @@ internal static class EventFilterFactory
         filter.AddSelectClause(ObjectTypeIds.BaseEventType, new QualifiedName(BrowseNames.SourceName));
         // SDS-CMP-62 — NodeId attribute of the condition instance
         filter.AddSelectClause(ObjectTypeIds.ConditionType, string.Empty, Attributes.NodeId);
+        // SDS-CMP-199 — ActiveState/Id of AlarmConditionType, then Retain of ConditionType
+        filter.AddSelectClause(ObjectTypeIds.AlarmConditionType, BrowseNames.ActiveState + "/" + BrowseNames.Id, Attributes.Value);
+        filter.AddSelectClause(ObjectTypeIds.ConditionType, new QualifiedName(BrowseNames.Retain));
         filter.WhereClause = WhereClause(profile, namespaceUris);
         return filter;
     }

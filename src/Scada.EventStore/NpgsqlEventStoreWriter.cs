@@ -10,12 +10,12 @@ namespace Scada.EventStore;
 // SDS-EVT-29, SDS-EVT-30 — Writer on NpgsqlDataSource, no retry or queue
 public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEventStoreWriter
 {
-    // SDS-EVT-27, SDS-EVT-28 — One unnest insert in list order, ON CONFLICT DO NOTHING
+    // SDS-EVT-27, SDS-EVT-28, SDS-EVT-46 — One unnest insert in list order, ON CONFLICT DO NOTHING
     private const string InsertSql = """
-        INSERT INTO events (device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id)
-        SELECT device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id
-        FROM unnest($1::uuid[], $2::smallint[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::smallint[], $8::text[], $9::text[], $10::text[])
-            WITH ORDINALITY AS r(device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, ordinality)
+        INSERT INTO events (device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm)
+        SELECT device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm
+        FROM unnest($1::uuid[], $2::smallint[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::smallint[], $8::text[], $9::text[], $10::text[], $11::boolean[])
+            WITH ORDINALITY AS r(device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm, ordinality)
         ORDER BY ordinality
         ON CONFLICT DO NOTHING
         """;
@@ -37,6 +37,7 @@ public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEvent
         var messages = new string?[count];
         var sourceNames = new string?[count];
         var conditionIds = new string?[count];
+        var isAlarms = new bool[count];
         for (var i = 0; i < count; i++)
         {
             var record = records[i];
@@ -56,6 +57,7 @@ public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEvent
             messages[i] = record.Message;
             sourceNames[i] = record.SourceName;
             conditionIds[i] = record.ConditionId;
+            isAlarms[i] = record.IsAlarm;
         }
 
         await using var command = dataSource.CreateCommand(InsertSql);
@@ -69,6 +71,8 @@ public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEvent
         command.Parameters.Add(new NpgsqlParameter<string?[]> { TypedValue = messages });
         command.Parameters.Add(new NpgsqlParameter<string?[]> { TypedValue = sourceNames });
         command.Parameters.Add(new NpgsqlParameter<string?[]> { TypedValue = conditionIds });
+        // SDS-EVT-46 — Alarm flag as boolean array
+        command.Parameters.Add(new NpgsqlParameter<bool[]> { TypedValue = isAlarms });
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 }

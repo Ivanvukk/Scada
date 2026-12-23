@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.13.0
-last_updated: 2026-12-22
+version: 0.15.1
+last_updated: 2026-12-23
 ---
 
 # Companion interfaces — Software Design
@@ -30,6 +30,8 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **ValueKind** [PROPOSED]**:** the per-tag record of which converter (`ValueKindType`) and which names a tag uses, read once per tag by `AddTagAsync`.
 - **ValueKindType** [PROPOSED]**:** the enum of the converter kinds in `Processing/ValueKind.cs`.
 - **EventQueue** [PROPOSED]**:** the per-device class in `OpcUa/Companion/EventQueue.cs` that holds the bounded channel of `EventRecord` and the loop that writes it to the Event store.
+- **RecordQueue** [PROPOSED]**:** the abstract generic class in `OpcUa/Companion/RecordQueue.cs` that holds the bounded channel and write loop of `EventQueue`, now shared with `AlarmQueue`.
+- **AlarmQueue** [PROPOSED]**:** the per-device class in `OpcUa/Companion/AlarmQueue.cs` that holds the bounded channel of `AlarmRecord` and the loop that writes it to the Alarm store.
 - **Call cutoff:** 4500 ms after the receipt of a method call request, as the write cutoff of SDS-OPC-117.
 
 ## Design
@@ -215,6 +217,44 @@ Event store write (ADR-0004, shared library `Scada.EventStore` of [event-history
 - **SDS-CMP-192** (FDS-CMP-05.19) On each `IEventStoreWriter.WriteAsync` exception, the loop of SDS-CMP-184 shall log `OpcUaLog.EventStoreWriteFailed` [PROPOSED] (EventId 34, Warning) with `{DeviceName}` and the exception, before the retry delay.
 - **SDS-CMP-193** (FDS-CMP-05.12) If `ConnectionStrings:EventStore` is missing or empty at start-up, then the host shall throw `InvalidOperationException` naming that key, as SDS-EVT-40 does.
 
+Alarm store write (ADR-0004 sections 3 and 4, shared library `Scada.EventStore` of [alarm-state.sds.md](../../../Scada.AlarmService/docs/specs/alarm-state.sds.md) SDS-ALM-40 to 47)
+
+- **SDS-CMP-195** (FDS-CMP-06.7) `CompanionSession.HandleEventAsync` shall map each received event that has a condition `NodeId` to one `AlarmRecord` [PROPOSED] and pass it to the `PublishAlarm` delegate.
+- **SDS-CMP-196** (FDS-CMP-06.8) `CompanionSession.CreateAlarmRecord` shall copy every property of the `EventRecord` of SDS-CMP-178 and 179 except `IsAlarm`, with `ConditionId` as the alarm identity, and add `Active`.
+- **SDS-CMP-197** (FDS-CMP-06.8) `Active` shall be the ActiveState/Id field when it is a `bool`, otherwise the Retain field (default of FDS Q-05, open).
+- **SDS-CMP-198** (FDS-CMP-06.8) If neither of those fields is a `bool`, then `CreateAlarmRecord` shall throw `InvalidOperationException`, which SDS-CMP-129 logs with `OpcUaLog.EventDropped` (default of FDS Q-05, open).
+- **SDS-CMP-199** (FDS-CMP-06.8) `EventFilterFactory` shall add the select clauses ActiveState/Id of AlarmConditionType as `ActiveStateIdField` 7 and Retain of ConditionType as `RetainField` 8, after that of SDS-CMP-62 (default of FDS Q-05, open).
+- **SDS-CMP-200** (FDS-CMP-06.14) `HandleEventAsync` shall pass the event record to `PublishEvent` before it maps the alarm record, so a failed alarm mapping leaves the event record queued.
+- **SDS-CMP-201** (FDS-CMP-06.7) `PublishAlarm` [PROPOSED] (`Messaging/PublishAlarm.cs`) shall be the delegate `ValueTask (AlarmRecord, CancellationToken)`, passed to `OpcUaConnection` and `CompanionSession` as `PublishEvent` is (SDS-CMP-137).
+- **SDS-CMP-202** (FDS-CMP-06.9, 06.10, 06.12) `RecordQueue<TRecord>` shall be a public abstract `BackgroundService` with the logic of SDS-CMP-182 to 187, taking capacity, batch size, and `TimeProvider` in a `private protected` constructor.
+- **SDS-CMP-222** (FDS-CMP-06.9, 06.10, 06.12) `RecordQueue<TRecord>` shall declare `WriteAsync` and the log calls for overflow start, overflow end, and write failure as `private protected abstract` members.
+- **SDS-CMP-203** (FDS-CMP-06.9, 06.14) `RecordQueue<TRecord>` shall offer `internal void Enqueue(TRecord)` that never waits, which `EnqueueAsync` calls and the System alarm writer of SDS-OPC-383 calls.
+- **SDS-CMP-204** (FDS-CMP-05.15, 05.16, 05.17, 05.18, 05.19) `EventQueue` shall derive from `RecordQueue<EventRecord>` with its capacity of 10,000, keeping constructor, log entries 32 to 34, and behaviour of SDS-CMP-182 to 188 and 192 unchanged.
+- **SDS-CMP-205** (FDS-CMP-06.9, 06.10, 06.12) `AlarmQueue` [PROPOSED] shall derive from `RecordQueue<AlarmRecord>` with its own constant `Capacity` of 10,000 and write with `IAlarmStoreWriter.WriteAsync` (FDS Q-06 resolved).
+- **SDS-CMP-206** (FDS-CMP-06.11) `AlarmQueue` shall log overflow episodes with `OpcUaLog.AlarmQueueOverflowStarted` (EventId 35) and `AlarmQueueOverflowEnded` (EventId 36), both [PROPOSED] at Warning, on the episode rules of SDS-CMP-185 to 187.
+- **SDS-CMP-207** (FDS-CMP-06.13) On each failed `IAlarmStoreWriter.WriteAsync`, `AlarmQueue` shall log `OpcUaLog.AlarmStoreWriteFailed` [PROPOSED] (EventId 37, Warning) with `{DeviceName}` and the exception, before the retry delay.
+- **SDS-CMP-208** (FDS-CMP-06.14) `EventQueue` and `AlarmQueue` shall each run their own channel and loop task, so a failing or slow write of one never delays the other.
+- **SDS-CMP-209** (FDS-CMP-06.11, 06.13) `OpcUaDeviceWorker` shall set `AlarmQueue.DeviceName` to `Device.Name` after each configuration load, as SDS-CMP-188 does for `EventQueue`.
+- **SDS-CMP-210** (FDS-CMP-06.9) The host shall register one `AlarmQueue` singleton as a hosted service and pass it to `OpcUaDeviceWorker`, as SDS-CMP-194 does for `EventQueue`.
+- **SDS-CMP-211** (FDS-CMP-06.7) The host shall register `PublishAlarm` as `AlarmQueue.EnqueueAsync`, as it registers `PublishEvent` for `EventQueue`.
+- **SDS-CMP-212** (FDS-CMP-06.7) The host shall register a keyed singleton `NpgsqlDataSource` with key `AlarmStore` on `ConnectionStrings:AlarmStore` [PROPOSED] from environment or user secrets, never `appsettings`.
+- **SDS-CMP-213** (FDS-CMP-06.7) The host shall register `NpgsqlAlarmStoreWriter` [PROPOSED] as singleton `IAlarmStoreWriter` [PROPOSED] on the keyed data source, leaving the unkeyed data source of SDS-CMP-189 to the Event store.
+- **SDS-CMP-214** (FDS-CMP-06.7) If `ConnectionStrings:AlarmStore` is missing or empty at start-up, then the host shall throw `InvalidOperationException` naming that key, as SDS-CMP-193 does.
+
+Alarm flag of the event record (ADR-0005)
+
+- **SDS-CMP-215** (FDS-CMP-06.15) `CompanionSession.CreateEventRecord` shall set `EventRecord.IsAlarm` [PROPOSED] to true when the condition `NodeId` field of the event is set.
+- **SDS-CMP-216** (FDS-CMP-05.20) `CompanionSession.CreateEventRecord` shall set `EventRecord.IsAlarm` to false when the condition `NodeId` field of the event is not set.
+
+End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.IntegrationTests`)
+
+- ~~**SDS-CMP-217** (FDS-CMP-06.7, 06.8, 06.15, 05.20) An integration test [PROPOSED] shall run the service on an OPC PLC with an active alarm condition and assert one `alarm_events` row with `active` true and one `events` row with `is_alarm` true.~~ Postponed to the backlog: OPC PLC has no Euromap77 Interface (owner decision 2026-12-23, Q-06).
+- ~~**SDS-CMP-218** (FDS-CMP-06.7, 06.8) The test shall start its own OPC PLC with option `--alm` [PROPOSED] through the `StartOwnOpcPlcAsync` overload of `RigFixture` that takes `extraOptions` (see Q-06).~~ Postponed to the backlog: OPC PLC has no Euromap77 Interface (owner decision 2026-12-23, Q-06).
+- **SDS-CMP-219** (FDS-CMP-06.7, 06.8) `RigFixture` shall start one PostgreSQL container [PROPOSED] on the rig network with the pinned image `TestImages.PostgreSql` [PROPOSED], using NuGet package `Testcontainers.PostgreSql` 4.17.0 [PROPOSED].
+- **SDS-CMP-220** (FDS-CMP-06.7, 06.8) `RigFixture` shall run `001-events.sql` and `001-alarm-events.sql`, linked into the test output from the EventService and the AlarmService, in that one database, and add a DEFAULT partition to `events` and `alarm_events`.
+- **SDS-CMP-221** (FDS-CMP-06.7, 06.8) `RigFixture` shall expose `StoresConnectionString` and `NetworkStoresConnectionString` [PROPOSED] for the PostgreSQL container.
+- **SDS-CMP-223** (FDS-CMP-06.7, 06.8) `ServiceUnderTest`, `ServiceContainer`, and `OpcUaConnectionIntegrationTests` shall set these as both store connection strings in place of the `.invalid` hosts.
+
 ### Method calls [phase 3]
 
 - **SDS-CMP-70** (FDS-CMP-07.9) `MethodCallConsumer` shall consume `MethodCallRequest` from queue `scada.device.{Device:Id}.call`, declared non-durable and exclusive, and reply to `ReplyTo` with the request's `CorrelationId`.
@@ -273,6 +313,10 @@ Event store write (ADR-0004, shared library `Scada.EventStore` of [event-history
 ## Notes
 - **Event store write, owner decisions 2026-12-22:** events still in the session channel of SDS-CMP-180 when a session ends are skipped, because the condition refresh of the next session sends active Conditions again. A batch that always fails blocks the queue of SDS-CMP-184 (accepted risk, made visible by SDS-CMP-192). A severity above 32,767 does not fit `EventRecord.Severity`, so the event is logged and dropped as SDS-CMP-129 states. Event times are UTC (SDS-EVT-43).
 
+- **Alarm store write, owner decision 2026-12-23:** `RecordQueue<TRecord>` is a behaviour-preserving extraction of `EventQueue`. The Alarm queue gets its own log entries 35 to 37, because the messages of entries 32 to 34 name event records. The project already references `Scada.EventStore` (SDS-CMP-191), which holds the alarm types.
+
+- **Test rig stores, owner request 2026-12-23:** the real PostgreSQL of SDS-CMP-219 to 221 also ends the Warning every 5 s that the dummy hosts `event-store.invalid` and `alarm-store.invalid` caused (SDS-CMP-192, 207). The DEFAULT partition exists in the rig only, because the schema scripts create none (SDS-EVT-18, SDS-ALM-12). Tests share the stores and each uses its own device id.
+
 Phase 1 members of `CompanionProfile` [PROPOSED], phase 2 and later members commented. Names are `(string? NamespaceUri, string Name)`:
 
 ```csharp
@@ -322,9 +366,13 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 - ~~**Q-03**~~ Resolved 2026-12-22 (owner): variables below sub-objects count, SDS-CMP-165, 166.
 - ~~**Q-04**~~ Resolved 2026-12-22 (owner): a variable whose DataType cannot be read is left out.
 - ~~**Q-05**~~ Resolved 2026-12-22 (owner): a string, SDS-CMP-163, 168.
+- ~~**Q-06**~~ Resolved in 0.15.1: the end-to-end test is postponed to the backlog, SDS-CMP-217 and 218 struck (owner decision 2026-12-23).
 
 ## Changelog
 
+- 0.15.1 2026-12-23 @ivu — Owner decision 2026-12-23: Q-06 resolved, end-to-end test postponed to the backlog (217, 218 struck), 205 no longer cites Q-06 as open.
+- 0.15.0 2026-12-23 @ivu — FDS 05.20, 06.15 (ADR-0005): new SDS-CMP-215, 216 (alarm flag), 217 to 221 and 223 (end-to-end test, PostgreSQL rig), 222 (abstract members), Q-06. Reworded to the code: 196 (not IsAlarm), 202.
+- 0.14.0 2026-12-23 @ivu — FDS 0.12.0 (06.7 to 06.14): alarm change records into the Alarm store, new SDS-CMP-195 to 214 (mapping, `RecordQueue<TRecord>`, `AlarmQueue`, DI), Terms and Notes.
 - 0.13.0 2026-12-22 @ivu — Owner decisions 2026-12-22: start-up check of the Event store connection string (193), session-end skip and blocking batch recorded in Notes, UTC only. SDS-CMP-194 replaces 181 (host singleton).
 
 - 0.1.0 2026-12-21 @ivu — Created from euromap77.sds.md 0.11.0 (owner decision: generic companion interfaces), SDS-EMAP lines moved to SDS-CMP-01 … 108 and renamed classes.

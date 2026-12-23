@@ -6,8 +6,8 @@ project: Scada.EventService
 parents: [event-history.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
-last_updated: 2026-12-22
+version: 0.4.0
+last_updated: 2026-12-23
 ---
 
 # Event history — Software Design
@@ -24,14 +24,15 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 - **SDS-EVT-03** (FDS-EVT-01.1) The EventService shall register one `NpgsqlDataSource` on that connection string and `TimeProvider.System` in dependency injection.
 
 ### Schema
-- **SDS-EVT-04** (FDS-EVT-01.1, 01.2) `SchemaInitializer` [PROPOSED] shall run the numbered, idempotent SQL scripts embedded in the EventService through Npgsql at start-up, before the maintenance loop starts.
-- **SDS-EVT-05** (FDS-EVT-01.2) Script `001-events.sql` [PROPOSED] shall create table `events`, range-partitioned by month on `device_time`, with the columns and types of ADR-0004 section 2.2.
-- **SDS-EVT-41** (FDS-EVT-01.2) Script `001-events.sql` shall declare every column `NOT NULL` except `message`, `source_name`, and `condition_id`.
+- **SDS-EVT-04** (FDS-EVT-01.1, 01.7) `SchemaInitializer` [PROPOSED] shall run the numbered, idempotent SQL scripts embedded in the EventService through Npgsql at start-up, before the maintenance loop starts.
+- **SDS-EVT-05** (FDS-EVT-01.7) Script `001-events.sql` [PROPOSED] shall create table `events`, range-partitioned by month on `device_time`, with the columns and types of ADR-0004 section 2.2.
+- **SDS-EVT-41** (FDS-EVT-01.7) Script `001-events.sql` shall declare every column `NOT NULL` except `message`, `source_name`, and `condition_id`.
+- **SDS-EVT-44** (FDS-EVT-01.7) Script `001-events.sql` shall declare column `is_alarm boolean NOT NULL` [PROPOSED] without a default, edited into the script in place (ADR-0005).
 - **SDS-EVT-06** (FDS-EVT-01.3) Column `recorded_time` shall be `NOT NULL DEFAULT now()`, so that the database sets the time of receipt.
 - **SDS-EVT-07** (FDS-EVT-01.5) Column `sequence` shall be `bigint GENERATED ALWAYS AS IDENTITY`, so that the database orders records by insert.
 - **SDS-EVT-08** (FDS-EVT-01.4) Table `events` shall have a unique key on `(device_id, event_id, device_time)`, which includes the partition key.
 - **SDS-EVT-09** (FDS-EVT-01.6) Table `events` shall have no foreign key to any Device configuration table.
-- **SDS-EVT-10** (FDS-EVT-01.2) Table `events` shall have a check constraint on `severity` between 1 and 1000 and none on `kind`.
+- **SDS-EVT-10** (FDS-EVT-01.7) Table `events` shall have a check constraint on `severity` between 1 and 1000 and none on `kind`.
 
 ### Health endpoint
 - **SDS-EVT-36** (FDS-EVT-03.1) The project shall use `Microsoft.NET.Sdk.Web` [PROPOSED] and map `/health/live` [PROPOSED] with `MapHealthChecks`, as `HealthEndpoints` does in `src/Scada.OpcUaDeviceService/Diagnostics/HealthEndpoints.cs`.
@@ -59,25 +60,28 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 - **SDS-EVT-22** (FDS-EVT-01.1) `PartitionMaintenanceService` shall log a failed pass at Error through a `[LoggerMessage]` method that takes the exception.
 
 ### Shared library `Scada.EventStore`
-- **SDS-EVT-23** (FDS-EVT-01.2) Class library `Scada.EventStore` [PROPOSED] shall hold `EventRecord`, `EventKind`, `IEventStoreWriter`, and `NpgsqlEventStoreWriter` for device services to reference.
-- **SDS-EVT-24** (FDS-EVT-01.2) `EventRecord` [PROPOSED] shall be a record with the ADR-0004 section 2.2 columns except `sequence` and `recorded_time`, with nullable `message`, `source_name`, and `condition_id`.
-- **SDS-EVT-25** (FDS-EVT-01.2) `EventKind` [PROPOSED] shall be an enum with `Device = 0` and `System = 1`, stored as `smallint`.
+- **SDS-EVT-23** (FDS-EVT-01.7) Class library `Scada.EventStore` [PROPOSED] shall hold `EventRecord`, `EventKind`, `IEventStoreWriter`, and `NpgsqlEventStoreWriter` for device services to reference.
+- **SDS-EVT-24** (FDS-EVT-01.7) `EventRecord` [PROPOSED] shall be a record with the ADR-0004 section 2.2 columns except `sequence` and `recorded_time`, with nullable `message`, `source_name`, and `condition_id`.
+- **SDS-EVT-45** (FDS-EVT-01.7) `EventRecord` shall have a non-nullable `bool IsAlarm` [PROPOSED] parameter, which every Writer sets.
+- **SDS-EVT-25** (FDS-EVT-01.7) `EventKind` [PROPOSED] shall be an enum with `Device = 0` and `System = 1`, stored as `smallint`.
 - **SDS-EVT-26** (FDS-EVT-01.1) `IEventStoreWriter` [PROPOSED] shall declare `Task WriteAsync(IReadOnlyList<EventRecord> records, CancellationToken ct)`.
 - **SDS-EVT-27** (FDS-EVT-01.1, 01.5) `NpgsqlEventStoreWriter` shall insert the whole list in one `INSERT … SELECT FROM unnest(…) WITH ORDINALITY ORDER BY ordinality` statement, so that the batch commits as one transaction in list order.
 - **SDS-EVT-28** (FDS-EVT-01.4) The insert statement shall end with `ON CONFLICT DO NOTHING` without a conflict target, which needs only the `INSERT` privilege.
 - **SDS-EVT-29** (FDS-EVT-01.1) `NpgsqlEventStoreWriter` shall let every database exception reach the caller without retrying or queueing.
 - **SDS-EVT-30** (FDS-EVT-01.1) `NpgsqlEventStoreWriter` shall take an `NpgsqlDataSource` and pass the `CancellationToken` to every Npgsql call.
-- **SDS-EVT-43** (FDS-EVT-01.2) If a record's `DeviceTime` has a non-zero offset, then `NpgsqlEventStoreWriter` shall throw `ArgumentException` before any database call.
+- **SDS-EVT-43** (FDS-EVT-01.7) If a record's `DeviceTime` has a non-zero offset, then `NpgsqlEventStoreWriter` shall throw `ArgumentException` before any database call.
+- **SDS-EVT-46** (FDS-EVT-01.7) `NpgsqlEventStoreWriter` shall insert `EventRecord.IsAlarm` into column `is_alarm` as an additional `unnest` array of `boolean`.
 
 ### Tests
-- **SDS-EVT-31** (FDS-EVT-01.1, 01.2, 01.3, 01.4, 01.5, 01.6) Integration test project `tests/Scada.EventService.IntegrationTests` [PROPOSED] shall run the schema script and `NpgsqlEventStoreWriter` against a Testcontainers PostgreSQL.
+- **SDS-EVT-47** (FDS-EVT-01.7) An integration test shall write one record with `IsAlarm` true and one with false and assert that column `is_alarm` holds each value as written.
+- **SDS-EVT-31** (FDS-EVT-01.1, 01.7, 01.3, 01.4, 01.5, 01.6) Integration test project `tests/Scada.EventService.IntegrationTests` [PROPOSED] shall run the schema script and `NpgsqlEventStoreWriter` against a Testcontainers PostgreSQL.
 - **SDS-EVT-32** (FDS-EVT-02.1) Integration tests shall connect as a login granted `events_writer` and assert that `UPDATE` and `DELETE` on `events` are denied.
 - **SDS-EVT-33** (FDS-EVT-02.4, 02.5, 02.6) Integration tests shall run `PartitionMaintenanceService` with a fake `TimeProvider` and assert which partitions exist after each pass.
 - **SDS-EVT-39** (FDS-EVT-03.1) A test shall start the EventService host and assert that `GET /health/live` returns HTTP 200.
 
 ## Notes
 - **UTC everywhere (SDS-EVT-43):** every Writer passes times in UTC (owner decision 2026-12-22). A non-UTC time is a programming error and fails at once, instead of a batch that the database refuses on every retry.
-- **Test lines:** SDS-EVT-31, 32, 33, and 39 describe tests, so they are traced by Requirement traits only, with no code comment.
+- **Test lines:** SDS-EVT-31, 32, 33, 39, and 47 describe tests, so they are traced by Requirement traits only, with no code comment.
 - **Shared role (SDS-EVT-11):** `events_writer` exists once per PostgreSQL server, so two databases initialised at the same moment may race on creating it and one start-up fails (accepted risk, owner decision 2026-12-22).
 - **Partitions ahead (FDS-EVT-02.4):** a pass runs at start and every hour, so while the service runs the partitions of the current and next 2 months exist. When it stops, they cover at least the rest of the next 2 months, also around February.
 - **Retention (FDS-EVT-02.5, 02.6):** a partition is dropped only when its whole month is older than 1 year, so no record is removed early. The 35 days cover a 31-day month plus the 1-hour maintenance period.
@@ -95,6 +99,7 @@ public interface IEventStoreWriter
 None.
 
 ## Changelog
+- 0.4.0 2026-12-23 @ivu — ADR-0005: is_alarm column (44, 45, 46, 47 new). Citation FDS-EVT-01.2 re-pointed to 01.7 in 04, 05, 10, 23, 24, 25, 31, 41, 43.
 - 0.3.0 2026-12-22 @ivu — Owner decision 2026-12-22: UTC only (43). Implementation details recorded: connection string read by the EventService only (40 replaces 02), NOT NULL columns (41), partition creation log rule (42), test-only lines (Notes).
 - 0.2.1 2026-12-22 @ivu — Owner decision 2026-12-22: shared writer role race accepted (Notes).
 - 0.2.0 2026-12-22 @ivu — Retention 1 year (SDS-EVT-35 replaces 16), web host (34 replaces 01), health endpoint (36–39), SDS-EVT-15 edited to 2 months ahead, 17, 21, 33 retraced.

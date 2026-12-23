@@ -5,6 +5,7 @@ using Opc.Ua.Client.Subscriptions;
 using IMonitoredItemCollection = Opc.Ua.Client.Subscriptions.MonitoredItems.IMonitoredItemCollection;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
+using AlarmRecord = Scada.EventStore.AlarmRecord;
 using EventRecord = Scada.EventStore.EventRecord;
 using Scada.Messaging;
 using Scada.OpcUaDeviceService.Diagnostics;
@@ -31,6 +32,8 @@ internal sealed class OpcUaConnection(
     PublishDiscoveryResult publishDiscoveryResult,
     // SDS-CMP-137 — Event records go to a delegate
     PublishEvent publishEvent,
+    // SDS-CMP-201 — Alarm change records go to a delegate
+    PublishAlarm publishAlarm,
     ILogger<OpcUaConnection> logger) : ISubscriptionNotificationHandler, IOpcUaConnection
 {
     // SDS-OPC-179 — Close budget of DisposeAsync
@@ -136,6 +139,7 @@ internal sealed class OpcUaConnection(
     /// <param name="createDiscovery">Creates the discovery of the session for the companion profile.</param>
     /// <param name="publish">Publishes a completed discovery result.</param>
     /// <param name="publishEvent">Hands one event record to the event queue of the device.</param>
+    /// <param name="publishAlarm">Hands one alarm change record to the alarm queue of the device.</param>
     /// <param name="nodeCache">Node cache of the session.</param>
     /// <param name="namespaceUris">Namespace table of the session.</param>
     /// <param name="logger">Logger of the companion part.</param>
@@ -147,7 +151,7 @@ internal sealed class OpcUaConnection(
     // SDS-CMP-04, SDS-CMP-05, SDS-CMP-118, SDS-CMP-176 — Created only when the profile is not None
     internal static CompanionSession? CreateCompanionSession(OpcUaSettings settings, Func<CompanionProfile, InterfaceDiscovery> createDiscovery,
         Func<DiscoveryResult, CancellationToken, ValueTask> publish, Func<EventRecord, CancellationToken, ValueTask> publishEvent,
-        INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger, Guid deviceId, string deviceName, Action onFailed)
+        Func<AlarmRecord, CancellationToken, ValueTask> publishAlarm, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger, Guid deviceId, string deviceName, Action onFailed)
     {
         if (settings.InterfaceProfile == InterfaceProfile.None)
         {
@@ -155,7 +159,7 @@ internal sealed class OpcUaConnection(
         }
 
         var profile = CompanionProfiles.For(settings.InterfaceProfile);
-        return new CompanionSession(profile, createDiscovery(profile), publish, publishEvent, nodeCache, namespaceUris, logger, deviceId,
+        return new CompanionSession(profile, createDiscovery(profile), publish, publishEvent, publishAlarm, nodeCache, namespaceUris, logger, deviceId,
             deviceName, onFailed, settings.ReconnectOnFailedDiscovery);
     }
 
@@ -207,6 +211,8 @@ internal sealed class OpcUaConnection(
             (result, ct) => publishDiscoveryResult(device.Id, settings.InterfaceProfile, result, monitoredTags.AnalogItems, ct),
             // SDS-CMP-137 — Event records to the event delegate
             (record, ct) => publishEvent(record, ct),
+            // SDS-CMP-201 — Alarm change records to the alarm delegate
+            (record, ct) => publishAlarm(record, ct),
             session.NodeCache, session.NamespaceUris, logger, device.Id, device.Name,
             // SDS-CMP-131 — Event setup failure ends the connection as lost
             () => _completion.TrySetResult(ConnectionEndReason.Disconnected));

@@ -248,11 +248,13 @@ public sealed class OpcUaConnectionIntegrationTests(RigFixture rig)
         var trusted = Directory.CreateDirectory(Path.Combine(pkiRoot, "trusted", "certs"));
         await File.WriteAllBytesAsync(Path.Combine(trusted.FullName, "opcplc.der"), rig.OpcPlc.Certificate);
         var builder = OpcUaDeviceServiceHost.CreateBuilder(["--environment=Development", $"--contentRoot={root.Path}"]);
-        // SDS-CMP-189: the event delegate needs a connection string to be built; no test writes into an event store.
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["OpcUa:PkiRoot"] = pkiRoot,
-            [$"ConnectionStrings:{OpcUaDeviceServiceHost.EventStoreConnectionName}"] = "Host=event-store.invalid"
+            // SDS-CMP-223 — The rig's PostgreSQL as the event store
+            [$"ConnectionStrings:{OpcUaDeviceServiceHost.EventStoreConnectionName}"] = rig.StoresConnectionString,
+            // SDS-CMP-223 — The rig's PostgreSQL as the alarm store
+            [$"ConnectionStrings:{OpcUaDeviceServiceHost.AlarmStoreConnectionName}"] = rig.StoresConnectionString
         });
         // Built, never started: only the registrations are used, so no worker runs.
         var app = OpcUaDeviceServiceHost.Build(builder);

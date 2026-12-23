@@ -37,6 +37,12 @@ public static class OpcUaDeviceServiceHost
     public const string EventStoreConnectionName = "EventStore";
 
     /// <summary>
+    /// Name of the alarm store connection string under <c>ConnectionStrings</c>, also the key of its data source.
+    /// </summary>
+    // SDS-CMP-212 — Connection string name and data source key AlarmStore
+    public const string AlarmStoreConnectionName = "AlarmStore";
+
+    /// <summary>
     /// Creates the web application builder with every service of the device service registered.
     /// </summary>
     /// <param name="args">Command-line arguments.</param>
@@ -111,6 +117,20 @@ public static class OpcUaDeviceServiceHost
         // SDS-CMP-137 — Connections get the event delegate, not the queue
         builder.Services.AddSingleton<PublishEvent>(sp => sp.GetRequiredService<EventQueue>().EnqueueAsync);
 
+        // SDS-CMP-212 — Keyed alarm store data source on ConnectionStrings:AlarmStore
+        builder.Services.AddKeyedSingleton(AlarmStoreConnectionName, (sp, _) => NpgsqlDataSource.Create(
+            sp.GetRequiredService<IConfiguration>().GetConnectionString(AlarmStoreConnectionName) ?? string.Empty));
+        // SDS-CMP-213 — Alarm store writer on the keyed data source
+        builder.Services.AddSingleton<IAlarmStoreWriter>(sp =>
+            new NpgsqlAlarmStoreWriter(sp.GetRequiredKeyedService<NpgsqlDataSource>(AlarmStoreConnectionName)));
+        // SDS-CMP-210 — Alarm queue singleton as a hosted service
+        builder.Services.AddSingleton<AlarmQueue>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<AlarmQueue>());
+        // SDS-CMP-211 — Connections get the alarm delegate, not the queue
+        builder.Services.AddSingleton<PublishAlarm>(sp => sp.GetRequiredService<AlarmQueue>().EnqueueAsync);
+        // SDS-OPC-395 — System alarm writer singleton for the worker
+        builder.Services.AddSingleton<SystemAlarmWriter>();
+
         // SDS-OPC-91 — Pipeline with its value and Bad readers
         builder.Services.AddSingleton<TagValuePipeline>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TagValuePipeline>());
@@ -176,6 +196,12 @@ public static class OpcUaDeviceServiceHost
         if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString(EventStoreConnectionName)))
         {
             throw new InvalidOperationException($"ConnectionStrings:{EventStoreConnectionName} is not set.");
+        }
+
+        // SDS-CMP-214 — Connection string ConnectionStrings:AlarmStore is required at start-up
+        if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString(AlarmStoreConnectionName)))
+        {
+            throw new InvalidOperationException($"ConnectionStrings:{AlarmStoreConnectionName} is not set.");
         }
 
         var app = builder.Build();

@@ -21,6 +21,7 @@ public sealed class CompanionSessionTests
     private readonly ListLogger<CompanionSessionTests> _log = new();
     private readonly List<DiscoveryResult> _published = [];
     private readonly List<EventRecord> _events = [];
+    private readonly List<AlarmRecord> _alarms = [];
     private readonly TaskCompletionSource _failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly FakeNodeCache _nodeCache;
     private readonly NodeId _logbook;
@@ -33,6 +34,7 @@ public sealed class CompanionSessionTests
     private readonly ushort _machine;
     private int _failures;
     private Func<EventRecord, ValueTask>? _publishEvent;
+    private Func<AlarmRecord, ValueTask>? _publishAlarm;
 
     public CompanionSessionTests()
     {
@@ -83,7 +85,8 @@ public sealed class CompanionSessionTests
     }
 
     /// <summary>Event fields in the order of the event filter, with the values of the ADR example.</summary>
-    private static ArrayOf<Variant> Fields(NodeId eventType, NodeId? condition = null, bool withSeverity = true) => new[]
+    private static ArrayOf<Variant> Fields(NodeId eventType, NodeId? condition = null, bool withSeverity = true, bool? activeState = null,
+        bool? retain = null) => new[]
     {
         Variant.From(ByteString.From(AdrEventId)),
         Variant.From(eventType),
@@ -91,8 +94,25 @@ public sealed class CompanionSessionTests
         withSeverity ? Variant.From((ushort)500) : default,
         Variant.From(new LocalizedText("Mould changed")),
         Variant.From("IMM_Acme_12345"),
-        condition is null ? default : Variant.From(condition.Value)
+        condition is null ? default : Variant.From(condition.Value),
+        activeState is null ? default : Variant.From(activeState.Value),
+        retain is null ? default : Variant.From(retain.Value)
     };
+
+    private ValueTask PublishAlarm(AlarmRecord record, CancellationToken cancellationToken)
+    {
+        if (_publishAlarm is not null)
+        {
+            return _publishAlarm(record);
+        }
+
+        lock (_alarms)
+        {
+            _alarms.Add(record);
+        }
+
+        return ValueTask.CompletedTask;
+    }
 
     private ValueTask PublishEvent(EventRecord record, CancellationToken cancellationToken)
     {
@@ -131,7 +151,8 @@ public sealed class CompanionSessionTests
     private InterfaceDiscovery Discovery() => new(Euromap77Profile.Instance, _views, _attributes, new FakeAsyncTypeTable(_types), _types, _namespaces, _log, "IMM_1");
 
     private CompanionSession NewSession(Func<DiscoveryResult, ValueTask>? publish = null, bool reconnectOnFailedDiscovery = true)
-        => new(Euromap77Profile.Instance, Discovery(), (result, _) => publish?.Invoke(result) ?? Record(result), PublishEvent, _nodeCache.Cache,
+        => new(Euromap77Profile.Instance, Discovery(), (result, _) => publish?.Invoke(result) ?? Record(result), PublishEvent, PublishAlarm,
+            _nodeCache.Cache,
             _namespaces, _log, DeviceId, "IMM_1", OnFailed, reconnectOnFailedDiscovery);
 
     private Task Start(CompanionSession session) => session.StartDiscovery(_subscription.Subscription);
@@ -635,7 +656,7 @@ public sealed class CompanionSessionTests
         Assert.Equal(_imm, options.StartNodeId);
         Assert.Equal(Attributes.EventNotifier, options.AttributeId);
         var filter = Assert.IsType<EventFilter>(options.Filter);
-        Assert.Equal(7, filter.SelectClauses.Count);
+        Assert.Equal(9, filter.SelectClauses.Count);
         Assert.Equal(FilterOperator.Or, filter.WhereClause.Elements.Span[0].FilterOperator);
     }
 
@@ -836,6 +857,29 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-05.20")]
+    [Trait("Requirement", "SDS-CMP-216")]
+    public void Event_record_without_a_condition_is_not_an_alarm_change()
+    {
+        var record = CompanionSession.CreateEventRecord(DeviceId, Fields(_logbook), "LogbookEventType", _namespaces);
+
+        Assert.Null(record.ConditionId);
+        Assert.False(record.IsAlarm);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.15")]
+    [Trait("Requirement", "SDS-CMP-215")]
+    public void Event_record_of_a_condition_is_an_alarm_change()
+    {
+        var record = CompanionSession.CreateEventRecord(DeviceId, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine), activeState: true),
+            "MessageConditionType", _namespaces);
+
+        Assert.NotNull(record.ConditionId);
+        Assert.True(record.IsAlarm);
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-CMP-06.6")]
     [Trait("Requirement", "FDS-CMP-05.13")]
     [Trait("Requirement", "SDS-CMP-62")]
@@ -847,7 +891,7 @@ public sealed class CompanionSessionTests
         var session = NewSession();
         await Start(session);
 
-        await session.OnEvent(InterfaceEventItem, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine)));
+        await session.OnEvent(InterfaceEventItem, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine), activeState: true));
 
         var message = Assert.Single(_events);
         Assert.Equal("MessageConditionType", message.EventTypeName);
@@ -903,16 +947,107 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-06.7")]
+    [Trait("Requirement", "FDS-CMP-06.8")]
+    [Trait("Requirement", "SDS-CMP-195")]
+    [Trait("Requirement", "SDS-CMP-196")]
+    [Trait("Requirement", "SDS-CMP-197")]
+    [Trait("Requirement", "SDS-CMP-201")]
+    public async Task Condition_is_queued_as_one_alarm_record_with_the_event_properties_and_Active_from_ActiveState_Id()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine), activeState: false, retain: true));
+
+        var eventRecord = Assert.Single(_events);
+        var alarm = Assert.Single(_alarms);
+        Assert.Equal(new AlarmRecord(eventRecord.DeviceId, eventRecord.Kind, eventRecord.EventId, eventRecord.EventType, eventRecord.EventTypeName,
+            eventRecord.DeviceTime, eventRecord.Severity, eventRecord.Message, eventRecord.SourceName, "nsu=urn:test:machine;s=IMM_1.Message_1",
+            false), alarm);
+        Assert.Equal(EventKind.Device, alarm.Kind);
+        Assert.Equal(TimeSpan.Zero, alarm.DeviceTime.Offset);
+        Assert.Equal(AdrTime.Ticks, alarm.DeviceTime.UtcTicks);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "FDS-CMP-06.8")]
+    [Trait("Requirement", "SDS-CMP-197")]
+    public async Task Condition_without_a_Boolean_ActiveState_Id_takes_Active_from_Retain(bool retain)
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine), retain: retain));
+
+        Assert.Equal(retain, Assert.Single(_alarms).Active);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.8")]
+    [Trait("Requirement", "FDS-CMP-06.14")]
+    [Trait("Requirement", "SDS-CMP-198")]
+    [Trait("Requirement", "SDS-CMP-200")]
+    [Trait("Requirement", "SDS-CMP-129")]
+    public async Task Condition_without_a_readable_active_state_is_logged_with_no_alarm_record_and_its_event_record_still_queued()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine)));
+
+        Assert.Single(_events);
+        Assert.Empty(_alarms);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains("IMM_1", entry.Message);
+        Assert.IsType<InvalidOperationException>(entry.Exception);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.14")]
+    [Trait("Requirement", "SDS-CMP-200")]
+    public async Task Failing_alarm_queueing_leaves_the_event_record_of_the_condition_queued()
+    {
+        _publishAlarm = _ => throw new InvalidOperationException("alarm queue failed");
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_messageCondition, new NodeId("IMM_1.Message_1", _machine), activeState: true));
+
+        Assert.Single(_events);
+        Assert.Equal(LogLevel.Error, Assert.Single(_log.Entries).Level);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.7")]
+    [Trait("Requirement", "SDS-CMP-195")]
+    public async Task Event_without_a_condition_gives_no_alarm_record()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_logbook, activeState: true));
+
+        Assert.Single(_events);
+        Assert.Empty(_alarms);
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-CMP-05.13")]
     [Trait("Requirement", "SDS-CMP-178")]
     [Trait("Requirement", "SDS-CMP-179")]
+    [Trait("Requirement", "FDS-CMP-05.20")]
+    [Trait("Requirement", "SDS-CMP-216")]
     public void Event_record_holds_every_field_with_the_device_time_in_UTC()
     {
         var record = CompanionSession.CreateEventRecord(DeviceId, Fields(_logbook), "LogbookEventType", _namespaces);
 
         Assert.Equal(new EventRecord(DeviceId, EventKind.Device, "AAECAwQFBgcICQoLDA0ODw==",
             "nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=1011", "LogbookEventType", new DateTimeOffset(AdrTime), 500,
-            "Mould changed", "IMM_Acme_12345", null), record);
+            "Mould changed", "IMM_Acme_12345", null, false), record);
         Assert.Equal(TimeSpan.Zero, record.DeviceTime.Offset);
         Assert.Equal(AdrTime.Ticks, record.DeviceTime.UtcTicks);
     }

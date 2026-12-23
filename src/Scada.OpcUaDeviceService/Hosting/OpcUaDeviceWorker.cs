@@ -30,7 +30,11 @@ public sealed class OpcUaDeviceWorker(
     ILogger<OpcUaDeviceWorker> logger,
     Func<MethodCallConsumer>? methodCallConsumer = null,
     // SDS-CMP-194 — Event queue singleton passed by the host
-    EventQueue? eventQueue = null) : BackgroundService
+    EventQueue? eventQueue = null,
+    // SDS-CMP-210 — Alarm queue singleton passed by the host
+    AlarmQueue? alarmQueue = null,
+    // SDS-OPC-395 — System alarm writer passed by the host
+    SystemAlarmWriter? systemAlarmWriter = null) : BackgroundService
 {
     // SDS-OPC-184 — Retry delay starts at 5000 ms
     internal static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(5000);
@@ -64,6 +68,10 @@ public sealed class OpcUaDeviceWorker(
     private DeviceCommand _reloadKind;
     // SDS-OPC-290 — Configuration reloaded before closing the connection
     private DeviceConfiguration? _reloaded;
+    // SDS-OPC-391 — Whether device state messages are marked configuration outdated
+    private bool _configurationOutdated;
+    // SDS-OPC-394 — Whether ApplyConfigurationAsync has run once
+    private bool _applied;
 
     private enum Step
     {
@@ -112,6 +120,16 @@ public sealed class OpcUaDeviceWorker(
     /// Event queue given by the host, read only by tests.
     /// </summary>
     internal EventQueue? EventQueue => eventQueue;
+
+    /// <summary>
+    /// Alarm queue given by the host, read only by tests.
+    /// </summary>
+    internal AlarmQueue? AlarmQueue => alarmQueue;
+
+    /// <summary>
+    /// System alarm writer given by the host, read only by tests.
+    /// </summary>
+    internal SystemAlarmWriter? SystemAlarmWriter => systemAlarmWriter;
 
     /// <summary>
     /// Finds a tag of the loaded configuration, whatever its type or enabled state.
@@ -225,7 +243,7 @@ public sealed class OpcUaDeviceWorker(
             {
                 _reloadDueAt = null;
                 // SDS-OPC-298 — Clear the outdated flag on a successful load
-                statePublisher.ReportConfigurationOutdated(false);
+                SetConfigurationOutdated(false);
             }
 
             return configuration;
@@ -246,7 +264,7 @@ public sealed class OpcUaDeviceWorker(
             else
             {
                 // SDS-OPC-298 — Failed reload with a loaded configuration is outdated
-                statePublisher.ReportConfigurationOutdated(true);
+                SetConfigurationOutdated(true);
             }
 
             return null;
@@ -316,10 +334,19 @@ public sealed class OpcUaDeviceWorker(
         pipeline.DeviceName = device.Name;
         // SDS-CMP-188 — Device name for the event queue log entries
         eventQueue?.DeviceName = device.Name;
+        // SDS-CMP-209 — Device name for the alarm queue log entries
+        alarmQueue?.DeviceName = device.Name;
         // SDS-OPC-184, SDS-OPC-257 — Retry delay takes a positive reconnect period
         if (device.ReconnectPeriod > 0)
         {
             _retryDelay = TimeSpan.FromMilliseconds(device.ReconnectPeriod);
+        }
+
+        // SDS-OPC-394 — Current System alarm states once, before the first checks
+        if (!_applied)
+        {
+            _applied = true;
+            systemAlarmWriter?.WriteStart(device.Id, device.Name, State == DeviceState.Misconfigured, _configurationOutdated);
         }
 
         var settings = await CheckConfigurationAsync(device, cancellationToken);
@@ -887,6 +914,24 @@ public sealed class OpcUaDeviceWorker(
         }
     }
 
+    /// <summary>
+    /// Sets the configuration outdated flag, reports it, and writes the System alarm change when the flag changes.
+    /// </summary>
+    /// <param name="outdated">Whether device state messages are marked configuration outdated.</param>
+    // SDS-OPC-391 — Only writer of the outdated flag
+    private void SetConfigurationOutdated(bool outdated)
+    {
+        statePublisher.ReportConfigurationOutdated(outdated);
+        if (_configurationOutdated == outdated)
+        {
+            return;
+        }
+
+        _configurationOutdated = outdated;
+        // SDS-OPC-392 — Configuration not applied alarm follows the flag
+        systemAlarmWriter?.WriteChange(_device!.Id, _device.Name, SystemAlarmCauses.ConfigurationNotApplied, outdated);
+    }
+
     // SDS-OPC-172 — Connecting after a loss carries the last server contact
     private void OnConnectionStateChanged(IOpcUaConnection connection, DeviceState state)
         => SetState(state, state == DeviceState.Connecting ? ContactTimestamp(connection) : null);
@@ -926,6 +971,17 @@ public sealed class OpcUaDeviceWorker(
             || state == DeviceState.Connecting && previous == DeviceState.Connected)
         {
             PublishAllBad(badTimestamp ?? timeProvider.GetUtcNow().UtcDateTime);
+        }
+
+        // SDS-OPC-389 — Entering Misconfigured activates the configuration error alarm
+        if (state == DeviceState.Misconfigured)
+        {
+            systemAlarmWriter?.WriteChange(_device!.Id, _device.Name, SystemAlarmCauses.ConfigurationError, true);
+        }
+        // SDS-OPC-390 — Leaving Misconfigured clears the configuration error alarm
+        else if (previous == DeviceState.Misconfigured)
+        {
+            systemAlarmWriter?.WriteChange(_device!.Id, _device.Name, SystemAlarmCauses.ConfigurationError, false);
         }
     }
 

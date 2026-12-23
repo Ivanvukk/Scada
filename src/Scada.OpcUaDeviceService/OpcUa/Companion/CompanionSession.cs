@@ -35,6 +35,8 @@ internal sealed class CompanionSession
     private readonly InterfaceDiscovery _discovery;
     private readonly Func<DiscoveryResult, CancellationToken, ValueTask> _publish;
     private readonly Func<EventRecord, CancellationToken, ValueTask> _publishEvent;
+    // SDS-CMP-201 — Alarm change records go to a delegate
+    private readonly Func<AlarmRecord, CancellationToken, ValueTask> _publishAlarm;
     private readonly INodeCache _nodeCache;
     private readonly NamespaceTable _namespaceUris;
     private readonly ILogger _logger;
@@ -63,6 +65,7 @@ internal sealed class CompanionSession
     /// <param name="discovery">Discovery over the established session.</param>
     /// <param name="publish">Publishes a completed discovery result.</param>
     /// <param name="publishEvent">Hands one event record to the event queue of the device.</param>
+    /// <param name="publishAlarm">Hands one alarm change record to the alarm queue of the device.</param>
     /// <param name="nodeCache">Node cache of the session, for the event type tests and names.</param>
     /// <param name="namespaceUris">Namespace table of the session.</param>
     /// <param name="logger">Logger for failed and ended discoveries, refused watch items, and event failures.</param>
@@ -70,15 +73,16 @@ internal sealed class CompanionSession
     /// <param name="deviceName">Name of the served device.</param>
     /// <param name="onFailed">Ends the connection after an event setup failure or a failed first discovery.</param>
     /// <param name="reconnectOnFailedDiscovery">Whether a failed first discovery calls <paramref name="onFailed"/>.</param>
-    // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137, SDS-CMP-176 — Callbacks and settings fixed at construction
+    // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137, SDS-CMP-176, SDS-CMP-201 — Callbacks and settings fixed at construction
     internal CompanionSession(CompanionProfile profile, InterfaceDiscovery discovery, Func<DiscoveryResult, CancellationToken, ValueTask> publish,
-        Func<EventRecord, CancellationToken, ValueTask> publishEvent, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger,
+        Func<EventRecord, CancellationToken, ValueTask> publishEvent, Func<AlarmRecord, CancellationToken, ValueTask> publishAlarm, INodeCache nodeCache, NamespaceTable namespaceUris, ILogger logger,
         Guid deviceId, string deviceName, Action onFailed, bool reconnectOnFailedDiscovery)
     {
         Profile = profile;
         _discovery = discovery;
         _publish = publish;
         _publishEvent = publishEvent;
+        _publishAlarm = publishAlarm;
         _nodeCache = nodeCache;
         _namespaceUris = namespaceUris;
         _logger = logger;
@@ -467,7 +471,13 @@ internal sealed class CompanionSession
             var typeNode = await _nodeCache.GetNodeAsync(eventType, sessionEnd);
             var typeName = typeNode.BrowseName.Name ?? throw new InvalidOperationException("The event type has no BrowseName.");
             var record = CreateEventRecord(_deviceId, fields, typeName, _namespaceUris);
+            // SDS-CMP-200 — Event record queued before the alarm mapping
             await _publishEvent(record, sessionEnd);
+            // SDS-CMP-195 — A Condition also becomes one alarm change record
+            if (record.ConditionId is not null)
+            {
+                await _publishAlarm(CreateAlarmRecord(record, fields), sessionEnd);
+            }
         }
         catch (Exception) when (sessionEnd.IsCancellationRequested)
         {
@@ -524,8 +534,42 @@ internal sealed class CompanionSession
             : null;
         // SDS-CMP-178 — Device time in UTC, offset zero
         var deviceTime = new DateTimeOffset(DateTime.SpecifyKind(time.ToDateTime(), DateTimeKind.Utc));
+        // SDS-CMP-215, SDS-CMP-216 — Alarm flag set exactly when a condition id is set
+        var isAlarm = conditionId is not null;
         return new EventRecord(deviceId, EventKind.Device, Convert.ToBase64String(eventId.Span), ToNsuString(eventType, namespaceUris),
-            eventTypeName, deviceTime, checked((short)severity), message, sourceName, conditionId);
+            eventTypeName, deviceTime, checked((short)severity), message, sourceName, conditionId, isAlarm);
+    }
+
+    /// <summary>
+    /// Builds the alarm change record of one received Condition from its event record.
+    /// </summary>
+    /// <param name="record">Event record of the Condition, with its <see cref="EventRecord.ConditionId"/> set.</param>
+    /// <param name="fields">Event fields in the order of the <see cref="EventFilterFactory"/> field indexes.</param>
+    /// <returns>The alarm change record with the active state after the change.</returns>
+    /// <exception cref="InvalidOperationException">Neither ActiveState/Id nor Retain is a Boolean.</exception>
+    // SDS-CMP-196 — Event record properties plus Active
+    internal static AlarmRecord CreateAlarmRecord(EventRecord record, ArrayOf<Variant> fields)
+    {
+        var span = fields.Span;
+        bool active;
+        // SDS-CMP-197 — ActiveState/Id when Boolean, otherwise Retain
+        if (span[EventFilterFactory.ActiveStateIdField].TryGetValue(out bool activeState))
+        {
+            active = activeState;
+        }
+        else if (span[EventFilterFactory.RetainField].TryGetValue(out bool retain))
+        {
+            active = retain;
+        }
+        else
+        {
+            // SDS-CMP-198 — No Boolean active state, logged and dropped by the caller
+            throw new InvalidOperationException("The Condition has neither a Boolean ActiveState/Id nor a Boolean Retain.");
+        }
+
+        return new AlarmRecord(record.DeviceId, record.Kind, record.EventId, record.EventType, record.EventTypeName, record.DeviceTime,
+            record.Severity, record.Message, record.SourceName,
+            record.ConditionId ?? throw new InvalidOperationException("The event record has no ConditionId."), active);
     }
 
     // SDS-CMP-179 — NodeId with its namespace URI instead of its index

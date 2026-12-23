@@ -59,15 +59,35 @@ public sealed class EventFilterFactoryTests
     [Fact]
     [Trait("Requirement", "FDS-CMP-06.1")]
     [Trait("Requirement", "SDS-CMP-62")]
-    public void Last_select_clause_is_the_NodeId_attribute_of_the_condition_instance()
+    public void Seventh_select_clause_is_the_NodeId_attribute_of_the_condition_instance()
     {
         var select = Create().SelectClauses.Span.ToArray();
 
         var condition = select[EventFilterFactory.ConditionIdField];
-        Assert.Equal(EventFilterFactory.ConditionIdField, select.Length - 1);
+        Assert.Equal(6, EventFilterFactory.ConditionIdField);
         Assert.Equal(ObjectTypeIds.ConditionType, condition.TypeDefinitionId);
         Assert.Equal(Attributes.NodeId, condition.AttributeId);
         Assert.Equal(0, condition.BrowsePath.Count);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-06.8")]
+    [Trait("Requirement", "SDS-CMP-199")]
+    public void ActiveState_Id_of_AlarmConditionType_and_Retain_of_ConditionType_follow_the_condition_NodeId()
+    {
+        var select = Create().SelectClauses.Span.ToArray();
+
+        Assert.Equal(9, select.Length);
+        var active = select[EventFilterFactory.ActiveStateIdField];
+        Assert.Equal(7, EventFilterFactory.ActiveStateIdField);
+        Assert.Equal(ObjectTypeIds.AlarmConditionType, active.TypeDefinitionId);
+        Assert.Equal(Attributes.Value, active.AttributeId);
+        Assert.Equal([new QualifiedName(BrowseNames.ActiveState), new QualifiedName(BrowseNames.Id)], active.BrowsePath.Span.ToArray());
+        var retain = select[EventFilterFactory.RetainField];
+        Assert.Equal(8, EventFilterFactory.RetainField);
+        Assert.Equal(ObjectTypeIds.ConditionType, retain.TypeDefinitionId);
+        Assert.Equal(Attributes.Value, retain.AttributeId);
+        Assert.Equal(new QualifiedName(BrowseNames.Retain), Assert.Single(retain.BrowsePath.Span.ToArray()));
     }
 
     private static NodeId OfTypeOperand(ContentFilterElement element)

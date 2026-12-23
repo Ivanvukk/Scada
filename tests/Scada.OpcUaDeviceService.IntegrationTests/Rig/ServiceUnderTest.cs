@@ -139,8 +139,10 @@ internal sealed class ServiceUnderTest : IAsyncDisposable
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             [$"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.Uri)}"] = rig.ServiceBrokerUri.ToString(),
-            // SDS-CMP-189: the writer needs a connection string to be built; no test writes into an event store.
-            [$"ConnectionStrings:{OpcUaDeviceServiceHost.EventStoreConnectionName}"] = "Host=event-store.invalid"
+            // SDS-CMP-223 — The rig's PostgreSQL as the event store
+            [$"ConnectionStrings:{OpcUaDeviceServiceHost.EventStoreConnectionName}"] = rig.StoresConnectionString,
+            // SDS-CMP-223 — The rig's PostgreSQL as the alarm store
+            [$"ConnectionStrings:{OpcUaDeviceServiceHost.AlarmStoreConnectionName}"] = rig.StoresConnectionString
         });
         builder.Configuration.AddInMemoryCollection(options.ExtraConfiguration);
         ((IConfigurationBuilder)builder.Configuration).Add(secrets ?? new TestSecretStore());

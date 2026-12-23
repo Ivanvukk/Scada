@@ -1,0 +1,24 @@
+<!-- SDS-ALM-01, SDS-ALM-21 — Web SDK host on net10.0 -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SDS-ALM-05 — Numbered schema scripts embedded in the assembly -->
+    <EmbeddedResource Include="Schema\*.sql" LogicalName="Scada.AlarmService.Schema.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scada.AlarmService.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- SDS-ALM-03 — Npgsql of the EventStore version -->
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+  </ItemGroup>
+
+</Project>

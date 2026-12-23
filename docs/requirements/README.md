@@ -9,3 +9,4 @@ Each URS area has one permanent code of 2–4 uppercase letters, used in all IDs
 | SEC | Security | [security.urs.md](security.urs.md) | @ivu |
 | CFG | Configuration management | [configuration.urs.md](configuration.urs.md) | @ivu |
 | EVT | Event history | [events.urs.md](events.urs.md) | @ivu |
+| ALM | Alarms | [alarms.urs.md](alarms.urs.md) | @ivu |

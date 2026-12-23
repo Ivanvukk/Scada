@@ -10,7 +10,7 @@ namespace Scada.EventService.IntegrationTests;
 public sealed class NpgsqlEventStoreWriterUtcTests
 {
     [Fact]
-    [Trait("Requirement", "FDS-EVT-01.2")]
+    [Trait("Requirement", "FDS-EVT-01.7")]
     [Trait("Requirement", "SDS-EVT-43")]
     public async Task Record_with_a_non_UTC_device_time_is_rejected_before_any_database_call()
     {

@@ -12,6 +12,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client" Version="2.0.3" />
     <PackageReference Include="Testcontainers" Version="4.17.0" />
+    <!-- SDS-CMP-219 — PostgreSQL container of the rig's stores -->
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageReference Include="Testcontainers.RabbitMq" Version="4.17.0" />
     <PackageReference Include="Testcontainers.Toxiproxy" Version="4.17.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -25,6 +27,9 @@
   <ItemGroup>
     <!-- Test address space for OPC PLC's nodes file option, copied into the container -->
     <None Update="Rig/nodes.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- SDS-CMP-220 — Store schema scripts linked from the EventService and AlarmService -->
+    <Content Include="..\..\src\Scada.EventService\Schema\001-events.sql" Link="Schema/001-events.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\src\Scada.AlarmService\Schema\001-alarm-events.sql" Link="Schema/001-alarm-events.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

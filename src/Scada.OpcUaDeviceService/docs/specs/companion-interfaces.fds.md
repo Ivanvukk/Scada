@@ -3,11 +3,11 @@ title: Companion interfaces
 level: FDS
 area: CMP
 project: Scada.OpcUaDeviceService
-parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
+parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-ALM-01, URS-ALM-02, URS-ALM-04, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.11.0
-last_updated: 2026-12-21
+version: 0.13.0
+last_updated: 2026-12-23
 ---
 
 # Companion interfaces — Functional Design
@@ -40,6 +40,10 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **Event store:** the database of the EventService in which device services keep event records, see [event-history.fds.md](../../../Scada.EventService/docs/specs/event-history.fds.md).
 - **Event record:** the stored copy of one event, as in [events.urs.md](../../../../docs/requirements/events.urs.md).
 - **Event queue:** the bounded queue of event records of one device that wait to be written into the Event store.
+- **Alarm store:** the database of the AlarmService in which device services keep alarm change records.
+- **Alarm change record:** the stored copy of one alarm change, as in [alarms.urs.md](../../../../docs/requirements/alarms.urs.md).
+- **Alarm queue:** the bounded queue of alarm change records of one device that wait to be written into the Alarm store.
+- **Active state of a Condition:** whether the alarm of the Condition is active after a change, read from the ActiveState of an alarm Condition, and for a Condition without an ActiveState, Retain true means active.
 - **Security policy** [PROPOSED]**:** the device setting that selects the OPC UA security policy of the secure channel.
 - **Interface profile** [PROPOSED]**:** the device setting that selects the Companion profile of the device.
 - **File transfer option** [PROPOSED]**:** the device setting that enables File transfer for the device.
@@ -121,9 +125,10 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-05.17** The service shall log the discarded event records of an overflow episode of the Event queue as FDS-OPC-15.10 to 15.12 state for values.
 - **FDS-CMP-05.18** The service shall hold up to 10,000 event records in the Event queue of a device.
 - **FDS-CMP-05.19** If writing event records into the Event store fails, then the service shall log an entry at severity Warning naming the device.
+- **FDS-CMP-05.20** The service shall mark each event record that holds no Condition as no alarm change.
 
 
-### FDS-CMP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12, URS-EVT-03
+### FDS-CMP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12, URS-EVT-03, URS-ALM-01, URS-ALM-02, URS-ALM-04
 
 - **FDS-CMP-06.1** When a session is established, the service shall request a condition refresh so that it knows the active Conditions.
 - ~~**FDS-CMP-06.2** The service shall send each Condition it receives as an Event message.~~ Replaced by FDS-CMP-06.6 (owner decision 2026-12-22, ADR-0004 event store).
@@ -131,7 +136,15 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-06.4** If the server reports that it does not support the condition refresh, then the service shall log an entry at severity Warning and continue without it.
 - **FDS-CMP-06.5** If the condition refresh fails for any other reason, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.
 - **FDS-CMP-06.6** The service shall write each Condition it receives as an event record into the Event store.
-
+- **FDS-CMP-06.7** The service shall write each Condition change it receives as an alarm change record into the Alarm store, the Condition being the alarm.
+- **FDS-CMP-06.8** The service shall write the device, alarm, device time, severity, message text, and the active state of the Condition after the change into each alarm change record.
+- **FDS-CMP-06.9** While the Alarm store cannot be written, the service shall keep the alarm change records of a device in its Alarm queue and retry writing them.
+- **FDS-CMP-06.10** If the Alarm queue of a device is full, then the service shall discard the oldest alarm change record in it for each new one.
+- **FDS-CMP-06.11** The service shall log the discarded alarm change records of an overflow episode of the Alarm queue as FDS-OPC-15.10 to 15.12 state for values.
+- **FDS-CMP-06.12** The service shall hold up to 10,000 alarm change records in the Alarm queue of a device.
+- **FDS-CMP-06.13** If writing alarm change records into the Alarm store fails, then the service shall log an entry at severity Warning naming the device.
+- **FDS-CMP-06.14** The service shall write the event record and the alarm change record of one Condition change independently, so that one write can succeed while the other still retries.
+- **FDS-CMP-06.15** The service shall mark the event record of each Condition change as an alarm change.
 ### FDS-CMP-07 Method calls [phase 3] · from URS-DAQ-12, URS-SYS-06, URS-SYS-18
 
 - **FDS-CMP-07.1** When the service receives a method call request while the device is Connected, the service shall make the Method call on the server.
@@ -217,6 +230,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - Condition states, event-type-specific fields in the event record, and a limit on the event rate — deferred, owner decision 2026-12-21 (phase 2 minimum).
 
 ## Open questions
+- ~~**Q-05**~~ Resolved in 0.13.0: active state is the ActiveState, else Retain true means active (Terms, owner decision 2026-12-23).
+- ~~**Q-06**~~ Resolved in 0.13.0: the Alarm queue holds 10,000 alarm change records (06.12, owner decision 2026-12-23).
 - ~~**Q-04**~~ Resolved in 0.10.1: the Event queue holds 10,000 event records (05.18, owner decision 2026-12-22).
 - ~~**Q-01**~~ Resolved in 0.2.0: Basic256 lines stay in euromap77.fds.md (owner decision 2026-12-21).
 - ~~**Q-02**~~ Resolved in 0.2.0: cycle parameters event lines stay in euromap77.fds.md (owner decision 2026-12-21).
@@ -224,6 +239,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.13.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0005): alarm change marking (05.20, 06.15), Q-05 and Q-06 resolved.
+- 0.12.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0004 sections 3 and 4): Condition changes written as alarm change records into the Alarm store with Alarm queue (06.7 to 06.14), Q-05 active state, Q-06 queue size.
 - 0.11.0 2026-12-22 @ivu — Owner decision 2026-12-22: failed Event store write logged at Warning (05.19).
 - 0.10.1 2026-12-22 @ivu — Owner decision 2026-12-22: Q-04 resolved, Event queue of 10,000 event records (05.18).
 - 0.10.0 2026-12-22 @ivu — Owner decision 2026-12-22 (ADR-0004): events and Conditions are written as event records into the Event store (05.12 to 05.17, 06.6 replace 05.3, 05.7, 05.10, 05.11, 06.2), Event message term removed, Q-04 Event queue size.
