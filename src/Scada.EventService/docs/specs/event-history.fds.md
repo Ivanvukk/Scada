@@ -6,7 +6,7 @@ project: Scada.EventService
 parents: [URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-EVT-05, URS-SYS-10, URS-SYS-15, URS-SYS-17]
 status: Draft
 owner: "@ivu"
-version: 0.4.1
+version: 0.5.0
 last_updated: 2026-12-23
 ---
 
@@ -19,6 +19,7 @@ Event and Event record have the meaning given in [events.urs.md](../../../../doc
 
 - **Event store:** the database of the EventService in which device services keep event records.
 - **Writer:** a device service that writes event records into the Event store.
+- **Event-type-specific field:** a field that an event type adds beyond the fields every event has.
 - **Kind:** whether an event record holds an event reported by a device or an event that a Writer raised itself.
 
 ## Requirements
@@ -31,6 +32,7 @@ Event and Event record have the meaning given in [events.urs.md](../../../../doc
 - **FDS-EVT-01.5** The EventService shall keep the event records of a device in the order in which a Writer writes them.
 - **FDS-EVT-01.6** The EventService shall keep an event record whose device has no Device configuration.
 - **FDS-EVT-01.7** The EventService shall keep each event record with its device, Kind, event id, event type, device time, severity, message, source name, condition id, and whether it holds an alarm change.
+- **FDS-EVT-01.8** The EventService shall keep the Event-type-specific fields of each event record that a Writer supplies, with none for an event record without them.
 
 ### FDS-EVT-02 Protection and retention · from URS-SYS-15, URS-SYS-17
 - **FDS-EVT-02.1** The EventService shall allow a Writer only to add event records, never to change or remove one.
@@ -55,10 +57,13 @@ Event and Event record have the meaning given in [events.urs.md](../../../../doc
 - Deriving alarm state — the AlarmService ([alarm-state.fds.md](../../../Scada.AlarmService/docs/specs/alarm-state.fds.md)).
 - Writing event records from a device — the device service, [companion-interfaces.fds.md](../../../Scada.OpcUaDeviceService/docs/specs/companion-interfaces.fds.md) groups FDS-CMP-05 and 06.
 
+- Reading Event-type-specific fields through the read endpoint and showing them in the UI — out of scope for now, owner decision 2026-12-23 (ADR-0007).
+
 ## Open questions
 - ~~**Q-01**~~ Resolved in 0.1.1: Writers can add event records for at least 1 month while the EventService is not running (02.4, owner decision 2026-12-22).
 
 ## Changelog
+- 0.5.0 2026-12-23 @ivu — Owner decision 2026-12-23 (ADR-0007): event record keeps Event-type-specific fields (01.8), reading them out of scope.
 - 0.4.1 2026-12-23 @ivu — Owner decision 2026-12-23: tie order for equal device time (04.3).
 - 0.4.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0006): latest event records of all devices (group 04), out-of-scope lines updated.
 - 0.3.0 2026-12-23 @ivu — Owner decision 2026-12-23 (ADR-0005): event record also holds whether it is an alarm change (01.7 replaces 01.2).

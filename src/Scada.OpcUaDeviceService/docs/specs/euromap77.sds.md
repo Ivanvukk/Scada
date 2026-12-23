@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [euromap77.fds.md, companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.15.3
-last_updated: 2026-12-22
+version: 0.16.0
+last_updated: 2026-12-23
 ---
 
 # EUROMAP 77 machine connection — Software Design
@@ -31,13 +31,13 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 - **SDS-EMAP-142** (FDS-EMAP-03.16) `Euromap77Profile` shall set `CompanionProfile.Identification` to `EuromapIds.MachineInformation` and its properties to `EuromapIds.MachineInformationProperties`.
 - **SDS-EMAP-143** (FDS-EMAP-03.17) `Euromap77Profile` shall list the containers Moulds, InjectionUnits, and PowerUnits with the placeholder types MouldType, InjectionUnitType, and PowerUnitType of `EuromapIds`.
 - **SDS-EMAP-144** (FDS-EMAP-03.18) `Euromap77Profile` shall name the IsPresent property of the Moulds container and of the InjectionUnits container, and none for the PowerUnits container.
-- **SDS-EMAP-145** (FDS-EMAP-10.7, 10.8) `Euromap77Profile` shall list the URIs `EuromapIds.BasicFacet`, `JobsFacet`, and `ProductionDatasetManagementFacet` in `CompanionProfile.Facets`, with Basic mandatory by documentation only.
+- **SDS-EMAP-145** (FDS-EMAP-10.7, 10.8) `Euromap77Profile` shall list the `ProfileFacet` records with the URIs `EuromapIds.BasicFacet`, `JobsFacet`, and `ProductionDatasetManagementFacet` in `CompanionProfile.Facets`, with Basic mandatory by documentation only.
 - ~~**SDS-EMAP-146**~~ Replaced by SDS-EMAP-145 (owner decision 2026-12-21, architecture review A10).
 - **SDS-EMAP-147** (FDS-EMAP-05.16) `Euromap77Profile` shall list LogbookEventType and CycleParametersEventType in `CompanionProfile.EventTypes`.
-- **SDS-EMAP-148** (FDS-EMAP-07.15) [phase 4, optional] `Euromap77Profile` shall name the Jobs object and the ProductionDatasetManagement object as the `ObjectName` [PROPOSED] of the facets Jobs and ProductionDatasetManagement.
+- **SDS-EMAP-148** (FDS-EMAP-07.15) `Euromap77Profile` shall name the Jobs object and the ProductionDatasetManagement object as the `ObjectName` of the facets Jobs and ProductionDatasetManagement, and none for Basic.
 - **SDS-EMAP-149** (FDS-EMAP-08.15) [on hold] `Euromap77Profile` shall set `CompanionProfile.ProfileFileObject` [PROPOSED] to the TemporaryFileTransfer object of ProductionDatasetManagement.
-- **SDS-EMAP-150** (FDS-EMAP-12.9) [phase 4, optional] `Euromap77Profile` shall set `CompanionProfile.WatchdogSetMethod` [PROPOSED] to SetWatchDogTime.
-- **SDS-EMAP-151** (FDS-EMAP-12.10) [phase 4, optional] `Euromap77Profile` shall set `CompanionProfile.WatchdogResetMethod` [PROPOSED] to ResetWatchDog.
+- **SDS-EMAP-150** (FDS-EMAP-12.9) [on hold] `Euromap77Profile` shall set `CompanionProfile.WatchdogSetMethod` [PROPOSED] to SetWatchDogTime.
+- **SDS-EMAP-151** (FDS-EMAP-12.10) [on hold] `Euromap77Profile` shall set `CompanionProfile.WatchdogResetMethod` [PROPOSED] to ResetWatchDog.
 - **SDS-EMAP-154** (FDS-EMAP-03.19) `Euromap77Profile` shall set `CompanionProfile.VariableNamespaces` to `EuromapIds.Imm2MesNamespace` and `EuromapIds.GeneralTypesNamespace`, so the Variable list is every variable of these namespaces (see Q-14).
 
 ### Settings and profile gate [phase 1]
@@ -126,17 +126,19 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 
 - ~~**SDS-EMAP-42**~~ Moved to SDS-CMP-58 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-43**~~ Moved to SDS-CMP-59 (owner decision 2026-12-21, generic companion interfaces).
-- **SDS-EMAP-44** (FDS-EMAP-05.11) [phase 4, optional] `Euromap77Profile` shall assign RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType to the facet ProductionDatasetManagement.
-- **SDS-EMAP-45** (FDS-EMAP-05.12) [phase 4, optional] `Euromap77Profile` shall assign RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType to the facet Jobs.
-- **SDS-EMAP-46** (FDS-EMAP-05.13) [deferred] `Euromap77Profile` shall list GeneralModelChangeEventType in `CompanionProfile.EventTypes`.
+- **SDS-EMAP-44** (FDS-EMAP-05.11) `Euromap77Profile` shall assign RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType to the `EventTypes` of the facet ProductionDatasetManagement.
+- **SDS-EMAP-45** (FDS-EMAP-05.12) `Euromap77Profile` shall assign RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType to the `EventTypes` of the facet Jobs.
+- **SDS-EMAP-46** (FDS-EMAP-05.13) `Euromap77Profile` shall list GeneralModelChangeEventType in `CompanionProfile.EventTypes`.
 - **SDS-EMAP-47** (FDS-EMAP-06.1, 06.2, 06.3) `Euromap77Profile` shall list MessageConditionType, HelpOffNormalAlarmType, and MonitoredParameterAlarmType in `CompanionProfile.EventTypes`.
 - ~~**SDS-EMAP-48**~~ Moved to SDS-CMP-60 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-49**~~ Moved to SDS-CMP-61 (owner decision 2026-12-21, generic companion interfaces).
-- **SDS-EMAP-50** (FDS-EMAP-05.5, 05.6) [deferred] `EventFilterFactory` shall add one select clause per field of each machine-specific CycleParametersEventType subtype, with the subtype as `TypeDefinitionId` and the field as `BrowsePath`.
-- **SDS-EMAP-51** (FDS-EMAP-05.6) [deferred] When repeated discovery finds a new cycle parameters subtype, `CompanionSession` shall modify the filter of the Interface item with `EventFilterFactory`.
-- **SDS-EMAP-52** (FDS-EMAP-06.4) [deferred] `EventFilterFactory` shall select the classification of MessageConditionType, converted by `EnumerationConverter` as SDS-CMP-46 states.
-- **SDS-EMAP-53** (FDS-EMAP-06.5) [deferred] `EventFilterFactory` shall select the help text field of HelpOffNormalAlarmType.
-- **SDS-EMAP-54** (FDS-EMAP-06.6) [deferred] `EventFilterFactory` shall select the status and the input node fields of MonitoredParameterAlarmType.
+- **SDS-EMAP-50** (FDS-EMAP-05.5, 05.6, FDS-CMP-05.21) `Euromap77Profile` shall list CycleParametersEventType in `CompanionProfile.FieldBaseTypes`, so each field of a machine-specific subtype goes into the record's fields (SDS-CMP-233) as a member named by its BrowseName (see CMP Q-09).
+- **SDS-EMAP-51** (FDS-EMAP-05.6) When repeated discovery returns new `EventFieldInfo` entries, `CompanionSession` shall append them (SDS-CMP-235) and update the filter of each Interface event item with `EventFilterFactory.Create`.
+- **SDS-EMAP-52** (FDS-EMAP-06.4, FDS-CMP-05.21) `Euromap77Profile` shall list the classification field of MessageConditionType in `CompanionProfile.EventFields`, which goes into the record's fields as `{ "value", "name" }` by SDS-CMP-237.
+- **SDS-EMAP-53** (FDS-EMAP-06.5, FDS-CMP-05.21) `Euromap77Profile` shall list the help text field of HelpOffNormalAlarmType in `CompanionProfile.EventFields`, which goes into the record's fields as a JSON string by SDS-CMP-237.
+- **SDS-EMAP-54** (FDS-EMAP-06.6, FDS-CMP-05.21) `Euromap77Profile` shall list the status and input node fields of MonitoredParameterAlarmType in `CompanionProfile.EventFields`, each going into the record's fields by SDS-CMP-237.
+- **SDS-EMAP-155** (FDS-EMAP-06.4, 06.5, 06.6) The JSON member of each field of SDS-EMAP-52 to 54 shall be the BrowseName of the field.
+- **SDS-EMAP-156** (FDS-EMAP-06.4, 06.5, 06.6) `EuromapIds` [PROPOSED] shall hold the BrowseNames and types of the fields of SDS-EMAP-52 to 54 as the OPC 40083 NodeSet defines them.
 - ~~**SDS-EMAP-55**~~ Moved to SDS-CMP-62 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-56**~~ Moved to SDS-CMP-63 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-57**~~ Moved to SDS-CMP-64 (owner decision 2026-12-21, generic companion interfaces).
@@ -182,7 +184,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 - ~~**SDS-EMAP-86**~~ Moved to SDS-CMP-97 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-87**~~ Moved to SDS-CMP-98 (owner decision 2026-12-21, generic companion interfaces).
 
-### Facet-dependent behaviour [phase 4, optional]
+### Facet-dependent behaviour
 
 - ~~**SDS-EMAP-88**~~ Moved to SDS-CMP-99 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-89**~~ Moved to SDS-CMP-99 and SDS-CMP-100 (owner decision 2026-12-21, generic companion interfaces).
@@ -190,7 +192,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 - ~~**SDS-EMAP-91**~~ Moved to SDS-CMP-101 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**SDS-EMAP-92**~~ Moved to SDS-CMP-102 (owner decision 2026-12-21, generic companion interfaces).
 
-### MES watchdog [phase 4, optional]
+### MES watchdog [on hold]
 
 - ~~**SDS-EMAP-93**~~ Struck: cited removed FDS-EMAP-12.2, replaced by SDS-EMAP-116.
 - ~~**SDS-EMAP-94**~~ Struck: cited removed FDS-EMAP-12.3 and read the time from the IMM interface, replaced by SDS-EMAP-117.
@@ -204,7 +206,7 @@ Terms of [euromap77.fds.md](euromap77.fds.md), [companion-interfaces.sds.md](com
 ### Wire contract
 
 - ~~**SDS-EMAP-98**~~ Struck: split by phase, owner decision 2026-12-16, now SDS-EMAP-101 to 104.
-- **SDS-EMAP-100** (FDS-CMP-10.5) [phase 4, optional] `MethodCallRejectReason` shall also hold `FacetMissing` 1.
+- **SDS-EMAP-100** (FDS-CMP-10.5) `MethodCallRejectReason` shall also hold `FacetMissing` 1.
 - ~~**SDS-EMAP-101**~~ Moved to SDS-CMP-120 (owner decision 2026-12-21, architecture review A1).
 - ~~**SDS-EMAP-32**~~ Moved to SDS-CMP-121, 122 and 124 (owner decision 2026-12-21, architecture review A1).
 - ~~**SDS-EMAP-153**~~ Struck: facets are URIs on the wire, no facet booleans (owner decision 2026-12-21, architecture review A1).
@@ -251,6 +253,7 @@ The `DiscoveryResultMessage` body is generic and designed in SDS-CMP-120 to 124.
 
 ## Changelog
 
+- 0.16.0 2026-12-23 @ivu — Owner decisions 2026-12-23: facets built (44, 45, 100, 145, 148, tags dropped), watchdog on hold (150, 151), events built (46, 51), event fields reworded (50, 52 to 54), new 155. Line rules: 155 split into 155 and 156.
 - 0.15.2 2026-12-22 @ivu — Aligned with the build: `[PROPOSED]` dropped on 154.
 - 0.15.0 2026-12-22 @ivu — Owner decision 2026-12-22: new 154 (Variable list of the profile, FDS-EMAP-03.19), Q-14.
 - 0.14.0 2026-12-21 @ivu — Owner decision, phase 2 minimum: 46, 50 … 54 deferred, 147 and 47 lose the phase 2 tag, 126 stays struck (its successor SDS-CMP-39 is deferred).

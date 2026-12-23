@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.17.0
-last_updated: 2026-12-21
+version: 0.18.0
+last_updated: 2026-12-23
 ---
 
 # EUROMAP 77 machine connection — Functional Design
@@ -91,15 +91,15 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - ~~**FDS-EMAP-05.2** The service shall request only events of type LogbookEventType, CycleParametersEventType, and their subtypes.~~ Removed in 0.3.0 — replaced by FDS-EMAP-05.10 … 05.13.
 - ~~**FDS-EMAP-05.3** The service shall send each Logbook event of every subtype it receives as an Event message.~~ Moved to FDS-CMP-05.3 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.4** The service shall send each Cycle parameters event it receives as an Event message.~~ Moved to FDS-CMP-05.3 (owner decision 2026-12-21, generic companion interfaces).
-- **FDS-EMAP-05.5** [deferred] The service shall select the fields of a Cycle parameters event by browse path into the machine-specific subtype.
-- **FDS-EMAP-05.6** [deferred] When discovery finds a machine-specific subtype of CycleParametersEventType, the service shall request the fields of that subtype.
+- **FDS-EMAP-05.5** The service shall select the fields of a Cycle parameters event by browse path into the machine-specific subtype.
+- **FDS-EMAP-05.6** When discovery finds a machine-specific subtype of CycleParametersEventType, the service shall request the fields of that subtype.
 - ~~**FDS-EMAP-05.7** The service shall include the event time, the severity, and the event type in each Event message.~~ Moved to FDS-CMP-05.4 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.8** When a session is established, the service shall renew the event subscription of each IMM interface.~~ Moved to FDS-CMP-05.5 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.9** If the server rejects the event subscription of an IMM interface, then the service shall log an entry at severity Error with the server status code.~~ Moved to FDS-CMP-05.6 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.10** The service shall request events of type LogbookEventType, CycleParametersEventType, and their subtypes.~~ Moved to FDS-CMP-05.2 (owner decision 2026-12-21, generic companion interfaces). Names in FDS-EMAP-05.16.
-- **FDS-EMAP-05.11** [phase 4, optional] The service shall request events of type RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType.
-- **FDS-EMAP-05.12** [phase 4, optional] The service shall request events of type RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
-- **FDS-EMAP-05.13** [deferred] The service shall request events of type GeneralModelChangeEventType.
+- **FDS-EMAP-05.11** The service shall request events of type RequestProductionDatasetListEventType, RequestProductionDatasetReadEventType, and RequestProductionDatasetWriteEventType.
+- **FDS-EMAP-05.12** The service shall request events of type RequestJobListEventType, RequestCyclicJobListEventType, and RequestCyclicJobWriteEventType.
+- **FDS-EMAP-05.13** The service shall request events of type GeneralModelChangeEventType.
 - ~~**FDS-EMAP-05.14** The service shall send each request event it receives as an Event message.~~ Moved to FDS-CMP-05.3 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-05.15** While the message broker is unavailable, the service shall drop each Event message, as it does for tag values.~~ Moved to FDS-CMP-05.7 (owner decision 2026-12-21, generic companion interfaces).
 - **FDS-EMAP-05.16** Where the interface profile is EUROMAP 77, the event types of the profile shall include LogbookEventType and CycleParametersEventType.
@@ -109,9 +109,9 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - **FDS-EMAP-06.1** The service shall receive Conditions of type MessageConditionType.
 - **FDS-EMAP-06.2** The service shall receive Conditions of type HelpOffNormalAlarmType.
 - **FDS-EMAP-06.3** The service shall receive Conditions of type MonitoredParameterAlarmType.
-- **FDS-EMAP-06.4** [deferred] The service shall deliver the classification of a MessageConditionType Condition as an Enumeration value.
-- **FDS-EMAP-06.5** [deferred] The service shall deliver the help text of a HelpOffNormalAlarmType Condition.
-- **FDS-EMAP-06.6** [deferred] The service shall deliver the status and the input node of a MonitoredParameterAlarmType Condition.
+- **FDS-EMAP-06.4** The service shall deliver the classification of a MessageConditionType Condition as an Enumeration value.
+- **FDS-EMAP-06.5** The service shall deliver the help text of a HelpOffNormalAlarmType Condition.
+- **FDS-EMAP-06.6** The service shall deliver the status and the input node of a MonitoredParameterAlarmType Condition.
 - ~~**FDS-EMAP-06.7** When a session is established, the service shall request a condition refresh so that it knows the active Conditions.~~ Moved to FDS-CMP-06.1 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-06.8** The service shall send each Condition it receives as an Event message.~~ Moved to FDS-CMP-06.2 (owner decision 2026-12-21, generic companion interfaces).
 
@@ -131,7 +131,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - ~~**FDS-EMAP-07.12** [phase 4, optional] The service shall accept a method call request that targets any method of an IMM interface, including the job and production dataset methods.~~ Moved to FDS-CMP-07.13 (owner decision 2026-12-21, generic companion interfaces). Names in FDS-EMAP-07.15.
 - ~~**FDS-EMAP-07.13** If the method path of a method call request does not resolve on the server, then the service shall reply Rejected with the reason UnknownMethod.~~ Moved to FDS-CMP-07.11 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-07.14** If an input argument of a method call request cannot be converted, then the service shall reply Rejected with the reason ConversionFailed.~~ Moved to FDS-CMP-07.12 (owner decision 2026-12-21, generic companion interfaces).
-- **FDS-EMAP-07.15** [phase 4, optional] Where the interface profile is EUROMAP 77, the methods of an IMM interface shall include the job methods and the production dataset methods.
+- **FDS-EMAP-07.15** Where the interface profile is EUROMAP 77, the methods of an IMM interface shall include the job methods and the production dataset methods.
 
 ### FDS-EMAP-08 File transfer [on hold] · from URS-DAQ-12
 
@@ -159,7 +159,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - ~~**FDS-EMAP-09.4** Where no security policy is configured, the service shall keep the security behaviour of FDS-OPC.~~ Moved to FDS-CMP-09.1 (owner decision 2026-12-21, generic companion interfaces).
 - **FDS-EMAP-09.5** While the security policy is Basic256, when a connection attempt starts, the service shall log a warning naming the device and stating that Basic256 is set.
 
-### FDS-EMAP-10 Facet-dependent behaviour [phase 4, optional] · from URS-DAQ-12
+### FDS-EMAP-10 Facet-dependent behaviour · from URS-DAQ-12
 
 - ~~**FDS-EMAP-10.1** If the server does not list the Jobs facet, then the service shall not make Method calls of that facet.~~ Moved to FDS-CMP-10.1 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-10.2** If the server does not list the ProductionDatasetManagement facet, then the service shall not make Method calls or File transfers of that facet.~~ Moved to FDS-CMP-10.1 and FDS-CMP-10.2 (owner decision 2026-12-21, generic companion interfaces).
@@ -181,7 +181,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - ~~**FDS-EMAP-11.7** [on hold] Where the Interface profile of a device is None, the service shall not do File transfers for that device.~~ Moved to FDS-CMP-11.7 (owner decision 2026-12-21, generic companion interfaces).
 - **FDS-EMAP-11.8** The service shall provide the value EUROMAP 77 for the Interface profile device setting.
 
-### FDS-EMAP-12 MES watchdog [phase 4, optional] · from URS-DAQ-12
+### FDS-EMAP-12 MES watchdog [on hold] · from URS-DAQ-12
 
 - ~~**FDS-EMAP-12.1** While the MES watchdog of an IMM interface is active, the service shall call ResetWatchDog before the watchdog time elapses.~~ Moved to FDS-CMP-12.1 (owner decision 2026-12-21, generic companion interfaces).
 - ~~**FDS-EMAP-12.2** When SetWatchDogTime has been called on an IMM interface with a watchdog time > 0, the service shall treat the MES watchdog of that IMM interface as active.~~ Removed in 0.11.0 — replaced by FDS-EMAP-12.5.
@@ -203,7 +203,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 - OPC UA PubSub — EUROMAP 77 uses client-server access.
 - Safety signals and direct movement control of the machine — excluded by EUROMAP 77 itself.
 - Profiles other than EUROMAP 77 — not requested yet, each gets its own profile FDS.
-- Machine-specific cycle parameter fields, condition-specific fields, and GeneralModelChange events as Event messages — deferred, owner decision 2026-12-21 (phase 2 minimum).
+- MES watchdog (group 12) — on hold together with file transfer, owner decision 2026-12-23.
 
 ## Open questions
 
@@ -227,6 +227,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) apply, and s
 
 ## Changelog
 
+- 0.18.0 2026-12-23 @ivu — Owner decisions 2026-12-23: facets (group 10, 05.11, 05.12, 07.15) and extra event fields (05.5, 05.6, 05.13, 06.4 to 06.6) no longer optional or deferred, group 12 on hold.
 - 0.17.0 2026-12-22 @ivu — Owner decision 2026-12-22: EUROMAP 77 Variable list (03.19, OPC 40077 and 40083), machine-specific variables in the optional last phase.
 - 0.16.0 2026-12-21 @ivu — Owner decision, phase 2 minimum: tagged [deferred] 05.5, 05.6, 05.13, 06.4, 06.5, 06.6, one Out-of-scope item.
 - 0.15.0 2026-12-21 @ivu — Owner decision: Out of scope item for other EUROMAP parts reworded to other profiles.

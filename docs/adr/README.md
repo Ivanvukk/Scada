@@ -10,3 +10,4 @@ One file per decision: `NNNN-short-title.md`. Numbers are permanent. A supersede
 | [0004](0004-event-store-and-event-sourced-alarms.md) | Event store and event-sourced alarms | Accepted | 2026-12-22 |
 | [0005](0005-alarm-flag-in-event-store.md) | Alarm flag in the event store | Accepted | 2026-12-23 |
 | [0006](0006-reading-events-and-alarms-from-the-ui.md) | Reading events and alarms from the UI | Accepted | 2026-12-23 |
+| [0007](0007-event-type-specific-fields-in-event-store.md) | Event-type-specific fields in the event store | Accepted | 2026-12-23 |

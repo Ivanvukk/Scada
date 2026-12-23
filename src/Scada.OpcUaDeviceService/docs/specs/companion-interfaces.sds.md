@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.15.1
+version: 0.17.0
 last_updated: 2026-12-23
 ---
 
@@ -87,7 +87,8 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-139** (FDS-CMP-03.3) `InterfaceDiscovery` shall map a property value of built-in type UInt64 to `DataType.UInt64`.
 - **SDS-CMP-33** (FDS-CMP-03.10) `InterfaceDiscovery` shall list the children of each `CompanionProfile.Containers` object whose type definition is a subtype of the placeholder type of that container.
 - **SDS-CMP-34** (FDS-CMP-03.4) `InterfaceDiscovery` shall read the IsPresent value of each placeholder instance whose container names an IsPresent property and drop the instance when it is false.
-- **SDS-CMP-35** (FDS-CMP-03.5) `InterfaceDiscovery` shall read `VariableIds.Server_ServerCapabilities_ServerProfileArray` and put each URI of `CompanionProfile.Facets` that the server lists into the facet set of `DiscoveryResult`.
+- **SDS-CMP-35** (FDS-CMP-03.5) `InterfaceDiscovery` shall read `VariableIds.Server_ServerCapabilities_ServerProfileArray` and put the `Uri` of each `ProfileFacet` of `CompanionProfile.Facets` that the server lists into the facet set of `DiscoveryResult`.
+- **SDS-CMP-253** (FDS-CMP-03.22) If the read of `ServerProfileArray` is Bad or its value is not a list of strings, then `InterfaceDiscovery.ReadFacetsAsync` shall throw an `InvalidOperationException` naming the device, failing discovery through SDS-CMP-42.
 - **SDS-CMP-36** (FDS-CMP-03.6) `CompanionSession` shall call `InterfaceDiscovery.DiscoverAsync` again for an Interface when its GeneralModelChangeEventType event item names a container of the latest discovery or one of its children.
 - **SDS-CMP-37** (FDS-CMP-03.7) `CompanionSession` shall add one data change monitored item per container of the profile on the `Value` attribute of its NodeVersion property and repeat discovery on each change after the first notification.
 - ~~**SDS-CMP-38**~~ Replaced by SDS-CMP-114 (owner decision 2026-12-21, architecture review A5).
@@ -96,7 +97,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-113** (FDS-CMP-03.6, 03.7) `CompanionSession` shall name each monitored item it adds with the prefix `companion/`, replacing `euromap77/`.
 - **SDS-CMP-118** (FDS-CMP-03.6, 03.8) `CompanionSession` shall receive the `InterfaceDiscovery` instance and its publish callback as constructor arguments and hold no mutable field that `StartDiscovery` sets.
 - **SDS-CMP-119** (FDS-CMP-03.6, 03.7) `CompanionSession.End` shall dispose its `CancellationTokenSource` and its gate `SemaphoreSlim` once no discovery holds it.
-- **SDS-CMP-39** (FDS-CMP-03.6) [deferred] When `CompanionSession` builds the event item of SDS-CMP-58 for an Interface, it shall replace the model change event item of SDS-CMP-36 for that interface.
+- **SDS-CMP-39** (FDS-CMP-03.6) When `CompanionSession` builds the event item of SDS-CMP-58 for an Interface and `CompanionProfile.EventTypes` lists GeneralModelChangeEventType (SDS-EMAP-46), it shall replace the model change event item of SDS-CMP-36 for that Interface.
 - **SDS-CMP-40** (FDS-CMP-03.11) If `TryAddMonitoredItem` returns false or the server rejects the model change item or a NodeVersion item, then `OpcUaLog.ModelWatchRejected` [PROPOSED] shall log an Error with `{DeviceName}` once per rejected item per session.
 - **SDS-CMP-41** (FDS-CMP-03.8) After each completed `DiscoverAsync`, `DiscoveryResultPublisher` [PROPOSED] shall publish a `DiscoveryResultMessage` to topic exchange `scada.device-discovery` (ADR-0002 amendment 11) with routing key `device.{deviceId}`.
 - **SDS-CMP-42** (FDS-CMP-03.8) If `DiscoverAsync` fails while its session is open, then `CompanionSession` shall log the failure with `OpcUaLog.DiscoveryFailed` (Error, `{DeviceName}`, text "Discovery of the companion interfaces failed") and publish no `DiscoveryResultMessage`.
@@ -220,7 +221,7 @@ Event store write (ADR-0004, shared library `Scada.EventStore` of [event-history
 Alarm store write (ADR-0004 sections 3 and 4, shared library `Scada.EventStore` of [alarm-state.sds.md](../../../Scada.AlarmService/docs/specs/alarm-state.sds.md) SDS-ALM-40 to 47)
 
 - **SDS-CMP-195** (FDS-CMP-06.7) `CompanionSession.HandleEventAsync` shall map each received event that has a condition `NodeId` to one `AlarmRecord` [PROPOSED] and pass it to the `PublishAlarm` delegate.
-- **SDS-CMP-196** (FDS-CMP-06.8) `CompanionSession.CreateAlarmRecord` shall copy every property of the `EventRecord` of SDS-CMP-178 and 179 except `IsAlarm`, with `ConditionId` as the alarm identity, and add `Active`.
+- **SDS-CMP-196** (FDS-CMP-06.8) `CompanionSession.CreateAlarmRecord` shall copy every property of the `EventRecord` of SDS-CMP-178 and 179 except `IsAlarm` and `Fields`, with `ConditionId` as the alarm identity, and add `Active`.
 - **SDS-CMP-197** (FDS-CMP-06.8) `Active` shall be the ActiveState/Id field when it is a `bool`, otherwise the Retain field (default of FDS Q-05, open).
 - **SDS-CMP-198** (FDS-CMP-06.8) If neither of those fields is a `bool`, then `CreateAlarmRecord` shall throw `InvalidOperationException`, which SDS-CMP-129 logs with `OpcUaLog.EventDropped` (default of FDS Q-05, open).
 - **SDS-CMP-199** (FDS-CMP-06.8) `EventFilterFactory` shall add the select clauses ActiveState/Id of AlarmConditionType as `ActiveStateIdField` 7 and Retain of ConditionType as `RetainField` 8, after that of SDS-CMP-62 (default of FDS Q-05, open).
@@ -246,6 +247,28 @@ Alarm flag of the event record (ADR-0005)
 - **SDS-CMP-215** (FDS-CMP-06.15) `CompanionSession.CreateEventRecord` shall set `EventRecord.IsAlarm` [PROPOSED] to true when the condition `NodeId` field of the event is set.
 - **SDS-CMP-216** (FDS-CMP-05.20) `CompanionSession.CreateEventRecord` shall set `EventRecord.IsAlarm` to false when the condition `NodeId` field of the event is not set.
 
+Event-type-specific fields (ADR-0007, `EventRecord.Fields` of SDS-EVT-61 in [event-history.sds.md](../../../Scada.EventService/docs/specs/event-history.sds.md))
+
+- **SDS-CMP-228** (FDS-CMP-05.21) `CompanionProfile.EventFields` [PROPOSED] shall be a list of `ProfileEventField(TypeDefinition, BrowsePath)` [PROPOSED], the fields that a profile SDS names in a known event type.
+- **SDS-CMP-229** (FDS-CMP-05.21) `CompanionProfile.FieldBaseTypes` [PROPOSED] shall be a list of event types whose machine-specific subtypes have their declared fields selected.
+- **SDS-CMP-230** (FDS-CMP-05.21) `DiscoveryResult` shall get an init member `EventFields` [PROPOSED], a list of `EventFieldInfo(TypeDefinition, BrowsePath, Kind)` [PROPOSED] with `Kind` as `ValueKind?`, empty by default.
+- **SDS-CMP-231** (FDS-CMP-05.21) `InterfaceDiscovery` shall resolve each `ProfileEventField` with `TranslateBrowsePathsToNodeIdsAsync` from its `TypeDefinition` and read `Kind` with `NodeReader.ReadValueKindAsync` on the declaration node.
+- **SDS-CMP-232** (FDS-CMP-05.21) If a `ProfileEventField` does not resolve, then `InterfaceDiscovery` shall throw an `InvalidOperationException` naming the type and the path, which fails the discovery as SDS-CMP-42 logs it.
+- **SDS-CMP-233** (FDS-CMP-05.21) `InterfaceDiscovery` shall list the `HasProperty` and `HasComponent` variable children declared on the `HasSubtype` descendant itself, not nested or inherited, of a `FieldBaseTypes` entry as `EventFieldInfo`.
+- **SDS-CMP-234** (FDS-CMP-05.21) `EventFilterFactory.Create` shall add one select clause per `EventFieldInfo`, in list order from `FirstEventField` [PROPOSED] 10, with the `TypeDefinition` and the `BrowsePath`.
+- **SDS-CMP-235** (FDS-CMP-05.21) `CompanionSession` shall keep the `EventFieldInfo` list of its filter and only append entries that a repeated discovery finds, so earlier indexes stay valid.
+- **SDS-CMP-236** (FDS-CMP-05.21) `CompanionSession.CreateEventRecord` shall take the `EventFieldInfo` list and build a `JsonObject` with one member per non-null selected field, named by the `Name`s of its `BrowsePath` joined with `/`.
+- **SDS-CMP-237** (FDS-CMP-05.21) `CreateEventRecord` shall convert each member value with `TagValueConverter.TryConvert(Variant, DataType.Json, Kind, out result)`, so an Enumeration is `{ "value", "name" }` and arrays and structures are JSON (ADR-0002).
+- **SDS-CMP-238** (FDS-CMP-05.22, 05.23) If the conversion of a selected field fails, then `CreateEventRecord` shall leave that member out of `Fields` and still return the event record, so the alarm record is still written.
+- **SDS-CMP-255** (FDS-CMP-05.22, 05.23) `OpcUaLog.EventFieldNotConverted` [PROPOSED] shall log a Warning with `{DeviceName}`, `{EventType}`, and `{Field}` for each field left out by SDS-CMP-238.
+- **SDS-CMP-239** (FDS-CMP-05.21) `CreateEventRecord` shall set `EventRecord.Fields` to `JsonObject.ToJsonString()`, and to null when the object has no member.
+- **SDS-CMP-240** (FDS-CMP-05.21) A second non-null value for one member name shall make `JsonObject.Add` throw, which SDS-CMP-129 logs with `OpcUaLog.EventDropped`.
+
+Model change in the event item (SDS-CMP-39)
+
+- **SDS-CMP-241** (FDS-CMP-03.6) `EventFilterFactory` shall add the select clause Changes of GeneralModelChangeEventType as `ChangesField` [PROPOSED] 9, after `RetainField`, and keep it out of `Fields`.
+- **SDS-CMP-242** (FDS-CMP-03.6) When an event item event has EventType GeneralModelChangeEventType, `CompanionSession.OnEvent` shall apply SDS-CMP-36 to the value at `ChangesField`, before it queues the event.
+
 End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.IntegrationTests`)
 
 - ~~**SDS-CMP-217** (FDS-CMP-06.7, 06.8, 06.15, 05.20) An integration test [PROPOSED] shall run the service on an OPC PLC with an active alarm condition and assert one `alarm_events` row with `active` true and one `events` row with `is_alarm` true.~~ Postponed to the backlog: OPC PLC has no Euromap77 Interface (owner decision 2026-12-23, Q-06).
@@ -254,6 +277,16 @@ End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.Integratio
 - **SDS-CMP-220** (FDS-CMP-06.7, 06.8) `RigFixture` shall run `001-events.sql` and `001-alarm-events.sql`, linked into the test output from the EventService and the AlarmService, in that one database, and add a DEFAULT partition to `events` and `alarm_events`.
 - **SDS-CMP-221** (FDS-CMP-06.7, 06.8) `RigFixture` shall expose `StoresConnectionString` and `NetworkStoresConnectionString` [PROPOSED] for the PostgreSQL container.
 - **SDS-CMP-223** (FDS-CMP-06.7, 06.8) `ServiceUnderTest`, `ServiceContainer`, and `OpcUaConnectionIntegrationTests` shall set these as both store connection strings in place of the `.invalid` hosts.
+- **SDS-CMP-243** (FDS-CMP-06.7, 06.8, 06.15, 05.20) `AlarmEndToEndTests` [PROPOSED] in `SystemTests/AlarmEndToEndTests.cs` shall run the service against `CompanionTestServer` and assert one `alarm_events` row with `active` true and one `events` row with `is_alarm` true.
+- **SDS-CMP-256** (FDS-CMP-06.7, 06.8) `AlarmEndToEndTests` shall count only rows of its device id with kind Device.
+- **SDS-CMP-244** (FDS-CMP-06.7, 06.8) `CompanionTestServer` [PROPOSED] in `Rig/CompanionTestServer.cs` shall run an OPC UA server inside the test process on a free local port with security mode None, started and disposed by the test.
+- **SDS-CMP-245** (FDS-CMP-06.7, 06.8) The test project shall reference NuGet package `OPCFoundation.NetStandard.Opc.Ua.Server` [PROPOSED] 2.0.3, the version of the client package, for `CompanionTestServer`.
+- **SDS-CMP-246** (FDS-CMP-06.7, 06.8) `CompanionTestServer` shall import the NodeSet2 files of DI, OPC 40083, and OPC 40077 from `Rig/NodeSets/` [PROPOSED] into a `CustomNodeManager2` subclass, with each file copied to the test output.
+- **SDS-CMP-247** (FDS-CMP-06.7, 06.8) `Rig/NodeSets/` shall hold unmodified UA-Nodeset files: DI, Plastics and Rubber General Types, IMM to MES, and only the files their `RequiredModel` entries name.
+- **SDS-CMP-248** (FDS-CMP-06.7, 06.8) `CompanionTestServer` shall create one IMM_MES_InterfaceType instance below the DeviceSet object, with the EventNotifier attribute set to SubscribeToEvents.
+- **SDS-CMP-249** (FDS-CMP-06.7, 06.8) `CompanionTestServer` shall create one `AlarmConditionState` of type HelpOffNormalAlarmType with that Interface as its notifier through `AddNotifier`.
+- **SDS-CMP-250** (FDS-CMP-06.7, 06.8) `CompanionTestServer.ActivateAlarm` [PROPOSED] shall set the active state and Retain of the condition to true and call `ReportEvent`, which the test calls before the service starts.
+- **SDS-CMP-251** (FDS-CMP-06.7, 06.8) `TestDeviceConfiguration` and `ServiceUnderTest` shall let the test set `InterfaceProfile` to `Euromap77` and the endpoint URL to that of `CompanionTestServer`.
 
 ### Method calls [phase 3]
 
@@ -294,14 +327,20 @@ End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.Integratio
 - **SDS-CMP-97** (FDS-CMP-08.9) `FileTransferHandler` shall make no Read or Write call when the content length of a write or the Size property of a read file is above 104857600 bytes (see Q-09 of euromap77.sds.md).
 - **SDS-CMP-98** (FDS-CMP-08.10) For an oversized file, `FileTransferHandler` shall reply `Rejected` with reason `FileTooLarge`.
 
-### Facet-dependent behaviour [phase 4, optional]
+### Facet-dependent behaviour
 
-- **SDS-CMP-99** (FDS-CMP-10.1, 10.5) `MethodCallHandler` shall reply `Rejected` with reason `FacetMissing` before `CallAsync` when the target object is the object of a `CompanionProfile` facet that the facet set lacks.
-- **SDS-CMP-100** (FDS-CMP-10.2) `FileTransferHandler` shall reply `Rejected` with reason `FacetMissing` before any call when `CompanionProfile.ProfileFileObject` lies under the object of a facet that the facet set lacks.
-- **SDS-CMP-101** (FDS-CMP-10.3) `EventFilterFactory` shall omit the `OfType` elements of the event types that `CompanionProfile` assigns to a facet that the facet set lacks.
-- **SDS-CMP-102** (FDS-CMP-10.4) `OpcUaLog.FacetMissing` [PROPOSED] shall log an entry with `{DeviceName}` and `{Facet}` for each call, file transfer, or event type left out because of a missing facet.
+- **SDS-CMP-99** (FDS-CMP-10.1, 10.5) `MethodCallHandler` shall reply `Rejected` with reason `FacetMissing` before `CallAsync` when `MissingFacet` of SDS-CMP-227 names a facet for the target object.
+- **SDS-CMP-100** (FDS-CMP-10.2) [on hold] `FileTransferHandler` shall reply `Rejected` with reason `FacetMissing` before any call when `CompanionProfile.ProfileFileObject` lies under the object of a facet that the facet set lacks.
+- **SDS-CMP-101** (FDS-CMP-10.3) `EventFilterFactory.Create` shall take the facet set and omit the `OfType` elements of the `EventTypes` of each `ProfileFacet` whose `Uri` the facet set lacks.
+- **SDS-CMP-102** (FDS-CMP-10.4) `OpcUaLog.FacetMissing` [PROPOSED] shall log an entry with `{DeviceName}` and `{Facet}` for each call or event type left out because of a missing facet.
+- **SDS-CMP-224** (FDS-CMP-10.1, 10.3, 10.5) `ProfileFacet(Uri, ObjectName, EventTypes)` [PROPOSED] in `CompanionProfile.cs` shall replace the facet string, with `ObjectName` null for a facet that owns no object.
+- **SDS-CMP-252** (FDS-CMP-10.1, 10.3, 10.5) `CompanionProfile.Facets` shall list the `ProfileFacet` values of the profile.
+- **SDS-CMP-225** (FDS-CMP-03.5, 10.1, 10.3) `CompanionSession.Facets` [PROPOSED] shall hold the facet set of the `DiscoveryResult` of the first discovery, written before `AddItems` adds the event items.
+- **SDS-CMP-226** (FDS-CMP-10.1, 10.5) `CompanionSession.MissingFacet` [PROPOSED] shall return the `ProfileFacet` whose `ObjectName` equals the first element of a parsed object path and whose `Uri` `Facets` lacks, otherwise null.
+- **SDS-CMP-254** (FDS-CMP-10.6) If `CompanionSession.Facets` is unset because no discovery has completed, then `MissingFacet` shall treat the facet set as empty, so SDS-CMP-99 rejects a facet method with `FacetMissing`.
+- **SDS-CMP-227** (FDS-CMP-10.1, 10.5) `IOpcUaConnection.MissingFacet` [PROPOSED] shall take the object path elements of SDS-CMP-226, which `OpcUaConnection` forwards to its `CompanionSession`, returning null without one.
 
-### Watchdog [phase 4, optional]
+### Watchdog [on hold]
 
 - **SDS-CMP-103** (FDS-CMP-12.3) `MethodCallHandler` shall activate the `InterfaceWatchdog` of an Interface when it makes a Good call of `CompanionProfile.WatchdogSetMethod` on it with a watchdog time argument above 0.
 - **SDS-CMP-104** (FDS-CMP-12.4) While active, `InterfaceWatchdog` shall keep the watchdog time of the last Good watchdog set call that `MethodCallHandler` made and wait half of it, timed with `TimeProvider`.
@@ -317,22 +356,26 @@ End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.Integratio
 
 - **Test rig stores, owner request 2026-12-23:** the real PostgreSQL of SDS-CMP-219 to 221 also ends the Warning every 5 s that the dummy hosts `event-store.invalid` and `alarm-store.invalid` caused (SDS-CMP-192, 207). The DEFAULT partition exists in the rig only, because the schema scripts create none (SDS-EVT-18, SDS-ALM-12). Tests share the stores and each uses its own device id.
 
-Phase 1 members of `CompanionProfile` [PROPOSED], phase 2 and later members commented. Names are `(string? NamespaceUri, string Name)`:
+Members of `CompanionProfile` [PROPOSED], on-hold members commented. Names are `(string? NamespaceUri, string Name)`:
 
 ```csharp
 internal sealed record CompanionProfile(
     ExpandedNodeId DeviceSet, ExpandedNodeId InterfaceType,
     (string? NamespaceUri, string Name) Identification,
     IReadOnlyList<(string? NamespaceUri, string Name)> IdentificationProperties,
-    IReadOnlyList<PlaceholderContainer> Containers, IReadOnlyList<string> Facets,
+    IReadOnlyList<PlaceholderContainer> Containers, IReadOnlyList<ProfileFacet> Facets,
     IReadOnlyList<string> VariableNamespaces,
-    IReadOnlyList<ExpandedNodeId> EventTypes
+    IReadOnlyList<ExpandedNodeId> EventTypes,
+    IReadOnlyList<ProfileEventField> EventFields, IReadOnlyList<ExpandedNodeId> FieldBaseTypes
     /* on hold: IReadOnlyList<(string?, string)> ProfileFileObject
-       phase 4: (string?, string) WatchdogSetMethod, WatchdogResetMethod */);
+       on hold: (string?, string) WatchdogSetMethod, WatchdogResetMethod */);
 internal sealed record PlaceholderContainer(Name, ExpandedNodeId PlaceholderType, IsPresent?, NestedContainer? Nested);
 internal sealed record NestedContainer(Name, ExpandedNodeId Type);
-// phase 4, optional: a facet record (Uri, ObjectName, EventTypes) replaces the facet string when SDS-CMP-99 and 101 are built.
+internal sealed record ProfileFacet(string Uri, (string? NamespaceUri, string Name)? ObjectName, IReadOnlyList<ExpandedNodeId> EventTypes);
+internal sealed record ProfileEventField(ExpandedNodeId TypeDefinition, IReadOnlyList<(string? NamespaceUri, string Name)> BrowsePath);
 ```
+
+Event field indexes (SDS-CMP-234, 241): 0 to 8 as built, `ChangesField` 9, extra fields from 10.
 
 Repeated discoveries are serialised per session (SDS-CMP-114), and Interfaces or containers that first appear in a repeated discovery are watched from the next session.
 
@@ -354,7 +397,10 @@ Arrays and structures are designed in [opc-ua-device.sds.md](opc-ua-device.sds.m
 - Method call inputs of standard structure types without `IStructure`, Variant, Guid, NodeId, QualifiedName, abstract number types, and arrays of more than one dimension — they fail as `ConversionFailed` until a method needs them, owner decision 2026-12-21.
 - Alarm acknowledgement, and the schema and reading of the Event store — only the write as `EventRecord` is designed.
 
-`MethodCallRejectReason` value 1 (`FacetMissing`) stays reserved with no member until phase 4 (owner decision 2026-12-21).
+`MethodCallRejectReason` value 1 (`FacetMissing`) becomes a member through SDS-EMAP-100 (owner decision 2026-12-23, facets built).
+
+- **Facets and watchdog, owner decision 2026-12-23:** facet behaviour (SDS-CMP-99, 101, 102) is built, file transfer (SDS-CMP-100) and the watchdog (SDS-CMP-103 to 108) are on hold. The Event store write of `Fields` (SDS-CMP-236 to 240) is built.
+- **End-to-end test:** `ActivateAlarm` runs before the service starts, so the ConditionRefresh of SDS-CMP-69 delivers the condition and the test has no race with the event item.
 
 Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays declared while a device is Misconfigured, a LocalizedText input loses its locale, and a request whose path resolution or input conversion takes longer than the call cutoff is replied `OutcomeUnknown` although no call was made. A shutdown event of the closed call connection may cause one extra channel restart after reactivation, and a request in progress when `MethodCallHandler` is disposed may still try its `OutcomeUnknown` reply, skipped once the channel is closed.
 
@@ -367,9 +413,16 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 - ~~**Q-04**~~ Resolved 2026-12-22 (owner): a variable whose DataType cannot be read is left out.
 - ~~**Q-05**~~ Resolved 2026-12-22 (owner): a string, SDS-CMP-163, 168.
 - ~~**Q-06**~~ Resolved in 0.15.1: the end-to-end test is postponed to the backlog, SDS-CMP-217 and 218 struck (owner decision 2026-12-23).
+- ~~**Q-07**~~ Resolved 2026-12-23 (owner): empty facet set before the first discovery, SDS-CMP-254.
+- ~~**Q-08**~~ Resolved 2026-12-23 (owner): a null field is left out of `fields`, SDS-CMP-236, 239.
+- ~~**Q-09**~~ Resolved 2026-12-23 (owner): only variables declared on the subtype itself, SDS-CMP-233.
+- ~~**Q-10**~~ Resolved 2026-12-23 (owner): `Changes` is not stored in `fields`, SDS-CMP-241.
+- ~~**Q-11**~~ Resolved 2026-12-23 (owner): rows counted for the device id and kind Device, SDS-CMP-243.
 
 ## Changelog
 
+- 0.17.0 2026-12-23 @ivu — Owner decisions: facet read fails discovery (new 253), facet call before facets read rejected (new 254), unconvertible event field left out (238 edited, new 255), Q-07 to Q-11 resolved (226, 233, 236, 239, 241, 243 edited). Line rules: 243 split into 243 and 256, 253 shortened.
+- 0.16.0 2026-12-23 @ivu — Owner decisions 2026-12-23: facets built (99, 101, 102 live, 100 on hold, new 224 to 227), watchdog on hold, 39 built (new 241, 242), event fields (new 228 to 240, 196 and 35 edited), end-to-end test (new 243 to 251), Q-07 to Q-11. Line rules: 224 split into 224 and 252, 247 shortened.
 - 0.15.1 2026-12-23 @ivu — Owner decision 2026-12-23: Q-06 resolved, end-to-end test postponed to the backlog (217, 218 struck), 205 no longer cites Q-06 as open.
 - 0.15.0 2026-12-23 @ivu — FDS 05.20, 06.15 (ADR-0005): new SDS-CMP-215, 216 (alarm flag), 217 to 221 and 223 (end-to-end test, PostgreSQL rig), 222 (abstract members), Q-06. Reworded to the code: 196 (not IsAlarm), 202.
 - 0.14.0 2026-12-23 @ivu — FDS 0.12.0 (06.7 to 06.14): alarm change records into the Alarm store, new SDS-CMP-195 to 214 (mapping, `RecordQueue<TRecord>`, `AlarmQueue`, DI), Terms and Notes.

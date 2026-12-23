@@ -6,13 +6,13 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-ALM-01, URS-ALM-02, URS-ALM-04, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.13.0
+version: 0.15.0
 last_updated: 2026-12-23
 ---
 
 # Companion interfaces — Functional Design
 
-This FDS lists the OPC UA client capabilities the service needs to connect a device that offers a companion interface, built on OPC UA DI and EUROMAP 83. It extends [opc-ua-device.fds.md](opc-ua-device.fds.md) and does not repeat its lines. The names a companion specification defines are in one profile FDS per specification, today [euromap77.fds.md](euromap77.fds.md). The requirements are delivered in four phases, tagged on each group heading. Phase 4 holds the optional parts: the optional facets and the watchdog. File transfer is on hold, tagged [on hold].
+This FDS lists the OPC UA client capabilities the service needs to connect a device that offers a companion interface, built on OPC UA DI and EUROMAP 83. It extends [opc-ua-device.fds.md](opc-ua-device.fds.md) and does not repeat its lines. The names a companion specification defines are in one profile FDS per specification, today [euromap77.fds.md](euromap77.fds.md). The requirements are delivered in four phases, tagged on each group heading. Phase 4 holds the facets. File transfer and the watchdog are on hold, tagged [on hold].
 
 ## Terms
 
@@ -44,6 +44,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **Alarm change record:** the stored copy of one alarm change, as in [alarms.urs.md](../../../../docs/requirements/alarms.urs.md).
 - **Alarm queue:** the bounded queue of alarm change records of one device that wait to be written into the Alarm store.
 - **Active state of a Condition:** whether the alarm of the Condition is active after a change, read from the ActiveState of an alarm Condition, and for a Condition without an ActiveState, Retain true means active.
+- **Event-type-specific field:** a field that an event type adds beyond the fields every event has.
 - **Security policy** [PROPOSED]**:** the device setting that selects the OPC UA security policy of the secure channel.
 - **Interface profile** [PROPOSED]**:** the device setting that selects the Companion profile of the device.
 - **File transfer option** [PROPOSED]**:** the device setting that enables File transfer for the device.
@@ -92,6 +93,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-03.19** Where Reconnect on failed discovery is not set for a device, the service shall use the value on.
 - **FDS-CMP-03.20** If the first discovery of a session fails while Reconnect on failed discovery is on, then the service shall log an entry at severity Error and fail the connection attempt.
 - **FDS-CMP-03.21** If the first discovery of a session fails while Reconnect on failed discovery is off, then the service shall log an entry at severity Error and keep the session.
+- **FDS-CMP-03.22** If the facets of the server cannot be read or are not valid, then the service shall log an entry at severity Error naming the device and fail that discovery.
 
 ### FDS-CMP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
@@ -126,6 +128,9 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-05.18** The service shall hold up to 10,000 event records in the Event queue of a device.
 - **FDS-CMP-05.19** If writing event records into the Event store fails, then the service shall log an entry at severity Warning naming the device.
 - **FDS-CMP-05.20** The service shall mark each event record that holds no Condition as no alarm change.
+- **FDS-CMP-05.21** The service shall write the Event-type-specific fields of an event into its event record, with none for an event without such fields.
+- **FDS-CMP-05.22** If an Event-type-specific field of an event cannot be converted, then the service shall write the event record without that field.
+- **FDS-CMP-05.23** If an Event-type-specific field cannot be converted, then the service shall log an entry at severity Warning naming the device, the event type, and the field.
 
 
 ### FDS-CMP-06 Alarms and conditions [phase 2] · from URS-SYS-15, URS-DAQ-12, URS-EVT-03, URS-ALM-01, URS-ALM-02, URS-ALM-04
@@ -182,13 +187,14 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 - **FDS-CMP-09.1** Where no security policy is configured, the service shall keep the security behaviour of FDS-OPC.
 
-### FDS-CMP-10 Facet-dependent behaviour [phase 4, optional] · from URS-DAQ-12
+### FDS-CMP-10 Facet-dependent behaviour · from URS-DAQ-12
 
 - **FDS-CMP-10.1** If the server does not list a facet of the profile, then the service shall not make Method calls of that facet.
-- **FDS-CMP-10.2** If the server does not list a facet of the profile, then the service shall not do File transfers of that facet.
+- **FDS-CMP-10.2** [on hold] If the server does not list a facet of the profile, then the service shall not do File transfers of that facet.
 - **FDS-CMP-10.3** If the server does not list a facet of the profile, then the service shall not subscribe to events of that facet.
 - **FDS-CMP-10.4** If a call or subscription is not attempted because of a missing facet, then the service shall log an entry naming the device and the facet.
 - **FDS-CMP-10.5** If a method call request needs a facet of the profile that the server does not list, then the service shall reject it.
+- **FDS-CMP-10.6** If a method call request needs a facet of the profile and the service has not read the facets of the server in the session, then the service shall reject it.
 
 ### FDS-CMP-11 Interface profile [phase 1] · from URS-DAQ-12
 
@@ -200,7 +206,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-11.6** [phase 3] Where the Interface profile of a device is None, the service shall not make Method calls for that device.
 - **FDS-CMP-11.7** [on hold] Where the Interface profile of a device is None, the service shall not do File transfers for that device.
 
-### FDS-CMP-12 Watchdog [phase 4, optional] · from URS-DAQ-12
+### FDS-CMP-12 Watchdog [on hold] · from URS-DAQ-12
 
 - **FDS-CMP-12.1** While the Watchdog of an Interface is active, the service shall call the watchdog reset method before the watchdog time elapses.
 - **FDS-CMP-12.2** If a watchdog reset call fails, then the service shall log an entry at severity Error naming the device.
@@ -227,7 +233,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - User confirmation and the audit trail record of a method call — done on the requester's side as for writes (URS-SYS-08, SYS-18).
 - Events and method calls in opc-ua-device.fds.md Out of scope — this FDS lifts them for devices whose Interface profile is not None.
 - Watching an Interface or Container that first appears in a repeated discovery — owner decision 2026-12-20, it is picked up at the next session.
-- Condition states, event-type-specific fields in the event record, and a limit on the event rate — deferred, owner decision 2026-12-21 (phase 2 minimum).
+- Condition states and a limit on the event rate — deferred, owner decision 2026-12-21 (phase 2 minimum).
 
 ## Open questions
 - ~~**Q-05**~~ Resolved in 0.13.0: active state is the ActiveState, else Retain true means active (Terms, owner decision 2026-12-23).
@@ -239,6 +245,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 
 ## Changelog
 
+- 0.15.0 2026-12-23 @ivu — Owner decisions 2026-12-23: unreadable facets fail discovery (03.22), unconverted event field skipped and logged (05.22, 05.23), method call before facets read rejected (10.6).
+- 0.14.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0007): facets no longer optional (10), 10.2 and watchdog (12) on hold, event-type-specific fields in the event record (05.21).
 - 0.13.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0005): alarm change marking (05.20, 06.15), Q-05 and Q-06 resolved.
 - 0.12.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0004 sections 3 and 4): Condition changes written as alarm change records into the Alarm store with Alarm queue (06.7 to 06.14), Q-05 active state, Q-06 queue size.
 - 0.11.0 2026-12-22 @ivu — Owner decision 2026-12-22: failed Event store write logged at Warning (05.19).

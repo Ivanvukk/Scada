@@ -6,7 +6,7 @@ project: Scada.EventService
 parents: [event-history.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.5.1
+version: 0.7.0
 last_updated: 2026-12-23
 ---
 
@@ -26,7 +26,8 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 ### Schema
 - **SDS-EVT-04** (FDS-EVT-01.1, 01.7) `SchemaInitializer` [PROPOSED] shall run the numbered, idempotent SQL scripts embedded in the EventService through Npgsql at start-up, before the maintenance loop starts.
 - **SDS-EVT-05** (FDS-EVT-01.7) Script `001-events.sql` [PROPOSED] shall create table `events`, range-partitioned by month on `device_time`, with the columns and types of ADR-0004 section 2.2.
-- **SDS-EVT-41** (FDS-EVT-01.7) Script `001-events.sql` shall declare every column `NOT NULL` except `message`, `source_name`, and `condition_id`.
+- **SDS-EVT-41** (FDS-EVT-01.7) Script `001-events.sql` shall declare every column `NOT NULL` except `message`, `source_name`, `condition_id`, and `fields`.
+- **SDS-EVT-60** (FDS-EVT-01.8) Script `001-events.sql` shall declare column `fields jsonb` [PROPOSED], nullable and without a default, edited into the script in place (ADR-0005, ADR-0007).
 - **SDS-EVT-44** (FDS-EVT-01.7) Script `001-events.sql` shall declare column `is_alarm boolean NOT NULL` [PROPOSED] without a default, edited into the script in place (ADR-0005).
 - **SDS-EVT-06** (FDS-EVT-01.3) Column `recorded_time` shall be `NOT NULL DEFAULT now()`, so that the database sets the time of receipt.
 - **SDS-EVT-07** (FDS-EVT-01.5) Column `sequence` shall be `bigint GENERATED ALWAYS AS IDENTITY`, so that the database orders records by insert.
@@ -62,6 +63,7 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 ### Shared library `Scada.EventStore`
 - **SDS-EVT-23** (FDS-EVT-01.7) Class library `Scada.EventStore` [PROPOSED] shall hold `EventRecord`, `EventKind`, `IEventStoreWriter`, and `NpgsqlEventStoreWriter` for device services to reference.
 - **SDS-EVT-24** (FDS-EVT-01.7) `EventRecord` [PROPOSED] shall be a record with the ADR-0004 section 2.2 columns except `sequence` and `recorded_time`, with nullable `message`, `source_name`, and `condition_id`.
+- **SDS-EVT-61** (FDS-EVT-01.8) `EventRecord` shall get the last parameter `string? Fields = null` [PROPOSED], the JSON object text of the Event-type-specific fields, so a constructor call without it keeps compiling.
 - **SDS-EVT-45** (FDS-EVT-01.7) `EventRecord` shall have a non-nullable `bool IsAlarm` [PROPOSED] parameter, which every Writer sets.
 - **SDS-EVT-25** (FDS-EVT-01.7) `EventKind` [PROPOSED] shall be an enum with `Device = 0` and `System = 1`, stored as `smallint`.
 - **SDS-EVT-26** (FDS-EVT-01.1) `IEventStoreWriter` [PROPOSED] shall declare `Task WriteAsync(IReadOnlyList<EventRecord> records, CancellationToken ct)`.
@@ -71,6 +73,8 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 - **SDS-EVT-30** (FDS-EVT-01.1) `NpgsqlEventStoreWriter` shall take an `NpgsqlDataSource` and pass the `CancellationToken` to every Npgsql call.
 - **SDS-EVT-43** (FDS-EVT-01.7) If a record's `DeviceTime` has a non-zero offset, then `NpgsqlEventStoreWriter` shall throw `ArgumentException` before any database call.
 - **SDS-EVT-46** (FDS-EVT-01.7) `NpgsqlEventStoreWriter` shall insert `EventRecord.IsAlarm` into column `is_alarm` as an additional `unnest` array of `boolean`.
+- **SDS-EVT-64** (FDS-EVT-01.8) If `EventRecord.Fields` is not null and not a JSON object, then `NpgsqlEventStoreWriter` shall throw `ArgumentException` before any database call, as SDS-EVT-43 does.
+- **SDS-EVT-62** (FDS-EVT-01.8) `NpgsqlEventStoreWriter` shall insert `EventRecord.Fields` into column `fields` as an additional `unnest` array of type `NpgsqlDbType.Array | NpgsqlDbType.Jsonb`, with null as SQL NULL.
 
 ### Latest records endpoint
 - **SDS-EVT-48** (FDS-EVT-04.1) Class `EventEndpoints` [PROPOSED] in `Endpoints/EventEndpoints.cs` shall map `GET /api/events/latest` through an extension that `Program.cs` calls beside `MapHealthEndpoints`.
@@ -88,6 +92,8 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 - **SDS-EVT-58** (FDS-EVT-04.1, 04.3) An integration test shall run the schema script and assert through `pg_indexes` that an index on `events (device_time DESC, sequence DESC)` exists.
 - **SDS-EVT-59** (FDS-EVT-04.1) An integration test shall make the database fail and assert that `GET /api/events/latest` answers HTTP 500.
 - **SDS-EVT-47** (FDS-EVT-01.7) An integration test shall write one record with `IsAlarm` true and one with false and assert that column `is_alarm` holds each value as written.
+- **SDS-EVT-63** (FDS-EVT-01.8) An integration test shall write one record with `Fields` and one without and assert that column `fields` holds the JSON object as written and SQL NULL.
+- **SDS-EVT-65** (FDS-EVT-01.8) A test shall write a record whose `Fields` is a JSON array, a JSON string, and invalid JSON, and assert `ArgumentException` each time and no row written.
 - **SDS-EVT-31** (FDS-EVT-01.1, 01.7, 01.3, 01.4, 01.5, 01.6) Integration test project `tests/Scada.EventService.IntegrationTests` [PROPOSED] shall run the schema script and `NpgsqlEventStoreWriter` against a Testcontainers PostgreSQL.
 - **SDS-EVT-32** (FDS-EVT-02.1) Integration tests shall connect as a login granted `events_writer` and assert that `UPDATE` and `DELETE` on `events` are denied.
 - **SDS-EVT-33** (FDS-EVT-02.4, 02.5, 02.6) Integration tests shall run `PartitionMaintenanceService` with a fake `TimeProvider` and assert which partitions exist after each pass.
@@ -95,7 +101,7 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 
 ## Notes
 - **UTC everywhere (SDS-EVT-43):** every Writer passes times in UTC (owner decision 2026-12-22). A non-UTC time is a programming error and fails at once, instead of a batch that the database refuses on every retry.
-- **Test lines:** SDS-EVT-31, 32, 33, 39, 47, 54, 55, 56, 58, and 59 describe tests, so they are traced by Requirement traits only, with no code comment.
+- **Test lines:** SDS-EVT-31, 32, 33, 39, 47, 54, 55, 56, 58, 59, and 63 describe tests, so they are traced by Requirement traits only, with no code comment.
 - **Shared role (SDS-EVT-11):** `events_writer` exists once per PostgreSQL server, so two databases initialised at the same moment may race on creating it and one start-up fails (accepted risk, owner decision 2026-12-22).
 - **Partitions ahead (FDS-EVT-02.4):** a pass runs at start and every hour, so while the service runs the partitions of the current and next 2 months exist. When it stops, they cover at least the rest of the next 2 months, also around February.
 - **Retention (FDS-EVT-02.5, 02.6):** a partition is dropped only when its whole month is older than 1 year, so no record is removed early. The 35 days cover a 31-day month plus the 1-hour maintenance period.
@@ -113,6 +119,8 @@ public interface IEventStoreWriter
 None.
 
 ## Changelog
+- 0.7.0 2026-12-23 @ivu — Accepted suggestion: writer rejects `Fields` that is not a JSON object (new 64, test 65).
+- 0.6.0 2026-12-23 @ivu — FDS-EVT-01.8, ADR-0007: `fields` column (60, 41 edited), `EventRecord.Fields` (61), writer insert (62), test (63).
 - 0.5.1 2026-12-23 @ivu — Owner decision 2026-12-23: index on events (57), tests for the index and for HTTP 500 (58, 59).
 - 0.5.0 2026-12-23 @ivu — FDS-EVT-04, ADR-0006: latest records endpoint (48 to 53) and its tests (54 to 56).
 - 0.4.0 2026-12-23 @ivu — ADR-0005: is_alarm column (44, 45, 46, 47 new). Citation FDS-EVT-01.2 re-pointed to 01.7 in 04, 05, 10, 23, 24, 25, 31, 41, 43.
