@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Scada.ManagementService.Endpoints;
-using Scada.ManagementService.Jobs;
 using Scada.ManagementService.Messaging;
 using Scada.ManagementService.Persistence;
 using Scada.ManagementService.Requests;
@@ -25,12 +24,6 @@ builder.Services.AddDbContext<ManagementDbContext>((services, options) =>
 builder.Services.AddScoped<DeviceRequestValidator>();
 // SDS-CFG-45, SDS-CFG-46 — Tag validator per request, on the request's context
 builder.Services.AddScoped<TagRequestValidator>();
-// SDS-JOB-34 — Job validator per request
-builder.Services.AddScoped<JobRequestValidator>();
-// SDS-JOB-34 — Job sender per request
-builder.Services.AddScoped<JobSender>();
-// SDS-JOB-34 — One call client for the service
-builder.Services.AddSingleton<JobCallClient>();
 // SDS-CFG-17, SDS-CFG-18 — Clock for UpdatedAt and ArchivedAt
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -55,8 +48,6 @@ app.UseStaticFiles();
 
 app.MapDeviceEndpoints();
 app.MapTagEndpoints();
-// SDS-JOB-22 — Job endpoints beside the tag endpoints
-app.MapJobEndpoints();
 app.MapConfigurationEndpoint();
 app.MapMachineDescriptionEndpoints();
 

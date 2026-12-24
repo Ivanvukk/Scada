@@ -1,0 +1,51 @@
+using System.Text.Json.Nodes;
+using Scada.JobService.Messaging;
+using Scada.JobService.Persistence;
+
+namespace Scada.JobService.Jobs;
+
+/// <summary>
+/// Builds the SetCyclicJobData method call request that sends a job to its device.
+/// </summary>
+// SDS-JOB-39 — SetCyclicJobData request of Jobs/JobInPreparation
+internal static class JobCallBuilder
+{
+    /// <summary>Browse path of the JobInPreparation object under the Interface.</summary>
+    public const string ObjectPath = "Jobs/JobInPreparation";
+
+    /// <summary>BrowseName of the method that takes the job data.</summary>
+    public const string MethodName = "SetCyclicJobData";
+
+    /// <summary>Milliseconds per second, for the Duration of ExpectedCycleTime.</summary>
+    private const double MillisecondsPerSecond = 1000;
+
+    /// <summary>Builds the request that sends the job data of <paramref name="job"/> to <paramref name="interfaceName"/>.</summary>
+    /// <param name="interfaceName">BrowseName of the first Interface of the device.</param>
+    /// <param name="job">The job as read at the start of the send.</param>
+    /// <param name="timeProvider">Clock of the request timestamp.</param>
+    // SDS-JOB-39 — Interface, object path, method, and request timestamp
+    public static MethodCallRequest Build(string interfaceName, Job job, TimeProvider timeProvider) =>
+        new(interfaceName, ObjectPath, MethodName, Inputs(job), timeProvider.GetUtcNow().UtcDateTime);
+
+    // SDS-JOB-40 — The 14 inputs in SetCyclicJobData order
+    private static JsonNode?[] Inputs(Job job) =>
+    [
+        JsonValue.Create(job.JobName),
+        JsonValue.Create(job.JobDescription),
+        JsonValue.Create(job.CustomerName),
+        JsonValue.Create(job.ProductionDatasetName),
+        JsonValue.Create(job.ProductionDatasetDescription),
+        // SDS-JOB-41 — Material, ProductName, ProductDescription as one-string arrays
+        new JsonArray(JsonValue.Create(job.Material)),
+        new JsonArray(JsonValue.Create(job.ProductName)),
+        new JsonArray(JsonValue.Create(job.ProductDescription)),
+        // SDS-JOB-42 — Boolean and integer inputs
+        JsonValue.Create(job.ContinueAtJobEnd),
+        JsonValue.Create(job.NominalParts),
+        JsonValue.Create(job.NominalBoxParts),
+        // SDS-JOB-43 — ExpectedCycleTime as Duration milliseconds
+        JsonValue.Create(job.ExpectedCycleTime * MillisecondsPerSecond),
+        JsonValue.Create(job.MouldId),
+        JsonValue.Create(job.NumCavities),
+    ];
+}

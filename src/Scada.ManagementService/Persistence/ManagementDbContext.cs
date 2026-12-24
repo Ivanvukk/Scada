@@ -20,10 +20,6 @@ internal sealed class ManagementDbContext(DbContextOptions<ManagementDbContext> 
     // SDS-MD-17 — Machine descriptions of the devices
     public DbSet<MachineDescription> MachineDescriptions => Set<MachineDescription>();
 
-    /// <summary>Stored production jobs.</summary>
-    // SDS-JOB-07 — Production jobs
-    public DbSet<Job> Jobs => Set<Job>();
-
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -31,7 +27,5 @@ internal sealed class ManagementDbContext(DbContextOptions<ManagementDbContext> 
         modelBuilder.ApplyConfiguration(new TagConfiguration());
         // SDS-MD-17 — Apply the Machine description mapping
         modelBuilder.ApplyConfiguration(new MachineDescriptionConfiguration());
-        // SDS-JOB-07 — Apply the job mapping
-        modelBuilder.ApplyConfiguration(new JobConfiguration());
     }
 }
