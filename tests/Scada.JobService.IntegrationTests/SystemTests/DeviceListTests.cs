@@ -13,7 +13,7 @@ namespace Scada.JobService.IntegrationTests.SystemTests;
 public sealed class DeviceListTests(PostgresFixture postgres)
 {
     // Development value of Cors:AllowedOrigins in appsettings.Development.json; the test host runs in Development.
-    private const string AllowedOrigin = "http://localhost:5103";
+    private const string AllowedOrigin = "http://localhost:5174";
 
     [Fact]
     [Trait("Requirement", "FDS-JOB-05.6")]

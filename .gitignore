@@ -46,6 +46,7 @@ bld/
 #wwwroot/
 # Configuration UI build output (SDS-UI-47)
 src/Scada.ManagementService/wwwroot/
+src/Scada.ProductionUi/dist/
 
 # Visual Studio 2017 auto generated files
 Generated\ Files/
