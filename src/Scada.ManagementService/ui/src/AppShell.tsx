@@ -23,7 +23,8 @@ const useStyles = makeStyles({
 });
 
 /** Value of a tab, which is also the first path segment it opens. */
-type TabName = "devices" | "tags";
+// SDS-JOB-64 — Tab names with jobs
+type TabName = "devices" | "tags" | "jobs";
 
 const isUnder = (pathname: string, root: string): boolean => pathname === root || pathname.startsWith(`${root}/`);
 
@@ -34,6 +35,10 @@ function selectedTab(pathname: string): TabName | null {
   }
   if (isUnder(pathname, "/tags")) {
     return "tags";
+  }
+  // SDS-JOB-64 — Jobs tab for paths under /jobs
+  if (isUnder(pathname, "/jobs")) {
+    return "jobs";
   }
   return null;
 }
@@ -58,6 +63,10 @@ export function AppShell() {
           >
             <Tab value="devices">{texts.tabs.devices}</Tab>
             <Tab value="tags">{texts.tabs.tags}</Tab>
+            {
+              // SDS-JOB-63 — Jobs tab after the last tab
+              <Tab value="jobs">{texts.tabs.jobs}</Tab>
+            }
           </TabList>
         </header>
       }

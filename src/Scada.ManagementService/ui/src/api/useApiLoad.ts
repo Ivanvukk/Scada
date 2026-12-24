@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState, type DependencyList } from "react";
 export interface ApiLoad<T> {
   /** Result of the latest request, undefined before the first one answers. */
   result: T | undefined;
+  // SDS-VIEW-12 — True from the start of a request until its answer
+  loading: boolean;
   /** Runs the fetcher again with the current deps. */
   reload: () => void;
 }
@@ -12,14 +14,19 @@ export interface ApiLoad<T> {
 // SDS-UI-127 — Load on deps change, ignore stale and unmounted answers
 export function useApiLoad<T>(fetcher: () => Promise<T> | undefined, deps: DependencyList): ApiLoad<T> {
   const [result, setResult] = useState<T | undefined>(undefined);
+  const [loading, setLoading] = useState(false);
   const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     let current = true;
-    void fetcher()?.then((value) => {
+    const pending = fetcher();
+    // SDS-VIEW-12 — Loading from the start of each request
+    setLoading(pending !== undefined);
+    void pending?.then((value) => {
       // SDS-UI-127 — Drop an answer after a newer request or unmount
       if (current) {
         setResult(value);
+        setLoading(false);
       }
     });
     return () => {
@@ -29,5 +36,5 @@ export function useApiLoad<T>(fetcher: () => Promise<T> | undefined, deps: Depen
   }, [...deps, reloads]);
 
   const reload = useCallback(() => setReloads((count) => count + 1), []);
-  return { result, reload };
+  return { result, loading, reload };
 }

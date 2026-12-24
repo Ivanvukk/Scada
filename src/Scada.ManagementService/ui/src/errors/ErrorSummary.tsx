@@ -1,8 +1,13 @@
 import { MessageBar, MessageBarBody } from "@fluentui/react-components";
 import { texts } from "../texts";
 
-// SDS-UI-138 — Form field labels by item name
-const labels: Readonly<Record<string, string>> = { ...texts.settingsItems, ...texts.deviceItems, ...texts.tagItems };
+// SDS-UI-138, SDS-JOB-86 — Form field labels by item name
+const labels: Readonly<Record<string, string>> = {
+  ...texts.settingsItems,
+  ...texts.deviceItems,
+  ...texts.tagItems,
+  ...texts.jobItems,
+};
 
 /** Lists every message of a configurationErrors result above a form. */
 // SDS-UI-41 — Every reported message in an error MessageBar

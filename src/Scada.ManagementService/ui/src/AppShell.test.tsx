@@ -12,6 +12,7 @@ beforeEach(() => {
     [`GET /api/devices/${deviceId}`]: () => json(200, device),
     "GET /api/tags": () => json(200, [tag]),
     [`GET /api/tags/${tagId}`]: () => json(200, tag),
+    [`GET /api/jobs?day=${today()}`]: () => json(200, []),
   });
 });
 
@@ -21,6 +22,11 @@ afterEach(() => {
 });
 
 const tab = (name: string) => screen.getByRole("tab", { name });
+const pad = (value: number) => String(value).padStart(2, "0");
+const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
 
 describe("AppShell", () => {
   it("FDS-UI-01.1, SDS-UI-59 renders the header bar with the screen below it", async () => {
@@ -40,7 +46,7 @@ describe("AppShell", () => {
     const header = screen.getByRole("banner");
     expect(within(header).getByText(texts.appTitle)).toBeTruthy();
     const tabs = within(within(header).getByRole("tablist")).getAllByRole("tab");
-    expect(tabs).toEqual([tab(texts.tabs.devices), tab(texts.tabs.tags)]);
+    expect(tabs).toEqual([tab(texts.tabs.devices), tab(texts.tabs.tags), tab(texts.tabs.jobs)]);
     await screen.findByRole("heading", { level: 1 });
   });
 
@@ -78,6 +84,33 @@ describe("AppShell", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: texts.deviceList })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/devices");
+  });
+
+  it("FDS-JOB-09.1, SDS-JOB-63, SDS-JOB-109 shows the tab Jobs after the last tab", async () => {
+    renderAt("/devices");
+
+    const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
+    expect(tabs.at(-1)).toBe(tab(texts.tabs.jobs));
+    await screen.findByRole("heading", { level: 1 });
+  });
+
+  it("FDS-JOB-09.1, SDS-JOB-64, SDS-JOB-109 selects the tab Jobs on /jobs", async () => {
+    renderAt("/jobs");
+
+    await screen.findByRole("heading", { level: 1, name: texts.jobList });
+    expect(tab(texts.tabs.jobs).getAttribute("aria-selected")).toBe("true");
+    expect(tab(texts.tabs.devices).getAttribute("aria-selected")).toBe("false");
+    expect(tab(texts.tabs.tags).getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("FDS-JOB-09.1, SDS-JOB-64, SDS-JOB-65, SDS-JOB-109 selecting the tab Jobs opens /jobs", async () => {
+    const router = renderAt("/devices");
+    await screen.findByRole("heading", { level: 1, name: texts.deviceList });
+
+    fireEvent.click(tab(texts.tabs.jobs));
+
+    expect(await screen.findByRole("heading", { level: 1, name: texts.jobList })).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/jobs");
   });
 
   it("FDS-UI-01.5, SDS-UI-63 header bar has a neutral background and a colorNeutralStroke2 bottom border", async () => {
