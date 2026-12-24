@@ -19,6 +19,8 @@ internal sealed class JobConfiguration : IEntityTypeConfiguration<Job>
         builder.HasKey(j => j.Id);
         builder.Property(j => j.Id).ValueGeneratedNever();
         builder.Property(j => j.PlannedDay).HasColumnType("date");
+        // SDS-JOB-126 — Required column planned_start of type time
+        builder.Property(j => j.PlannedStart).HasColumnName("planned_start").HasColumnType("time").IsRequired();
         builder.Property(j => j.SentAt).HasColumnType("timestamp with time zone");
         builder.Property(j => j.SendState).HasConversion<int>();
 

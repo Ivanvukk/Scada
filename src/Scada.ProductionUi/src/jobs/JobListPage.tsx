@@ -18,7 +18,7 @@ import {
 import { ConfirmDialog, PageHeader, PageStack, UnreachableBanner, useApiLoad, useResultFeedback } from "@scada/ui-shared";
 import { useEffect, useMemo, useState } from "react";
 import { getDevices } from "../api/devicesApi";
-import { createJob, deleteJob, getJobs, sendJob, updateJob } from "../api/jobsApi";
+import { createJob, deleteJob, getJobs, sendDay, sendJob, updateJob } from "../api/jobsApi";
 import type { JobDto, JobInput } from "../api/types";
 import { texts } from "../texts";
 import { deviceText, sendStateText } from "./jobCells";
@@ -65,6 +65,7 @@ export function JobListPage() {
   const [day, setDay] = useState(() => dayOf(new Date()));
   const [jobs, setJobs] = useState<JobDto[] | undefined>(undefined);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  const [sendingDay, setSendingDay] = useState(false);
   const [form, setForm] = useState<JobForm | undefined>(undefined);
   const [shown, setShown] = useState<JobDto | undefined>(undefined);
   const [toDelete, setToDelete] = useState<JobDto | undefined>(undefined);
@@ -134,9 +135,26 @@ export function JobListPage() {
     }
   };
 
+  // SDS-JOB-166 — Send the chosen day's jobs
+  const startSendDay = async () => {
+    // SDS-JOB-151 — Disabled with "Sending…" while the request runs
+    setSendingDay(true);
+    const result = await sendDay(day);
+    setSendingDay(false);
+    report(result);
+    // SDS-JOB-152 — Reload the table when Send day ends
+    jobsLoad.reload();
+  };
+
   // SDS-JOB-70 — Job name, device, nominal parts, and send state columns
   const columns = useMemo<TableColumnDefinition<JobDto>[]>(
     () => [
+      // SDS-JOB-149 — Start column before the job name
+      createTableColumn<JobDto>({
+        columnId: "plannedStart",
+        renderHeaderCell: () => texts.jobStart,
+        renderCell: (job) => job.plannedStart,
+      }),
       createTableColumn<JobDto>({
         columnId: "jobName",
         renderHeaderCell: () => texts.jobItems.jobName,
@@ -193,7 +211,7 @@ export function JobListPage() {
   return (
     <PageStack>
       {
-        // SDS-JOB-72, SDS-JOB-82 — Jobs title, New job and Refresh actions
+        // SDS-JOB-72, SDS-JOB-82, SDS-JOB-166 — Jobs title, New job, Refresh, Send day
         <PageHeader
           title={texts.jobList}
           actions={
@@ -208,6 +226,9 @@ export function JobListPage() {
                 }}
               >
                 {texts.refresh}
+              </Button>
+              <Button disabled={sendingDay} onClick={() => void startSendDay()}>
+                {sendingDay ? texts.sending : texts.sendDay}
               </Button>
             </>
           }

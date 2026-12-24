@@ -18,6 +18,9 @@ internal sealed class JobRequestValidator(ManagementClient managementClient)
     /// <summary>Message of a planned day that is not a yyyy-MM-dd date.</summary>
     public const string DayInvalid = "The item must be a yyyy-MM-dd date.";
 
+    /// <summary>Message of a planned start that is not an HH:mm time.</summary>
+    public const string StartInvalid = "The item must be an HH:mm time.";
+
     /// <summary>Checks every item of <paramref name="body"/> and the device reference.</summary>
     // SDS-JOB-18 — Collect the errors of all items before returning
     public async Task<ConfigurationErrors> ValidateAsync(JsonObject body, CancellationToken cancellationToken)
@@ -56,6 +59,13 @@ internal sealed class JobRequestValidator(ManagementClient managementClient)
             && !(IsKind(day, JsonValueKind.String) && JobMapper.TryParseDay(day!.GetValue<string>(), out _)))
         {
             errors.Add(JobItems.PlannedDay, DayInvalid);
+        }
+
+        // SDS-JOB-128, SDS-JOB-129 — Planned start required as an HH:mm string
+        if (HasValue(body, JobItems.PlannedStart, required: true, errors, out var start)
+            && !(IsKind(start, JsonValueKind.String) && JobMapper.TryParseStart(start!.GetValue<string>(), out _)))
+        {
+            errors.Add(JobItems.PlannedStart, StartInvalid);
         }
 
         await CheckDeviceAsync(body, errors, cancellationToken);

@@ -68,6 +68,10 @@ namespace Scada.JobService.Persistence.Migrations
                     b.Property<DateOnly>("PlannedDay")
                         .HasColumnType("date");
 
+                    b.Property<TimeOnly>("PlannedStart")
+                        .HasColumnType("time")
+                        .HasColumnName("planned_start");
+
                     b.Property<string>("ProductDescription")
                         .IsRequired()
                         .HasColumnType("text");

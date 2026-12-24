@@ -15,6 +15,7 @@ export const job: JobDto = {
   id: jobId,
   deviceId,
   plannedDay: "2026-12-24",
+  plannedStart: "06:30",
   jobName: "JOB-1",
   jobDescription: "Housing run",
   customerName: "Customer A",

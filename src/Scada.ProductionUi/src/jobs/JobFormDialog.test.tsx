@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { json, stubRoutes, type FetchCall } from "@scada/ui-shared/fetchDouble";
 import { device, job, jobId, jobServiceUrl } from "../api/testData";
-import type { DeviceDto, JobDto } from "../api/types";
+import type { DeviceDto, JobDto, RecipeDto } from "../api/types";
 import { renderAt } from "../testRender";
 import { texts } from "../texts";
 
@@ -38,6 +38,12 @@ const textItems = [
   "mouldId",
 ] as const;
 const numberItems = ["nominalParts", "nominalBoxParts", "expectedCycleTime", "numCavities"] as const;
+const recipes: RecipeDto[] = [
+  { name: "R-1", description: "Recipe 1" },
+  { name: "R-2", description: "Recipe 2" },
+];
+const recipesUrl = (id: string) => `${jobServiceUrl}/api/devices/${id}/recipes`;
+const recipeField = () => within(dialog()).getByRole("combobox", { name: labels.productionDatasetName });
 const { id: _id, sendState: _state, sentAt: _sentAt, sendFailureReason: _reason, ...jobBody } = job;
 
 /**
@@ -51,10 +57,12 @@ async function openForm(name: string) {
   await waitFor(() => expect(screen.getByRole("dialog")).toBe(opened));
 }
 
-/** Stubs the device list, the jobs of the given days, and the given extra routes. */
+/** Stubs the device list, no recipes, the jobs of the given days, and the given extra routes. */
 function stub(days: Record<string, JobDto[]>, extra: Record<string, (call: FetchCall) => Response> = {}) {
   const table: Record<string, (call: FetchCall) => Response> = {
     [`GET ${jobServiceUrl}/api/devices`]: () => json(200, [device, otherDevice]),
+    [`GET ${recipesUrl(device.id)}`]: () => json(200, []),
+    [`GET ${recipesUrl(otherDevice.id)}`]: () => json(200, []),
     ...extra,
   };
   for (const [day, jobs] of Object.entries(days)) {
@@ -64,7 +72,7 @@ function stub(days: Record<string, JobDto[]>, extra: Record<string, (call: Fetch
 }
 
 describe("JobFormDialog", () => {
-  it("FDS-JOB-10.1, FDS-JOB-10.2, SDS-JOB-82, SDS-JOB-83, SDS-JOB-107 New job opens an empty form with every item on the chosen day", async () => {
+  it("FDS-JOB-10.1, FDS-JOB-10.2, FDS-JOB-01.13, SDS-JOB-82, SDS-JOB-83, SDS-JOB-107, SDS-JOB-162 New job opens an empty form with every item on the chosen day", async () => {
     stub({ "2026-12-24": [], "2026-12-25": [] });
     renderAt("/");
     await screen.findByText(texts.noJobs);
@@ -76,6 +84,8 @@ describe("JobFormDialog", () => {
     expect(within(dialog()).getByText(texts.jobNew)).toBeTruthy();
     expect(input(labels.plannedDay).type).toBe("date");
     expect(input(labels.plannedDay).value).toBe("2026-12-25");
+    expect(input(labels.plannedStart).type).toBe("time");
+    expect(input(labels.plannedStart).value).toBe("");
     for (const item of textItems) {
       expect(input(labels[item]).type, item).toBe("text");
       expect(input(labels[item]).value, item).toBe("");
@@ -87,7 +97,7 @@ describe("JobFormDialog", () => {
     expect(deviceSelector()).toBeTruthy();
   });
 
-  it("FDS-JOB-10.3, FDS-JOB-10.4, SDS-JOB-84, SDS-JOB-85, SDS-JOB-87, SDS-JOB-107 saves a new job with the chosen device and shows its planned day", async () => {
+  it("FDS-JOB-10.3, FDS-JOB-10.4, FDS-JOB-01.13, SDS-JOB-83, SDS-JOB-84, SDS-JOB-85, SDS-JOB-87, SDS-JOB-107 saves a new job with the chosen device and shows its planned day", async () => {
     const created: JobDto = { ...job, deviceId: otherDevice.id, plannedDay: "2026-12-27" };
     const calls = stub(
       { "2026-12-24": [], "2026-12-27": [created] },
@@ -102,6 +112,7 @@ describe("JobFormDialog", () => {
     expect(options.map((option) => option.textContent)).toEqual([device.name, otherDevice.name]);
     fireEvent.click(screen.getByRole("option", { name: otherDevice.name }));
     type(labels.plannedDay, "2026-12-27");
+    type(labels.plannedStart, "06:30");
     type(labels.jobName, "JOB-1");
     type(labels.nominalParts, "1000");
     fireEvent.click(within(dialog()).getByRole("switch", { name: labels.continueAtJobEnd }));
@@ -114,6 +125,7 @@ describe("JobFormDialog", () => {
     expect(post?.body).toEqual({
       deviceId: otherDevice.id,
       plannedDay: "2026-12-27",
+      plannedStart: "06:30",
       jobName: "JOB-1",
       jobDescription: "",
       customerName: "",
@@ -151,6 +163,7 @@ describe("JobFormDialog", () => {
     expect(within(dialog()).getByText(texts.jobEdit)).toBeTruthy();
     expect(deviceSelector().textContent).toContain(device.name);
     expect(input(labels.plannedDay).value).toBe(job.plannedDay);
+    expect(input(labels.plannedStart).value).toBe(job.plannedStart);
     for (const item of [...textItems, ...numberItems]) {
       expect(input(labels[item]).value, item).toBe(String(job[item]));
     }
@@ -180,6 +193,7 @@ describe("JobFormDialog", () => {
     expect(values).toEqual([
       device.name,
       job.plannedDay,
+      job.plannedStart,
       job.jobName,
       job.jobDescription,
       job.customerName,
@@ -221,5 +235,59 @@ describe("JobFormDialog", () => {
     await waitFor(() => expect(within(dialog()).getAllByText("The value is required.")).toHaveLength(1));
     expect(input(labels.jobName).value).toBe("JOB-9");
     expect(input(labels.material).value).toBe("ABS");
+  });
+
+  it("FDS-JOB-12.4, FDS-JOB-12.6, SDS-JOB-154, SDS-JOB-155, SDS-JOB-167, SDS-JOB-163 offers the recipes of the chosen device and fills name and description", async () => {
+    const calls = stub({ "2026-12-24": [] }, { [`GET ${recipesUrl(otherDevice.id)}`]: () => json(200, recipes) });
+    renderAt("/");
+    await screen.findByText(texts.noJobs);
+    await openForm(texts.jobNew);
+    expect(calls.filter((call) => call.url.endsWith("/recipes"))).toEqual([]);
+
+    fireEvent.click(deviceSelector());
+    fireEvent.click(await screen.findByRole("option", { name: otherDevice.name }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.url.endsWith("/recipes")).map((call) => call.url)).toEqual([
+        recipesUrl(otherDevice.id),
+      ]),
+    );
+    fireEvent.click(recipeField());
+    await waitFor(() =>
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["R-1", "R-2"]),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "R-2" }));
+
+    await waitFor(() => expect(input(labels.productionDatasetName).value).toBe("R-2"));
+    expect(input(labels.productionDatasetDescription).value).toBe("Recipe 2");
+    expect(within(dialog()).queryByText(texts.recipesNotAvailable)).toBeNull();
+  });
+
+  it("FDS-JOB-12.5, SDS-JOB-154, SDS-JOB-163 accepts free text as the production dataset name", async () => {
+    const calls = stub({ "2026-12-24": [] }, { [`POST ${jobsUrl}`]: () => json(422, { errors: {} }) });
+    renderAt("/");
+    await screen.findByText(texts.noJobs);
+    await openForm(texts.jobNew);
+    fireEvent.click(deviceSelector());
+    fireEvent.click(await screen.findByRole("option", { name: device.name }));
+
+    type(labels.productionDatasetName, "DS-FREE");
+    save();
+
+    await waitFor(() => expect(calls.find((call) => call.method === "POST")).toBeTruthy());
+    expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ productionDatasetName: "DS-FREE" });
+    expect(input(labels.productionDatasetName).value).toBe("DS-FREE");
+  });
+
+  it("FDS-JOB-12.7, FDS-JOB-12.8, SDS-JOB-156, SDS-JOB-163 shows Recipes not available and keeps free text when the recipes cannot be read", async () => {
+    stub({ "2026-12-24": [] }, { [`GET ${recipesUrl(device.id)}`]: () => new Response(null, { status: 502 }) });
+    renderAt("/");
+    await screen.findByText(texts.noJobs);
+    await openForm(texts.jobNew);
+    fireEvent.click(deviceSelector());
+    fireEvent.click(await screen.findByRole("option", { name: device.name }));
+
+    expect(await within(dialog()).findByText(texts.recipesNotAvailable)).toBeTruthy();
+    type(labels.productionDatasetName, "DS-FREE");
+    expect(input(labels.productionDatasetName).value).toBe("DS-FREE");
   });
 });

@@ -137,7 +137,7 @@ describe("JobListPage", () => {
     expect(screen.queryByText(texts.loading)).toBeNull();
   });
 
-  it("FDS-JOB-09.3, FDS-JOB-09.13, SDS-JOB-70, SDS-JOB-75, SDS-JOB-106 shows the columns with the device name", async () => {
+  it("FDS-JOB-09.3, FDS-JOB-09.13, FDS-JOB-09.18, SDS-JOB-70, SDS-JOB-75, SDS-JOB-106, SDS-JOB-149, SDS-JOB-161 shows the columns with the start and the device name", async () => {
     stubRoutes({
       [`GET ${devicesUrl}`]: () => json(200, [device]),
       [jobsOf("2026-12-24")]: () => json(200, [job]),
@@ -147,6 +147,7 @@ describe("JobListPage", () => {
     const row = (await screen.findByText(job.jobName)).closest('[role="row"]') as HTMLElement;
     const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
     expect(headers).toEqual([
+      texts.jobStart,
       texts.jobItems.jobName,
       texts.jobItems.deviceId,
       texts.jobItems.nominalParts,
@@ -156,7 +157,71 @@ describe("JobListPage", () => {
     const cells = within(row)
       .getAllByRole("gridcell")
       .map((cell) => cell.textContent);
-    expect(cells.slice(0, 4)).toEqual([job.jobName, device.name, "1000", "Not sent"]);
+    expect(cells.slice(0, 5)).toEqual([job.plannedStart, job.jobName, device.name, "1000", "Not sent"]);
+  });
+
+  it("FDS-JOB-09.19, SDS-JOB-70, SDS-JOB-161 keeps the table in answer order", async () => {
+    const answer: JobDto[] = [
+      { ...job, id: "b", jobName: "JOB-C", plannedStart: "06:00" },
+      { ...job, id: "c", jobName: "JOB-A", plannedStart: "07:15" },
+      { ...job, id: "a", jobName: "JOB-B", plannedStart: "07:15" },
+    ];
+    stubRoutes({
+      [`GET ${devicesUrl}`]: () => json(200, [device]),
+      [jobsOf("2026-12-24")]: () => json(200, answer),
+    });
+    renderAt("/");
+    await screen.findByText("JOB-C");
+
+    const rows = screen.getAllByRole("row").slice(1);
+    const shown = rows.map((row) =>
+      within(row)
+        .getAllByRole("gridcell")
+        .slice(0, 2)
+        .map((cell) => cell.textContent),
+    );
+    expect(shown).toEqual([
+      ["06:00", "JOB-C"],
+      ["07:15", "JOB-A"],
+      ["07:15", "JOB-B"],
+    ]);
+  });
+
+  it("FDS-JOB-11.1, FDS-JOB-11.2, FDS-JOB-11.17, FDS-JOB-11.18, SDS-JOB-150, SDS-JOB-151, SDS-JOB-152, SDS-JOB-166, SDS-JOB-162 sends the shown day, shows Sending…, then reloads", async () => {
+    const answer = deferred<Response>();
+    const sent: JobDto = { ...job, sendState: 1, sentAt: "2026-12-24T09:00:00Z" };
+    let done = false;
+    const calls = stubFetch((call) => {
+      if (call.url === devicesUrl) {
+        return json(200, [device]);
+      }
+      if (call.method === "POST") {
+        return answer.promise;
+      }
+      return json(200, call.url.endsWith("2026-12-25") ? [done ? sent : job] : []);
+    });
+    renderAt("/");
+    await screen.findByText(texts.noJobs);
+    fireEvent.click(button(texts.nextDay));
+    await screen.findByText(job.jobName);
+
+    fireEvent.click(button(texts.sendDay));
+
+    const sending = await screen.findByRole("button", { name: texts.sending });
+    expect(sending.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: texts.sendDay })).toBeNull();
+    done = true;
+    answer.resolve(new Response(null, { status: 200 }));
+    expect(await screen.findByText(`Sent: ${formatLocalTime(sent.sentAt!)}`)).toBeTruthy();
+    expect(button(texts.sendDay).hasAttribute("disabled")).toBe(false);
+    expect(calls.filter((call) => call.method === "POST")).toEqual([
+      { method: "POST", url: `${jobsUrl}/send-day?day=2026-12-25`, body: undefined, contentType: null },
+    ]);
+    expect(jobCalls(calls).map((call) => call.url)).toEqual([
+      `${jobsUrl}?day=2026-12-24`,
+      `${jobsUrl}?day=2026-12-25`,
+      `${jobsUrl}?day=2026-12-25`,
+    ]);
   });
 
   it("FDS-JOB-09.14, SDS-JOB-75, SDS-JOB-106 shows the device id when no device has it", async () => {

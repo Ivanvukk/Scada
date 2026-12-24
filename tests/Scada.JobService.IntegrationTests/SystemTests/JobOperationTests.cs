@@ -111,6 +111,32 @@ public sealed class JobOperationTests(PostgresFixture postgres)
         Assert.True(JsonNode.DeepEquals(JobApi.NewJob(deviceA, day, "b-job")["material"], sent["material"]));
     }
 
+    [Fact]
+    [Trait("Requirement", "FDS-JOB-01.13")]
+    [Trait("Requirement", "FDS-JOB-05.7")]
+    [Trait("Requirement", "SDS-JOB-23")]
+    [Trait("Requirement", "SDS-JOB-125")]
+    [Trait("Requirement", "SDS-JOB-126")]
+    [Trait("Requirement", "SDS-JOB-157")]
+    public async Task List_by_day_is_ordered_by_planned_start_then_by_name_and_keeps_the_start()
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+        var deviceA = service.Management.AddDevice();
+        var deviceB = service.Management.AddDevice();
+        var day = JobApi.UniqueDay();
+        var late = await JobApi.CreateAsync(client, JobApi.NewJob(deviceA, day, "a-late", "23:59"));
+        var equalB = await JobApi.CreateAsync(client, JobApi.NewJob(deviceB, day, "b-equal", "09:15"));
+        var early = await JobApi.CreateAsync(client, JobApi.NewJob(deviceB, day, "z-early", "00:00"));
+        var equalA = await JobApi.CreateAsync(client, JobApi.NewJob(deviceA, day, "a-equal", "09:15"));
+
+        var list = await JobApi.ListAsync(client, day);
+
+        Assert.Equal([early, equalA, equalB, late], list.Select(j => JobApi.Id(j!)).ToList());
+        Assert.Equal(["00:00", "09:15", "09:15", "23:59"], list.Select(j => j!["plannedStart"]!.GetValue<string>()).ToList());
+        Assert.Equal("23:59", (await JobApi.GetAsync(client, late))!["plannedStart"]!.GetValue<string>());
+    }
+
     [Theory]
     [Trait("Requirement", "FDS-JOB-05.2")]
     [Trait("Requirement", "SDS-JOB-24")]
@@ -188,6 +214,13 @@ public sealed class JobOperationTests(PostgresFixture postgres)
         { "plannedDay", "\"24.12.2026\"" },
         { "continueAtJobEnd", "1" },
         { "material", "5" },
+        { "plannedStart", "missing" },
+        { "plannedStart", "null" },
+        { "plannedStart", "\"8:30\"" },
+        { "plannedStart", "\"08:30:00\"" },
+        { "plannedStart", "\"24:00\"" },
+        { "plannedStart", "\"08:60\"" },
+        { "plannedStart", "830" },
     };
 
     [Theory]
@@ -195,7 +228,11 @@ public sealed class JobOperationTests(PostgresFixture postgres)
     [Trait("Requirement", "FDS-JOB-02.5")]
     [Trait("Requirement", "FDS-JOB-02.6")]
     [Trait("Requirement", "FDS-JOB-02.7")]
+    [Trait("Requirement", "FDS-JOB-02.9")]
+    [Trait("Requirement", "FDS-JOB-02.10")]
     [Trait("Requirement", "SDS-JOB-96")]
+    [Trait("Requirement", "SDS-JOB-128")]
+    [Trait("Requirement", "SDS-JOB-129")]
     [Trait("Requirement", "SDS-JOB-11")]
     [Trait("Requirement", "SDS-JOB-12")]
     [Trait("Requirement", "SDS-JOB-13")]
@@ -288,8 +325,10 @@ public sealed class JobOperationTests(PostgresFixture postgres)
     [Trait("Requirement", "FDS-JOB-02.6")]
     [Trait("Requirement", "FDS-JOB-02.7")]
     [Trait("Requirement", "FDS-JOB-02.8")]
+    [Trait("Requirement", "FDS-JOB-02.9")]
     [Trait("Requirement", "SDS-JOB-96")]
     [Trait("Requirement", "SDS-JOB-18")]
+    [Trait("Requirement", "SDS-JOB-27")]
     public async Task One_rejection_names_every_faulty_item()
     {
         await using var service = postgres.StartService();
@@ -306,7 +345,7 @@ public sealed class JobOperationTests(PostgresFixture postgres)
 
         var errors = await JobApi.AssertConfigurationErrorsAsync(response);
         Assert.Equal(
-            ["deviceId", "expectedCycleTime", "jobName", "nominalBoxParts", "nominalParts", "numCavities", "plannedDay"],
+            ["deviceId", "expectedCycleTime", "jobName", "nominalBoxParts", "nominalParts", "numCavities", "plannedDay", "plannedStart"],
             errors.Select(e => e.Key).Order(StringComparer.Ordinal).ToList());
     }
 
@@ -328,6 +367,7 @@ public sealed class JobOperationTests(PostgresFixture postgres)
         {
             ["deviceId"] = deviceId.ToString(),
             ["plannedDay"] = JobApi.Day(day),
+            ["plannedStart"] = "06:00",
             ["jobName"] = "Minimal",
             ["nominalParts"] = 0,
         };
@@ -402,6 +442,7 @@ public sealed class JobOperationTests(PostgresFixture postgres)
     [Trait("Requirement", "SDS-JOB-97")]
     [Trait("Requirement", "SDS-JOB-17")]
     [Trait("Requirement", "SDS-JOB-29")]
+    [Trait("Requirement", "SDS-JOB-129")]
     public async Task Change_with_faulty_job_data_returns_422_and_keeps_the_job()
     {
         await using var service = postgres.StartService();
@@ -412,11 +453,12 @@ public sealed class JobOperationTests(PostgresFixture postgres)
         var changed = JobApi.NewJob(Guid.NewGuid(), JobApi.UniqueDay());
         changed["jobName"] = string.Empty;
         changed["numCavities"] = -2;
+        changed["plannedStart"] = "7.30";
 
         using var response = await JobApi.PutAsync(client, id, changed);
 
         var errors = await JobApi.AssertConfigurationErrorsAsync(response);
-        Assert.Equal(["deviceId", "jobName", "numCavities"], errors.Select(e => e.Key).Order(StringComparer.Ordinal).ToList());
+        Assert.Equal(["deviceId", "jobName", "numCavities", "plannedStart"], errors.Select(e => e.Key).Order(StringComparer.Ordinal).ToList());
         Assert.True(JsonNode.DeepEquals(before, await JobApi.GetAsync(client, id)));
     }
 

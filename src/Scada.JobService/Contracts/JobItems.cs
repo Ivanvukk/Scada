@@ -12,6 +12,9 @@ internal static class JobItems
     /// <summary>Planned day as yyyy-MM-dd.</summary>
     public const string PlannedDay = "plannedDay";
 
+    /// <summary>Planned start time as HH:mm.</summary>
+    public const string PlannedStart = "plannedStart";
+
     /// <summary>Job name.</summary>
     public const string JobName = "jobName";
 

@@ -1,6 +1,6 @@
 import type { ApiResult } from "@scada/ui-shared";
 import { jobServiceRequest } from "../config";
-import type { JobDto, JobInput } from "./types";
+import type { JobDto, JobInput, RecipeDto } from "./types";
 
 const jobs = "/api/jobs";
 const job = (jobId: string) => `${jobs}/${encodeURIComponent(jobId)}`;
@@ -21,3 +21,11 @@ export const deleteJob = (jobId: string): Promise<ApiResult<void>> => jobService
 
 // SDS-JOB-66 — POST /api/jobs/{jobId}/send
 export const sendJob = (jobId: string): Promise<ApiResult<JobDto>> => jobServiceRequest("POST", `${job(jobId)}/send`);
+
+// SDS-JOB-150 — POST /api/jobs/send-day?day=yyyy-MM-dd
+export const sendDay = (day: string): Promise<ApiResult<void>> =>
+  jobServiceRequest("POST", `${jobs}/send-day?day=${encodeURIComponent(day)}`);
+
+// SDS-JOB-153 — GET /api/devices/{deviceId}/recipes
+export const getRecipes = (deviceId: string): Promise<ApiResult<RecipeDto[]>> =>
+  jobServiceRequest("GET", `/api/devices/${encodeURIComponent(deviceId)}/recipes`);

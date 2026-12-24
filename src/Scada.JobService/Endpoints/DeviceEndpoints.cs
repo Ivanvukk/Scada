@@ -1,9 +1,10 @@
 using Scada.JobService.Devices;
+using Scada.JobService.Jobs;
 
 namespace Scada.JobService.Endpoints;
 
 /// <summary>
-/// The device list of the job views under <c>/api/devices</c>.
+/// The device list and the recipes of a device under <c>/api/devices</c>.
 /// </summary>
 internal static class DeviceEndpoints
 {
@@ -12,6 +13,7 @@ internal static class DeviceEndpoints
     public static IEndpointRouteBuilder MapDeviceEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/devices", ListAsync);
+        app.MapGet("/api/devices/{deviceId:guid}/recipes", RecipesAsync);
         return app;
     }
 
@@ -26,6 +28,13 @@ internal static class DeviceEndpoints
         }
 
         return TypedResults.Ok(result);
+    }
+
+    // SDS-JOB-131 — Recipes of a device, 502 when unreadable
+    private static async Task<IResult> RecipesAsync(Guid deviceId, RecipeReader recipeReader, CancellationToken cancellationToken)
+    {
+        var recipes = await recipeReader.ReadAsync(deviceId, cancellationToken);
+        return recipes is null ? TypedResults.StatusCode(StatusCodes.Status502BadGateway) : TypedResults.Ok(recipes);
     }
 
     /// <summary>One entry of the device list: id and name.</summary>

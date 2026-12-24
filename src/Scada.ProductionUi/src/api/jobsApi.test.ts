@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, stubFetch } from "@scada/ui-shared/fetchDouble";
-import { createJob, deleteJob, getJobs, sendJob, updateJob } from "./jobsApi";
-import { job, jobId, jobServiceUrl } from "./testData";
+import { createJob, deleteJob, getJobs, getRecipes, sendDay, sendJob, updateJob } from "./jobsApi";
+import { deviceId, job, jobId, jobServiceUrl } from "./testData";
 import type { JobInput } from "./types";
 
 afterEach(() => {
@@ -45,5 +45,30 @@ describe("jobsApi", () => {
 
     expect(await sendJob(jobId)).toEqual({ kind: "ok", value: { ...job, sendState: 1 } });
     expect(calls).toEqual([{ method: "POST", url: `${jobServiceUrl}/api/jobs/${jobId}/send`, body: undefined, contentType: null }]);
+  });
+
+  it("FDS-JOB-11.2, SDS-JOB-150, SDS-JOB-162 sends a day with POST /api/jobs/send-day?day= and no body", async () => {
+    const calls = stubFetch(() => new Response(null, { status: 200 }));
+
+    expect(await sendDay("2026-12-24")).toEqual({ kind: "ok", value: undefined });
+    expect(calls).toEqual([
+      { method: "POST", url: `${jobServiceUrl}/api/jobs/send-day?day=2026-12-24`, body: undefined, contentType: null },
+    ]);
+  });
+
+  it("FDS-JOB-12.4, SDS-JOB-153, SDS-JOB-163 reads the recipes of a device with GET /api/devices/{id}/recipes", async () => {
+    const recipes = [{ name: "R-1", description: "Recipe 1" }];
+    const calls = stubFetch(() => json(200, recipes));
+
+    expect(await getRecipes(deviceId)).toEqual({ kind: "ok", value: recipes });
+    expect(calls).toEqual([
+      { method: "GET", url: `${jobServiceUrl}/api/devices/${deviceId}/recipes`, body: undefined, contentType: null },
+    ]);
+  });
+
+  it("FDS-JOB-12.7, SDS-JOB-153, SDS-JOB-163 maps 502 of the recipes to serverError", async () => {
+    stubFetch(() => new Response(null, { status: 502 }));
+
+    expect(await getRecipes(deviceId)).toEqual({ kind: "serverError" });
   });
 });

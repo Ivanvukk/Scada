@@ -50,12 +50,33 @@ public sealed class SchemaTests(PostgresFixture postgres)
         var columns = (await QueryAsync(
                 "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'jobs'"))
             .ToDictionary(r => r[0], r => r[1]);
-        var migrations = await QueryAsync("SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\"");
+        var migrations = await QueryAsync("SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" ORDER BY \"MigrationId\"");
 
         Assert.Equal("date", columns["PlannedDay"]);
         Assert.Equal("timestamp with time zone", columns["SentAt"]);
         Assert.Equal("integer", columns["SendState"]);
-        Assert.Equal("_InitialCreate", Assert.Single(migrations)[0][^14..]);
+        Assert.Equal("_InitialCreate", migrations[0][0][^14..]);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-JOB-01.13")]
+    [Trait("Requirement", "FDS-JOB-05.5")]
+    [Trait("Requirement", "SDS-JOB-126")]
+    [Trait("Requirement", "SDS-JOB-127")]
+    public async Task Start_migrates_the_required_time_column_planned_start_with_00_00_as_default()
+    {
+        await StartOnceAsync();
+
+        var column = Assert.Single(await QueryAsync(
+            "SELECT data_type, is_nullable, column_default FROM information_schema.columns "
+            + "WHERE table_schema = 'public' AND table_name = 'jobs' AND column_name = 'planned_start'"));
+        var migrations = (await QueryAsync("SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" ORDER BY \"MigrationId\""))
+            .Select(r => r[0]).ToList();
+
+        Assert.Equal("time without time zone", column[0]);
+        Assert.Equal("NO", column[1]);
+        Assert.StartsWith("'00:00:00'", column[2], StringComparison.Ordinal);
+        Assert.Equal(["_InitialCreate", "_AddPlannedStart"], migrations.Select(m => m[m.IndexOf('_', StringComparison.Ordinal)..]).ToList());
     }
 
     [Fact]

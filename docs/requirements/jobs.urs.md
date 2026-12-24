@@ -4,7 +4,7 @@ level: URS
 area: JOB
 status: Draft
 owner: "@ivu"
-version: 0.1.0
+version: 0.2.0
 last_updated: 2026-12-24
 ---
 
@@ -25,15 +25,18 @@ What Operators and Shift supervisors need to plan production jobs for machines a
 - **URS-JOB-03** The Shift supervisor shall be able to delete a job.
 - **URS-JOB-04** The Operator shall be able to view a job.
 - **URS-JOB-05** The Operator shall be able to view the jobs of a chosen planned day.
+- **URS-JOB-08** The Shift supervisor shall be able to plan the start time of a job on its planned day.
+- **URS-JOB-10** The Shift supervisor shall be able to choose a recipe stored on the machine for a job.
 
 ### Sending jobs
 - **URS-JOB-06** The Shift supervisor shall be able to send a job to its machine.
 - **URS-JOB-07** The Operator shall be able to see whether sending a job succeeded.
+- **URS-JOB-09** The Shift supervisor shall be able to send all jobs of a planned day to their machines, each machine getting its jobs as one list in start-time order.
 
 ## Out of scope
 - Feedback from the machine on a job, such as status and counters — later step.
 - Events as job progress — later step.
-- Relation of jobs to recipes and to batches — later step.
+- Relation of jobs to batches, and recipes kept outside the machine — later step.
 - Starting, interrupting, or finishing a job remotely — later step.
 - Automatic sending at a planned time — later step.
 - Recurring jobs — later step.
@@ -48,3 +51,4 @@ What Operators and Shift supervisors need to plan production jobs for machines a
 
 ## Changelog
 - 0.1.0 2026-12-24 @ivu — Initial draft.
+- 0.2.0 2026-12-24 @ivu — Owner decisions: planned start time (08), send the day's jobs as one list per machine in start-time order (09), recipe picker from the machine (10).

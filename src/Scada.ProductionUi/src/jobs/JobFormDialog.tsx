@@ -1,5 +1,6 @@
 import {
   Button,
+  Combobox,
   Dialog,
   DialogActions,
   DialogBody,
@@ -7,15 +8,17 @@ import {
   DialogSurface,
   DialogTitle,
   Dropdown,
+  Field,
   Input,
   makeStyles,
   Option,
   Switch,
   tokens,
 } from "@fluentui/react-components";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ErrorSummary, FieldError, type ApiResult } from "@scada/ui-shared";
-import type { DeviceDto, JobDto, JobInput } from "../api/types";
+import { getRecipes } from "../api/jobsApi";
+import type { DeviceDto, JobDto, JobInput, RecipeDto } from "../api/types";
 import { texts } from "../texts";
 
 const useStyles = makeStyles({
@@ -63,7 +66,7 @@ const numberItems: ReadonlySet<string> = new Set<NumberItem>([
 ]);
 
 /** Input state of the job form: entered texts, the chosen device id, and the switch. */
-type JobFormValues = Record<TextItem | NumberItem | "deviceId" | "plannedDay", string> & { continueAtJobEnd: boolean };
+type JobFormValues = Record<TextItem | NumberItem | "deviceId" | "plannedDay" | "plannedStart", string> & { continueAtJobEnd: boolean };
 
 /** Job body as sent: an empty or unreadable number is sent as null for the interface to report. */
 type JobBody = Omit<JobInput, NumberItem> & Record<NumberItem, number | null>;
@@ -73,6 +76,7 @@ function toValues(job: JobDto | undefined, plannedDay: string): JobFormValues {
   return {
     deviceId: job?.deviceId ?? "",
     plannedDay: job?.plannedDay ?? plannedDay,
+    plannedStart: job?.plannedStart ?? "",
     jobName: job?.jobName ?? "",
     jobDescription: job?.jobDescription ?? "",
     customerName: job?.customerName ?? "",
@@ -119,6 +123,26 @@ export function JobFormDialog({ job, plannedDay, devices, onSave, onCancel }: Jo
   const styles = useStyles();
   const [values, setValues] = useState<JobFormValues>(() => toValues(job, plannedDay));
   const [errors, setErrors] = useState<Record<string, string[]> | undefined>(undefined);
+  // Recipes of the chosen device: undefined while none are read, null when they cannot be read.
+  const [recipes, setRecipes] = useState<RecipeDto[] | null | undefined>(undefined);
+
+  // SDS-JOB-167 — Read the recipes when a device is chosen
+  useEffect(() => {
+    setRecipes(undefined);
+    if (values.deviceId === "") {
+      return;
+    }
+    let current = true;
+    void getRecipes(values.deviceId).then((result) => {
+      if (current) {
+        // SDS-JOB-156 — Any result other than ok means not available
+        setRecipes(result.kind === "ok" ? result.value : null);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [values.deviceId]);
 
   // SDS-JOB-86 — Show rejection, keep the entered values
   const save = async (event: FormEvent) => {
@@ -166,8 +190,49 @@ export function JobFormDialog({ job, plannedDay, devices, onSave, onCancel }: Jo
                   />
                 </FieldError>
               }
+              {
+                // SDS-JOB-83 — Time input for the planned start
+                <FieldError name="plannedStart" label={texts.jobItems.plannedStart} errors={errors}>
+                  <Input
+                    type="time"
+                    value={values.plannedStart}
+                    onChange={(_, data) => setItem("plannedStart", data.value)}
+                  />
+                </FieldError>
+              }
               {inputItems.map((item) =>
-                item === "continueAtJobEnd" ? (
+                item === "productionDatasetName" ? (
+                  // SDS-JOB-154, SDS-JOB-156 — Freeform recipe Combobox, hint when unavailable
+                  <Field
+                    key={item}
+                    label={texts.jobItems[item]}
+                    validationMessage={errors?.[item]?.length ? errors[item].join(" ") : undefined}
+                    hint={recipes === null ? texts.recipesNotAvailable : undefined}
+                  >
+                    <Combobox
+                      freeform
+                      value={values.productionDatasetName}
+                      onChange={(event) => setItem("productionDatasetName", event.target.value)}
+                      onOptionSelect={(_, data) => {
+                        // SDS-JOB-155 — Picked recipe sets name and description
+                        const recipe = recipes?.find((candidate) => candidate.name === data.optionValue);
+                        if (recipe !== undefined) {
+                          setValues((current) => ({
+                            ...current,
+                            productionDatasetName: recipe.name,
+                            productionDatasetDescription: recipe.description,
+                          }));
+                        }
+                      }}
+                    >
+                      {(recipes ?? []).map((recipe, index) => (
+                        <Option key={index} value={recipe.name}>
+                          {recipe.name}
+                        </Option>
+                      ))}
+                    </Combobox>
+                  </Field>
+                ) : item === "continueAtJobEnd" ? (
                   // SDS-JOB-83 — Switch for continueAtJobEnd
                   <FieldError key={item} name={item} label={texts.jobItems[item]} errors={errors}>
                     <Switch

@@ -25,22 +25,20 @@ internal static class JobEndpoints
         jobs.MapPut("/{jobId:guid}", UpdateAsync);
         jobs.MapDelete("/{jobId:guid}", DeleteAsync);
         jobs.MapPost("/{jobId:guid}/send", SendAsync);
+        jobs.MapPost("/send-day", SendDayAsync);
         return app;
     }
 
-    // SDS-JOB-23 — Jobs of one planned day, ordinal by job name
+    // SDS-JOB-23 — Jobs of one day, by planned start, then job name
     private static async Task<IResult> ListAsync(string? day, JobDbContext db, CancellationToken cancellationToken)
     {
-        // SDS-JOB-24 — Missing or invalid day is 422 on item day
         if (!JobMapper.TryParseDay(day, out var plannedDay))
         {
-            var errors = new ConfigurationErrors();
-            errors.Add(DayItem, day is null ? JsonItemChecks.Required : JobRequestValidator.DayInvalid);
-            return ConfigurationResults.Unprocessable(errors);
+            return DayInvalid(day);
         }
 
         var jobs = await db.Jobs.AsNoTracking().Where(j => j.PlannedDay == plannedDay).ToListAsync(cancellationToken);
-        jobs.Sort(static (a, b) => string.CompareOrdinal(a.JobName, b.JobName));
+        jobs.Sort(JobSender.ComparePlannedOrder);
         var result = new List<JobDto>(jobs.Count);
         foreach (var job in jobs)
         {
@@ -136,6 +134,26 @@ internal static class JobEndpoints
         var sent = await sender.SendAsync(jobId, cancellationToken);
         // SDS-JOB-31 — 404 for a missing job to send
         return sent is null ? JobNotFound(jobId) : TypedResults.Ok(sent);
+    }
+
+    // SDS-JOB-130 — Send the jobs of one day, 200 with no body
+    private static async Task<IResult> SendDayAsync(string? day, JobSender sender, CancellationToken cancellationToken)
+    {
+        if (!JobMapper.TryParseDay(day, out var plannedDay))
+        {
+            return DayInvalid(day);
+        }
+
+        await sender.SendDayAsync(plannedDay, cancellationToken);
+        return TypedResults.Ok();
+    }
+
+    // SDS-JOB-24 — Missing or invalid day is 422 on item day
+    private static IResult DayInvalid(string? day)
+    {
+        var errors = new ConfigurationErrors();
+        errors.Add(DayItem, day is null ? JsonItemChecks.Required : JobRequestValidator.DayInvalid);
+        return ConfigurationResults.Unprocessable(errors);
     }
 
     /// <summary>The 404 response for a missing job.</summary>

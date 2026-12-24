@@ -3,10 +3,10 @@ title: Production jobs
 level: FDS
 area: JOB
 project: Scada.JobService
-parents: [URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-05, URS-JOB-06, URS-JOB-07]
+parents: [URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-05, URS-JOB-06, URS-JOB-07, URS-JOB-08, URS-JOB-09, URS-JOB-10]
 status: Draft
 owner: "@ivu"
-version: 0.2.0
+version: 0.3.0
 last_updated: 2026-12-24
 ---
 
@@ -24,6 +24,10 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **Send state:** one of Not sent, Sent, or Send failed.
 - **Send:** the user action that sends one job to its device.
 - **Device reply:** the answer of the device to the method call that sends the job data.
+- **Send day:** the user action that sends the jobs of the shown day, as one list per device.
+- **Job list:** the jobs of one device on one day, in planned start order, as the input JobList of the method SendCyclicJobList.
+- **Recipe:** a production dataset stored on the machine (EUROMAP 77).
+- **List element fields:** the fields of a CyclicJobListElementType (OPC 40083 GeneralTypes), in this order: JobName, JobDescription, JobClassification, CustomerName, ProductionDatasetName, ProductionDatasetDescription, Material, ProductName, ProductDescription, JobPriority, PlannedStart, PlannedProductionTime, LatestEnd, NominalParts, NominalBoxParts, ExpectedCycleTime, MouldId, NumCavities.
 
 ## Requirements
 
@@ -40,6 +44,7 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-01.10** A job shall hold a number of cavities, which is a whole number of 0 or more.
 - **FDS-JOB-01.11** When an optional text is not given, the JobService shall store it as empty.
 - **FDS-JOB-01.12** When an optional number is not given, the JobService shall store it as 0.
+- **FDS-JOB-01.13** A job shall hold a planned start time, which is a time of day on its planned day, in minutes (hh:mm), and is required.
 
 ### FDS-JOB-02 Create a job · from URS-JOB-01
 - **FDS-JOB-02.1** When the UI asks to create a job with valid job data, the JobService shall store the job.
@@ -50,12 +55,14 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-02.6** If a number in the job data is below 0 or not a whole number where one is required, then the JobService shall reject the request and name that value.
 - **FDS-JOB-02.7** If the job data lacks the device or the planned day, then the JobService shall reject the request and name the missing value.
 - **FDS-JOB-02.8** If the device of the job is not configured in the ManagementService, then the JobService shall reject the request and say that the device is unknown.
+- **FDS-JOB-02.9** If the job data lacks the planned start time, then the JobService shall reject the request and name the missing planned start time.
+- **FDS-JOB-02.10** If the planned start time is not a time of day in minutes (hh:mm), then the JobService shall reject the request and name the planned start time.
 
 ### FDS-JOB-03 Change a job · from URS-JOB-02
 - **FDS-JOB-03.1** When the UI asks to change a job with valid job data, the JobService shall store the new job data.
 - **FDS-JOB-03.2** When the JobService changes a job, it shall keep the send state of the job as it was.
 - **FDS-JOB-03.3** The JobService shall allow changing a job in each send state.
-- **FDS-JOB-03.4** If the changed job data is not valid, then the JobService shall reject the request, as FDS-JOB-02.4 to 02.8 state, and keep the job as it was.
+- **FDS-JOB-03.4** If the changed job data is not valid, then the JobService shall reject the request, as FDS-JOB-02.4 to 02.10 state, and keep the job as it was.
 - **FDS-JOB-03.5** If the job to change does not exist, then the JobService shall answer the UI that the job does not exist.
 
 ### FDS-JOB-04 Delete a job · from URS-JOB-03
@@ -63,13 +70,14 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-04.2** The JobService shall allow deleting a job in each send state.
 - **FDS-JOB-04.3** If the job to delete does not exist, then the JobService shall answer the UI that the job does not exist.
 
-### FDS-JOB-05 View jobs · from URS-JOB-04, URS-JOB-05
+### FDS-JOB-05 View jobs · from URS-JOB-04, URS-JOB-05, URS-JOB-08
 - **FDS-JOB-05.1** When the UI asks for one job, the JobService shall return its job data and its send state.
 - **FDS-JOB-05.2** When the UI asks for the jobs of a planned day, the JobService shall return all jobs of that day, for all devices.
 - **FDS-JOB-05.3** When the UI asks for the jobs of a planned day, the JobService shall return for each job its job data and its send state.
 - **FDS-JOB-05.4** If the job asked for does not exist, then the JobService shall answer the UI that the job does not exist.
 - **FDS-JOB-05.5** The JobService shall keep the jobs when it restarts.
 - **FDS-JOB-05.6** When the UI asks for the devices, the JobService shall return the id and the name of each device configured in the ManagementService.
+- **FDS-JOB-05.7** When the UI asks for the jobs of a planned day, the JobService shall return them ordered by planned start time, then by job name.
 
 ### FDS-JOB-06 Sending a job · from URS-JOB-06
 - **FDS-JOB-06.1** When the UI asks to send a job, the JobService shall call the method SetCyclicJobData of the JobInPreparation object under the Jobs object of the Interface of the job's device.
@@ -104,7 +112,7 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-08.10** When a send state becomes Sent, the JobService shall drop the earlier reason of a failed send.
 - **FDS-JOB-08.11** When a send state becomes Send failed, the JobService shall drop the earlier time of a successful send.
 
-### FDS-JOB-09 Jobs view · from URS-JOB-04, URS-JOB-05
+### FDS-JOB-09 Jobs view · from URS-JOB-04, URS-JOB-05, URS-JOB-08
 - **FDS-JOB-09.1** The UI shall show the Jobs view in its Jobs tab.
 - **FDS-JOB-09.2** When the Jobs view opens, the UI shall show the jobs of today as a table.
 - **FDS-JOB-09.3** The UI shall show in the Jobs table the columns job name, device, nominal parts, and send state.
@@ -122,6 +130,8 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-09.15** The UI shall show the send state Sent with the time of the send in the local time of the browser.
 - **FDS-JOB-09.16** The UI shall name the time zone in the header of the send state column.
 - **FDS-JOB-09.17** The UI shall show the send state Send failed with its reason.
+- **FDS-JOB-09.18** The UI shall show in the Jobs table a Start column with the planned start time.
+- **FDS-JOB-09.19** The UI shall keep the Jobs table in the order of FDS-JOB-05.7.
 
 ### FDS-JOB-10 Job actions in the UI · from URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-06, URS-JOB-07
 - **FDS-JOB-10.1** The UI shall offer a New job action in the Jobs view.
@@ -141,13 +151,44 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-10.15** If the JobService rejects job data, then the UI shall show the rejection in the form and keep the entered values.
 - **FDS-JOB-10.16** If the UI cannot reach the JobService, then the UI shall show in the Jobs view that the request failed.
 
+### FDS-JOB-11 Send day · from URS-JOB-09
+- **FDS-JOB-11.1** The UI shall offer a Send day action in the Jobs view for the shown day.
+- **FDS-JOB-11.2** When the user chooses Send day, the UI shall ask the JobService to send the jobs of the shown day.
+- **FDS-JOB-11.3** When the user asks to send a day, the JobService shall call SendCyclicJobList of the Jobs object of the Interface once for each device with jobs on that day.
+- **FDS-JOB-11.4** The JobService shall send all jobs of the device on that day as the input JobList, in planned start order.
+- **FDS-JOB-11.5** The JobService shall send each element of the JobList as a CyclicJobListElementType with the List element fields.
+- **FDS-JOB-11.6** The JobService shall map the job fields of a list element as FDS-JOB-06.3 to 06.5 state.
+- **FDS-JOB-11.7** The JobService shall send PlannedStart as a DateTime made from the planned day and the planned start time.
+- **FDS-JOB-11.8** The JobService shall send JobClassification and JobPriority as empty texts.
+- **FDS-JOB-11.9** The JobService shall send PlannedProductionTime as a Duration of 0.
+- **FDS-JOB-11.10** The JobService shall send LatestEnd as the OPC UA null DateTime.
+- **FDS-JOB-11.11** The JobService shall apply the preconditions of FDS-JOB-07 to each device of the day.
+- **FDS-JOB-11.12** If a device fails a precondition, then the JobService shall set Send failed with that reason on all its jobs of the day.
+- **FDS-JOB-11.13** If a device fails a precondition, then the JobService shall still send the jobs of the other devices.
+- **FDS-JOB-11.14** The JobService shall set the send state of each job of a list from the device reply to the list call, by the result rules of FDS-JOB-08.
+- **FDS-JOB-11.15** If the device does not have the method SendCyclicJobList, then the JobService shall set Send failed with "Machine does not support job lists" on all its jobs of the day.
+- **FDS-JOB-11.16** When the JobService sends a day, it shall call no method that starts a job.
+- **FDS-JOB-11.17** While Send day is running, the UI shall show "Sending…" in the Jobs view.
+- **FDS-JOB-11.18** When Send day is done, the UI shall load the Jobs table again.
+
+### FDS-JOB-12 Recipes · from URS-JOB-10
+- **FDS-JOB-12.1** When the UI asks for the recipes of a device, the JobService shall call the method GetProductionDatasetList of the ProductionDatasetLists object under the ProductionDatasetManagement object of the Interface of the device.
+- **FDS-JOB-12.2** The JobService shall call GetProductionDatasetList with NameFilter and MouldId empty.
+- **FDS-JOB-12.3** The JobService shall return the Name and the Description of each ProductionDatasetInformationType element of the reply.
+- **FDS-JOB-12.4** Once a device is chosen in the job form, the UI shall offer the recipes of the device in the Production dataset name field.
+- **FDS-JOB-12.5** The UI shall accept free text in the Production dataset name field.
+- **FDS-JOB-12.6** When the user picks a recipe, the UI shall set the production dataset name and the production dataset description of the job to its Name and Description.
+- **FDS-JOB-12.7** If the recipes cannot be read, then the UI shall show "Recipes not available" at the Production dataset name field.
+- **FDS-JOB-12.8** If the recipes cannot be read, then the UI shall keep accepting free text in the Production dataset name field.
+
 ## Out of scope
 - Enforcing roles — the product has no user accounts yet (URS Q-04).
-- Job lists (SendJobList, SendCyclicJobList, RequestJobList events) — later step.
+- Job lists other than SendCyclicJobList (SendJobList, RequestJobList events) — later step.
+- PlannedStart in the single send — SetCyclicJobData has no such input.
 - StartJob, InterruptJob, FinishJob — later step (URS).
 - Feedback from ActiveJobValues and counters — later step (URS).
 - Events as job progress — later step (URS).
-- Recipes and batches — later step (URS).
+- Batches — later step (URS).
 - Automatic sending — later step (URS).
 - Recurring jobs — later step (URS).
 - More than one material or product per job — owner brief J2.
@@ -163,7 +204,11 @@ Defaults from the owner brief 2026-12-24 are written as lines. @ivu confirms or 
 - **Q-07** @ivu — J7: is a job sent only to a EUROMAP 77 device with a machine description holding at least one Interface, using the first Interface? Default: yes, otherwise Send failed (FDS-JOB-07).
 - **Q-08** @ivu — URS Q-04: which role plans and sends jobs? Default: not enforced, as the product has no user accounts yet.
 - **Q-09** @ivu — What shall the JobService answer when the ManagementService cannot be reached? Default: answer a server error, as for an unreachable broker today. Decide with the other failure cases.
+- **Q-10** @ivu — In which time zone are the planned day and start time turned into the UTC PlannedStart? Default: the time zone of the host the JobService runs on.
+- **Q-11** @ivu — Are JobClassification and JobPriority sent empty, PlannedProductionTime as 0, and LatestEnd as the OPC UA null DateTime in the job list? Default: yes (FDS-JOB-11.8 to 11.10).
+- **Q-12** @ivu — Does SendCyclicJobList replace the job list on the machine, so that sending a day again replaces the earlier list? Default: yes, as the machine defines it, and the JobService sends the full day each time.
 
 ## Changelog
 - 0.1.0 2026-12-24 @ivu — Initial draft from the owner brief of 2026-12-24 (J1 to J7).
 - 0.2.0 2026-12-24 @ivu — Moved to the JobService and the Production UI (ADR-0008).
+- 0.3.0 2026-12-24 @ivu — Planned start time (01.13, 02.9, 02.10, 05.7, 09.18, 09.19), Send day (FDS-JOB-11), Recipes (FDS-JOB-12), Q-10, Q-11.

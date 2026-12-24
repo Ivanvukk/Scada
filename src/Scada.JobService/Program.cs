@@ -18,6 +18,8 @@ builder.Services.AddDbContext<JobDbContext>((services, options) =>
 builder.Services.AddScoped<JobRequestValidator>();
 // SDS-JOB-34 — Job sender per request
 builder.Services.AddScoped<JobSender>();
+// SDS-JOB-145 — Recipe reader per request
+builder.Services.AddScoped<RecipeReader>();
 // SDS-JOB-34 — One call client for the service
 builder.Services.AddSingleton<JobCallClient>();
 // SDS-JOB-34, SDS-JOB-114 — Typed ManagementClient on ManagementService:BaseUrl

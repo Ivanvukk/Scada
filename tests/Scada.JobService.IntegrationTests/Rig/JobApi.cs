@@ -25,10 +25,11 @@ internal static class JobApi
     public static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A valid job with every item set.</summary>
-    public static JsonObject NewJob(Guid deviceId, DateOnly day, string? jobName = null) => new()
+    public static JsonObject NewJob(Guid deviceId, DateOnly day, string? jobName = null, string plannedStart = "08:30") => new()
     {
         ["deviceId"] = deviceId.ToString(),
         ["plannedDay"] = Day(day),
+        ["plannedStart"] = plannedStart,
         ["jobName"] = jobName ?? $"JOB_{Guid.NewGuid():N}",
         ["jobDescription"] = "Housing, black",
         ["customerName"] = "Example Customer",

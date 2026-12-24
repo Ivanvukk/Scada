@@ -15,6 +15,10 @@ internal sealed class Job
     /// <summary>Calendar day the job is planned for.</summary>
     public DateOnly PlannedDay { get; set; }
 
+    /// <summary>Local time of day on <see cref="PlannedDay"/> the job is planned to start, in minutes.</summary>
+    // SDS-JOB-125 — Planned start as local time of day
+    public TimeOnly PlannedStart { get; set; }
+
     /// <summary>Job name, required.</summary>
     public string JobName { get; set; } = string.Empty;
 

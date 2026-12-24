@@ -19,6 +19,12 @@ export const texts = {
   save: "Save",
   cancel: "Cancel",
   refresh: "Refresh",
+  // SDS-JOB-166 — Send day action
+  sendDay: "Send day",
+  // SDS-JOB-149 — Header of the Start column
+  jobStart: "Start",
+  // SDS-JOB-156 — Recipes cannot be read
+  recipesNotAvailable: "Recipes not available",
   // SDS-JOB-81 — Texts of the Jobs tab
   jobList: "Jobs",
   jobNew: "New job",
@@ -27,6 +33,7 @@ export const texts = {
   jobItems: {
     deviceId: "Device",
     plannedDay: "Planned day",
+    plannedStart: "Planned start",
     jobName: "Job name",
     jobDescription: "Job description",
     customerName: "Customer name",
