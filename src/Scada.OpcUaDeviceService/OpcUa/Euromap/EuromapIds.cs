@@ -111,14 +111,46 @@ internal static class EuromapIds
     internal static readonly ExpandedNodeId MonitoredParameterAlarmType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1070");
 
     /// <summary>Profile URI of the OPC 40077 Basic Server Profile.</summary>
-    // SDS-CMP-35 — Facet string of Basic
+    // SDS-CMP-35, SDS-EMAP-145 — Facet URI of Basic
     internal const string BasicFacet = "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/Basic";
 
     /// <summary>Profile URI of the OPC 40077 Jobs Server Facet.</summary>
-    // SDS-CMP-35 — Facet string of Jobs
+    // SDS-CMP-35, SDS-EMAP-145 — Facet URI of Jobs
     internal const string JobsFacet = "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/Jobs";
 
     /// <summary>Profile URI of the OPC 40077 ProductionDatasetManagement Server Facet.</summary>
-    // SDS-CMP-35 — Facet string of ProductionDatasetManagement
+    // SDS-CMP-35, SDS-EMAP-145 — Facet URI of ProductionDatasetManagement
     internal const string ProductionDatasetManagementFacet = "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/ProductionDatasetManagement";
+
+    /// <summary>BrowseName of the Jobs object of an IMM interface.</summary>
+    // SDS-EMAP-148 — Object of the Jobs facet
+    internal static readonly (string? NamespaceUri, string Name) Jobs = (Imm2MesNamespace, "Jobs");
+
+    /// <summary>BrowseName of the ProductionDatasetManagement object of an IMM interface.</summary>
+    // SDS-EMAP-148 — Object of the ProductionDatasetManagement facet
+    internal static readonly (string? NamespaceUri, string Name) ProductionDatasetManagement = (Imm2MesNamespace, "ProductionDatasetManagement");
+
+    /// <summary>RequestJobListEventType of OPC 40083.</summary>
+    // SDS-EMAP-45 — Job list request events
+    internal static readonly ExpandedNodeId RequestJobListEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1027");
+
+    /// <summary>RequestCyclicJobListEventType of OPC 40083.</summary>
+    // SDS-EMAP-45 — Cyclic job list request events
+    internal static readonly ExpandedNodeId RequestCyclicJobListEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1028");
+
+    /// <summary>RequestCyclicJobWriteEventType of OPC 40083.</summary>
+    // SDS-EMAP-45 — Cyclic job write request events
+    internal static readonly ExpandedNodeId RequestCyclicJobWriteEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1025");
+
+    /// <summary>RequestProductionDatasetListEventType of OPC 40083.</summary>
+    // SDS-EMAP-44 — Production dataset list request events
+    internal static readonly ExpandedNodeId RequestProductionDatasetListEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1040");
+
+    /// <summary>RequestProductionDatasetReadEventType of OPC 40083.</summary>
+    // SDS-EMAP-44 — Production dataset read request events
+    internal static readonly ExpandedNodeId RequestProductionDatasetReadEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1006");
+
+    /// <summary>RequestProductionDatasetWriteEventType of OPC 40083.</summary>
+    // SDS-EMAP-44 — Production dataset write request events
+    internal static readonly ExpandedNodeId RequestProductionDatasetWriteEventType = ExpandedNodeId.Parse("nsu=" + GeneralTypesNamespace + ";i=1007");
 }

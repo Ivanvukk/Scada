@@ -414,6 +414,15 @@ public sealed class OpcUaConnectionTests : IAsyncDisposable
             new NamespaceTable(), NullLogger.Instance, Guid.Empty, "IMM_1", () => { });
     }
 
+    [Fact]
+    [Trait("Requirement", "SDS-CMP-227")]
+    public async Task Missing_facet_is_null_without_a_companion_session()
+    {
+        await using var connection = CreateConnection(_factory.Create());
+
+        Assert.Null(((IOpcUaConnection)connection).MissingFacet([Scada.OpcUaDeviceService.OpcUa.Euromap.EuromapIds.Jobs]));
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 1)]

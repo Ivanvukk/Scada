@@ -310,13 +310,17 @@ public enum MethodCallResult
 }
 
 /// <summary>
-/// Why a method call request was rejected. The numbers are the wire values of <c>reason</c>. Value 1 is reserved.
+/// Why a method call request was rejected. The numbers are the wire values of <c>reason</c>.
 /// </summary>
-// SDS-CMP-83, SDS-CMP-86 — Wire numbers, 1 left to FacetMissing
+// SDS-CMP-83, SDS-CMP-86 — Wire numbers of the reject reasons
 public enum MethodCallRejectReason
 {
     /// <summary>The device is not Connected.</summary>
     NotConnected = 0,
+
+    /// <summary>The method needs a facet that the server does not list, or the facets are not read yet.</summary>
+    // SDS-EMAP-100 — FacetMissing 1
+    FacetMissing = 1,
 
     /// <summary>The method path does not resolve on the server.</summary>
     UnknownMethod = 2,

@@ -33,13 +33,15 @@ public sealed class MethodCallContractTests
     [Trait("Requirement", "FDS-CMP-07.11")]
     [Trait("Requirement", "FDS-CMP-07.12")]
     [Trait("Requirement", "SDS-CMP-83")]
+    [Trait("Requirement", "FDS-CMP-10.5")]
     [Trait("Requirement", "SDS-CMP-86")]
-    public void Reject_reasons_have_the_wire_numbers_of_adr_0002_with_1_left_free()
+    [Trait("Requirement", "SDS-EMAP-100")]
+    public void Reject_reasons_have_the_wire_numbers_of_adr_0002()
     {
         Assert.Equal(0, (int)MethodCallRejectReason.NotConnected);
+        Assert.Equal(1, (int)MethodCallRejectReason.FacetMissing);
         Assert.Equal(2, (int)MethodCallRejectReason.UnknownMethod);
         Assert.Equal(3, (int)MethodCallRejectReason.ConversionFailed);
-        Assert.False(Enum.IsDefined((MethodCallRejectReason)1));
     }
 
     [Fact]

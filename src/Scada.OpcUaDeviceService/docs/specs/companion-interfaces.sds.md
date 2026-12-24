@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.17.0
+version: 0.17.1
 last_updated: 2026-12-23
 ---
 
@@ -199,7 +199,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 
 Event store write (ADR-0004, shared library `Scada.EventStore` of [event-history.sds.md](../../../Scada.EventService/docs/specs/event-history.sds.md) SDS-EVT-23)
 
-- **SDS-CMP-177** (FDS-CMP-05.12, 06.6) `OnEventDataNotificationAsync` shall map each event of a requested type to one `EventRecord` and ignore every other event type, such as RefreshStartEventType.
+- **SDS-CMP-177** (FDS-CMP-05.12, 06.6) `OnEventDataNotificationAsync` shall map each event of a requested type, including the event types of each listed facet (SDS-CMP-101), to one `EventRecord` and ignore every other type.
 - **SDS-CMP-178** (FDS-CMP-05.13) The mapping shall set `DeviceId` to `Device.Id`, `Kind` to `EventKind.Device`, `EventId` to the Base64 of the EventId field, and `DeviceTime` to the Time field in UTC.
 - **SDS-CMP-179** (FDS-CMP-05.13) The mapping shall set `EventType` to the `nsu=` string, `EventTypeName` as SDS-CMP-135 states, `Severity`, `Message`, and `SourceName` from the fields, and `ConditionId` to the `nsu=` string of the condition `NodeId` of SDS-CMP-62.
 - **SDS-CMP-180** (FDS-CMP-05.14) `CompanionSession` shall pass received events in arrival order through one unbounded `Channel<T>` to one task that maps them into the `EventQueue`, completing it at session end.
@@ -332,13 +332,13 @@ End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.Integratio
 - **SDS-CMP-99** (FDS-CMP-10.1, 10.5) `MethodCallHandler` shall reply `Rejected` with reason `FacetMissing` before `CallAsync` when `MissingFacet` of SDS-CMP-227 names a facet for the target object.
 - **SDS-CMP-100** (FDS-CMP-10.2) [on hold] `FileTransferHandler` shall reply `Rejected` with reason `FacetMissing` before any call when `CompanionProfile.ProfileFileObject` lies under the object of a facet that the facet set lacks.
 - **SDS-CMP-101** (FDS-CMP-10.3) `EventFilterFactory.Create` shall take the facet set and omit the `OfType` elements of the `EventTypes` of each `ProfileFacet` whose `Uri` the facet set lacks.
-- **SDS-CMP-102** (FDS-CMP-10.4) `OpcUaLog.FacetMissing` [PROPOSED] shall log an entry with `{DeviceName}` and `{Facet}` for each call or event type left out because of a missing facet.
-- **SDS-CMP-224** (FDS-CMP-10.1, 10.3, 10.5) `ProfileFacet(Uri, ObjectName, EventTypes)` [PROPOSED] in `CompanionProfile.cs` shall replace the facet string, with `ObjectName` null for a facet that owns no object.
+- **SDS-CMP-102** (FDS-CMP-10.4) `OpcUaLog.FacetMissing` shall log a Warning with `{DeviceName}` and `{Facet}` once per missing facet that has event types, at the first discovery that finds an Interface.
+- **SDS-CMP-224** (FDS-CMP-10.1, 10.3, 10.5) `ProfileFacet(Uri, ObjectName, EventTypes)` in `CompanionProfile.cs` shall replace the facet string, with `ObjectName` null for a facet that owns no object.
 - **SDS-CMP-252** (FDS-CMP-10.1, 10.3, 10.5) `CompanionProfile.Facets` shall list the `ProfileFacet` values of the profile.
-- **SDS-CMP-225** (FDS-CMP-03.5, 10.1, 10.3) `CompanionSession.Facets` [PROPOSED] shall hold the facet set of the `DiscoveryResult` of the first discovery, written before `AddItems` adds the event items.
-- **SDS-CMP-226** (FDS-CMP-10.1, 10.5) `CompanionSession.MissingFacet` [PROPOSED] shall return the `ProfileFacet` whose `ObjectName` equals the first element of a parsed object path and whose `Uri` `Facets` lacks, otherwise null.
+- **SDS-CMP-225** (FDS-CMP-03.5, 10.1, 10.3) `CompanionSession.Facets` shall hold the facet set of the `DiscoveryResult` of the first discovery, written before `AddItems` adds the event items.
+- **SDS-CMP-226** (FDS-CMP-10.1, 10.5) `CompanionSession.MissingFacet` shall return the `ProfileFacet` that the first element of a parsed object path names and whose `Uri` `Facets` lacks, comparing a plain name (SDS-CMP-24) by `ObjectName` only, otherwise null.
 - **SDS-CMP-254** (FDS-CMP-10.6) If `CompanionSession.Facets` is unset because no discovery has completed, then `MissingFacet` shall treat the facet set as empty, so SDS-CMP-99 rejects a facet method with `FacetMissing`.
-- **SDS-CMP-227** (FDS-CMP-10.1, 10.5) `IOpcUaConnection.MissingFacet` [PROPOSED] shall take the object path elements of SDS-CMP-226, which `OpcUaConnection` forwards to its `CompanionSession`, returning null without one.
+- **SDS-CMP-227** (FDS-CMP-10.1, 10.5) `IOpcUaConnection.MissingFacet` shall take the object path elements of SDS-CMP-226, which `OpcUaConnection` forwards to its `CompanionSession`, returning null without one.
 
 ### Watchdog [on hold]
 
@@ -421,6 +421,7 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 
 ## Changelog
 
+- 0.17.1 2026-12-24 @ivu — Owner decisions: facet event types requested (177), missing-facet log per facet at Warning (102), facet gate matches a plain name by name (226), `[PROPOSED]` dropped on built facet names (102, 224, 225, 226, 227).
 - 0.17.0 2026-12-23 @ivu — Owner decisions: facet read fails discovery (new 253), facet call before facets read rejected (new 254), unconvertible event field left out (238 edited, new 255), Q-07 to Q-11 resolved (226, 233, 236, 239, 241, 243 edited). Line rules: 243 split into 243 and 256, 253 shortened.
 - 0.16.0 2026-12-23 @ivu — Owner decisions 2026-12-23: facets built (99, 101, 102 live, 100 on hold, new 224 to 227), watchdog on hold, 39 built (new 241, 242), event fields (new 228 to 240, 196 and 35 edited), end-to-end test (new 243 to 251), Q-07 to Q-11. Line rules: 224 split into 224 and 252, 247 shortened.
 - 0.15.1 2026-12-23 @ivu — Owner decision 2026-12-23: Q-06 resolved, end-to-end test postponed to the backlog (217, 218 struck), 205 no longer cites Q-06 as open.

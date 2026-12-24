@@ -4,7 +4,7 @@
 CREATE TABLE IF NOT EXISTS events (
     -- SDS-EVT-07 — Database orders records by insert
     sequence bigint GENERATED ALWAYS AS IDENTITY,
-    -- SDS-EVT-41 — NOT NULL except message, source_name, condition_id
+    -- SDS-EVT-41 — NOT NULL except message, source_name, condition_id, fields
     device_id uuid NOT NULL,
     kind smallint NOT NULL,
     event_id text NOT NULL,
@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS events (
     condition_id text,
     -- SDS-EVT-44 — Alarm flag, NOT NULL without a default
     is_alarm boolean NOT NULL,
+    -- SDS-EVT-60 — Event-type-specific fields, nullable without a default
+    fields jsonb,
     -- SDS-EVT-10 — Severity between 1 and 1000, no check on kind
     CONSTRAINT events_severity_check CHECK (severity BETWEEN 1 AND 1000),
     -- SDS-EVT-08 — Unique key including the partition key

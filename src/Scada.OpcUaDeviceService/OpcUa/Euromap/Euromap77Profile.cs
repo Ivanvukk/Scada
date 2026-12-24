@@ -25,8 +25,20 @@ internal static class Euromap77Profile
                 new NestedContainer(EuromapIds.InjectionUnitTemperatureZones, EuromapIds.TemperatureZoneType)),
             new PlaceholderContainer(EuromapIds.PowerUnits, EuromapIds.PowerUnitType, null, null)
         ],
-        // SDS-EMAP-145 — Facet URIs Basic, Jobs, ProductionDatasetManagement
-        [EuromapIds.BasicFacet, EuromapIds.JobsFacet, EuromapIds.ProductionDatasetManagementFacet],
+        // SDS-EMAP-145 — Facets Basic, Jobs, ProductionDatasetManagement
+        [
+            // SDS-EMAP-148 — Basic owns no object
+            new ProfileFacet(EuromapIds.BasicFacet, null, []),
+            // SDS-EMAP-45, SDS-EMAP-148 — Jobs object and job request event types
+            new ProfileFacet(EuromapIds.JobsFacet, EuromapIds.Jobs,
+                [EuromapIds.RequestJobListEventType, EuromapIds.RequestCyclicJobListEventType, EuromapIds.RequestCyclicJobWriteEventType]),
+            // SDS-EMAP-44, SDS-EMAP-148 — ProductionDatasetManagement object and dataset request event types
+            new ProfileFacet(EuromapIds.ProductionDatasetManagementFacet, EuromapIds.ProductionDatasetManagement,
+                [
+                    EuromapIds.RequestProductionDatasetListEventType, EuromapIds.RequestProductionDatasetReadEventType,
+                    EuromapIds.RequestProductionDatasetWriteEventType
+                ])
+        ],
         // SDS-EMAP-154 — Variable list: IMM2MES and GeneralTypes namespaces
         [EuromapIds.Imm2MesNamespace, EuromapIds.GeneralTypesNamespace],
         [

@@ -23,6 +23,8 @@ public sealed class SchemaTests(PostgresFixture postgres)
     [Trait("Requirement", "SDS-EVT-31")]
     [Trait("Requirement", "SDS-EVT-41")]
     [Trait("Requirement", "SDS-EVT-44")]
+    [Trait("Requirement", "FDS-EVT-01.8")]
+    [Trait("Requirement", "SDS-EVT-60")]
     public async Task Script_creates_events_with_the_ADR_columns_and_runs_twice()
     {
         await using var database = await TestDatabase.CreateAsync(postgres, Now);
@@ -47,6 +49,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
             ["source_name", "text", "YES", "", "NO", ""],
             ["condition_id", "text", "YES", "", "NO", ""],
             ["is_alarm", "boolean", "NO", "", "NO", ""],
+            ["fields", "jsonb", "YES", "", "NO", ""],
         ];
         Assert.Equal(expected, columns.ConvertAll(static row => Array.ConvertAll(row, static value => (string)value!)));
     }

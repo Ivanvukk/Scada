@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace Scada.EventStore;
 
@@ -10,12 +12,12 @@ namespace Scada.EventStore;
 // SDS-EVT-29, SDS-EVT-30 — Writer on NpgsqlDataSource, no retry or queue
 public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEventStoreWriter
 {
-    // SDS-EVT-27, SDS-EVT-28, SDS-EVT-46 — One unnest insert in list order, ON CONFLICT DO NOTHING
+    // SDS-EVT-27, SDS-EVT-28, SDS-EVT-46, SDS-EVT-62 — One unnest insert in list order, ON CONFLICT DO NOTHING
     private const string InsertSql = """
-        INSERT INTO events (device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm)
-        SELECT device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm
-        FROM unnest($1::uuid[], $2::smallint[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::smallint[], $8::text[], $9::text[], $10::text[], $11::boolean[])
-            WITH ORDINALITY AS r(device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm, ordinality)
+        INSERT INTO events (device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm, fields)
+        SELECT device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm, fields
+        FROM unnest($1::uuid[], $2::smallint[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::smallint[], $8::text[], $9::text[], $10::text[], $11::boolean[], $12::jsonb[])
+            WITH ORDINALITY AS r(device_id, kind, event_id, event_type, event_type_name, device_time, severity, message, source_name, condition_id, is_alarm, fields, ordinality)
         ORDER BY ordinality
         ON CONFLICT DO NOTHING
         """;
@@ -38,6 +40,7 @@ public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEvent
         var sourceNames = new string?[count];
         var conditionIds = new string?[count];
         var isAlarms = new bool[count];
+        var fields = new string?[count];
         for (var i = 0; i < count; i++)
         {
             var record = records[i];
@@ -45,6 +48,12 @@ public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEvent
             if (record.DeviceTime.Offset != TimeSpan.Zero)
             {
                 throw new ArgumentException($"Record {i} has DeviceTime offset {record.DeviceTime.Offset}, only UTC is accepted.", nameof(records));
+            }
+
+            // SDS-EVT-64 — Reject non-object fields before the database call
+            if (record.Fields is not null && !IsJsonObject(record.Fields))
+            {
+                throw new ArgumentException($"Record {i} has Fields that are not a JSON object.", nameof(records));
             }
 
             deviceIds[i] = record.DeviceId;
@@ -58,6 +67,7 @@ public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEvent
             sourceNames[i] = record.SourceName;
             conditionIds[i] = record.ConditionId;
             isAlarms[i] = record.IsAlarm;
+            fields[i] = record.Fields;
         }
 
         await using var command = dataSource.CreateCommand(InsertSql);
@@ -73,6 +83,23 @@ public sealed class NpgsqlEventStoreWriter(NpgsqlDataSource dataSource) : IEvent
         command.Parameters.Add(new NpgsqlParameter<string?[]> { TypedValue = conditionIds });
         // SDS-EVT-46 — Alarm flag as boolean array
         command.Parameters.Add(new NpgsqlParameter<bool[]> { TypedValue = isAlarms });
+        // SDS-EVT-62 — Fields as jsonb array, null element as SQL NULL
+        command.Parameters.Add(new NpgsqlParameter<string?[]> { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Jsonb, TypedValue = fields });
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether <paramref name="json"/> is valid JSON whose root is an object.</summary>
+    // SDS-EVT-64 — JSON object check
+    private static bool IsJsonObject(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 }

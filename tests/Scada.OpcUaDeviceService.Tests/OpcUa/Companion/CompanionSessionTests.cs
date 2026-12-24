@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Scada.EventStore;
+using Scada.OpcUaDeviceService.Calling;
+using Scada.OpcUaDeviceService.Messaging;
 using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.Tests.Fakes;
@@ -57,6 +59,136 @@ public sealed class CompanionSessionTests
         _moulds = Add(_imm, "IMM_1.Moulds", new QualifiedName(EuromapIds.Moulds.Name, (ushort)_namespaces.GetIndex(EuromapIds.Imm2MesNamespace)),
             ObjectTypeIds.BaseObjectType);
         _mouldsVersion = Add(_moulds, "IMM_1.Moulds.NodeVersion", InterfaceDiscovery.NodeVersion, VariableTypeIds.PropertyType);
+        _requestJobList = EventType(EuromapIds.RequestJobListEventType, ObjectTypeIds.BaseEventType, "RequestJobListEventType");
+        // Every facet of the profile, so the facet set leaves nothing out unless a test says so.
+        ServerProfiles(EuromapIds.BasicFacet, EuromapIds.JobsFacet, EuromapIds.ProductionDatasetManagementFacet);
+    }
+
+    private readonly NodeId _requestJobList;
+
+    private void ServerProfiles(params string[] profiles)
+        => _attributes.Values[VariableIds.Server_ServerCapabilities_ServerProfileArray] = new DataValue(Variant.From((ArrayOf<string>)profiles));
+
+    private static readonly IReadOnlyList<(string? NamespaceUri, string Name)> JobsPath = [EuromapIds.Jobs, (EuromapIds.Imm2MesNamespace, "ActiveJob")];
+
+    private NodeId[] EventItemOfTypes()
+    {
+        var (_, options) = Assert.Single(_subscription.Added, a => a.Name == InterfaceEventItem);
+        return Assert.IsType<EventFilter>(options.Filter).WhereClause.Elements.Span.ToArray()
+            .Where(e => e.FilterOperator == FilterOperator.OfType)
+            .Select(e => e.FilterOperands.Span[0].TryGetValue(out LiteralOperand? literal) && literal!.Value.TryGetValue(out NodeId id) ? id : NodeId.Null)
+            .ToArray();
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-03.5")]
+    [Trait("Requirement", "SDS-CMP-225")]
+    public async Task Facet_set_of_the_first_discovery_is_held_by_the_session()
+    {
+        ServerProfiles(EuromapIds.BasicFacet, EuromapIds.JobsFacet);
+        var session = NewSession();
+        Assert.Null(session.Facets);
+
+        await Start(session);
+
+        Assert.Equal(new HashSet<string> { EuromapIds.BasicFacet, EuromapIds.JobsFacet }, session.Facets);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.3")]
+    [Trait("Requirement", "FDS-CMP-10.4")]
+    [Trait("Requirement", "SDS-CMP-101")]
+    [Trait("Requirement", "SDS-CMP-102")]
+    [Trait("Requirement", "SDS-CMP-225")]
+    public async Task Event_types_of_a_missing_facet_are_not_subscribed_and_the_facet_is_logged_naming_the_device()
+    {
+        ServerProfiles(EuromapIds.BasicFacet, EuromapIds.ProductionDatasetManagementFacet);
+
+        await Start(NewSession());
+
+        var ofTypes = EventItemOfTypes();
+        Assert.DoesNotContain(_requestJobList, ofTypes);
+        Assert.Contains(ExpandedNodeId.ToNodeId(EuromapIds.RequestProductionDatasetReadEventType, _namespaces), ofTypes);
+        var entry = Assert.Single(_log.Entries, e => e.Message.Contains(EuromapIds.JobsFacet, StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("IMM_1", entry.Message);
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains(EuromapIds.ProductionDatasetManagementFacet, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.3")]
+    [Trait("Requirement", "FDS-EMAP-05.12")]
+    [Trait("Requirement", "SDS-CMP-101")]
+    [Trait("Requirement", "SDS-CMP-177")]
+    public async Task Event_of_a_listed_facet_event_type_is_queued()
+    {
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_requestJobList));
+
+        Assert.Equal("RequestJobListEventType", Assert.Single(_events).EventTypeName);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.3")]
+    [Trait("Requirement", "SDS-CMP-101")]
+    [Trait("Requirement", "SDS-CMP-177")]
+    public async Task Event_of_a_missing_facet_event_type_is_ignored()
+    {
+        ServerProfiles(EuromapIds.BasicFacet);
+        var session = NewSession();
+        await Start(session);
+
+        await session.OnEvent(InterfaceEventItem, Fields(_requestJobList));
+
+        Assert.Empty(_events);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.6")]
+    [Trait("Requirement", "SDS-CMP-254")]
+    public void Facet_method_before_any_completed_discovery_needs_a_missing_facet()
+    {
+        var session = NewSession();
+
+        Assert.Equal(EuromapIds.JobsFacet, session.MissingFacet(JobsPath)?.Uri);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.1")]
+    [Trait("Requirement", "FDS-CMP-10.5")]
+    [Trait("Requirement", "SDS-CMP-226")]
+    public async Task Missing_facet_is_the_one_owning_the_first_object_that_the_server_does_not_list()
+    {
+        ServerProfiles(EuromapIds.BasicFacet, EuromapIds.ProductionDatasetManagementFacet);
+        var session = NewSession();
+        await Start(session);
+
+        Assert.Equal(EuromapIds.JobsFacet, session.MissingFacet(JobsPath)?.Uri);
+        Assert.Null(session.MissingFacet([EuromapIds.ProductionDatasetManagement]));
+        Assert.Null(session.MissingFacet([EuromapIds.MachineInformation]));
+        Assert.Null(session.MissingFacet([]));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.5")]
+    [Trait("Requirement", "SDS-CMP-226")]
+    public async Task Plain_name_request_to_a_missing_facet_object_is_rejected_FacetMissing()
+    {
+        ServerProfiles(EuromapIds.BasicFacet, EuromapIds.ProductionDatasetManagementFacet);
+        var session = NewSession();
+        await Start(session);
+        var server = new FakeMethodSession();
+        var request = new MethodCallRequest("IMM_1", "Jobs", "StartJob", [], DateTime.UtcNow);
+
+        var reply = await MethodCallHandler.CallAsync(server.Views, server.Attributes, server, server.NamespaceUris, server.Converter, request,
+            session.MissingFacet, CancellationToken.None);
+
+        Assert.Equal(EuromapIds.JobsFacet, session.MissingFacet([(null, EuromapIds.Jobs.Name)])?.Uri);
+        Assert.Equal(MethodCallResult.Rejected, reply.Result);
+        Assert.Equal(MethodCallRejectReason.FacetMissing, reply.Reason);
+        Assert.Empty(server.Calls);
     }
 
     private string EventItem => "companion/ModelChange/" + _imm;

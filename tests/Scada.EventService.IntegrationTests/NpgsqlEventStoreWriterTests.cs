@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Npgsql;
 using Scada.EventService.IntegrationTests.Rig;
 using Scada.EventStore;
@@ -62,6 +63,50 @@ public sealed class NpgsqlEventStoreWriterTests(PostgresFixture postgres)
 
         var rows = await database.QueryAsync("SELECT event_id, is_alarm FROM events ORDER BY sequence");
         Assert.Equal<object?[]>([["evt-alarm", true], ["evt-plain", false]], rows);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EVT-01.8")]
+    [Trait("Requirement", "SDS-EVT-41")]
+    [Trait("Requirement", "SDS-EVT-60")]
+    [Trait("Requirement", "SDS-EVT-61")]
+    [Trait("Requirement", "SDS-EVT-62")]
+    [Trait("Requirement", "SDS-EVT-63")]
+    public async Task Fields_are_kept_as_written_and_absent_fields_as_null()
+    {
+        await using var database = await TestDatabase.CreateAsync(postgres, Now);
+        var deviceId = Guid.NewGuid();
+        const string written = """{"HelpText":"Check heater zone 3","Status":2,"Classification":{"Code":7}}""";
+        var withFields = Records.Event(deviceId, Now, "evt-fields") with { Fields = written };
+        var withoutFields = Records.Event(deviceId, Now, "evt-plain");
+
+        await database.Writer().WriteAsync([withFields, withoutFields], CancellationToken.None);
+
+        var rows = await database.QueryAsync("SELECT event_id, fields::text FROM events ORDER BY sequence");
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("evt-fields", rows[0][0]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(written), JsonNode.Parse((string)rows[0][1]!)));
+        Assert.Equal<object?[]>(["evt-plain", null], rows[1]);
+    }
+
+    [Theory]
+    [InlineData("""[{"Status":2}]""")]
+    [InlineData("\"Check heater\"")]
+    [InlineData("""{"Status":""")]
+    [Trait("Requirement", "FDS-EVT-01.8")]
+    [Trait("Requirement", "SDS-EVT-64")]
+    [Trait("Requirement", "SDS-EVT-65")]
+    public async Task Fields_that_are_not_a_JSON_object_are_rejected_and_nothing_is_written(string fields)
+    {
+        await using var database = await TestDatabase.CreateAsync(postgres, Now);
+        var deviceId = Guid.NewGuid();
+        var valid = Records.Event(deviceId, Now, "evt-valid");
+        var invalid = Records.Event(deviceId, Now, "evt-invalid") with { Fields = fields };
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => database.Writer().WriteAsync([valid, invalid], CancellationToken.None));
+
+        Assert.Equal("records", error.ParamName);
+        Assert.Empty(await database.QueryAsync("SELECT 1 FROM events"));
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Opc.Ua;
 using Scada.Domain.Devices;
 using Scada.Domain.Tags;
 using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 
 namespace Scada.OpcUaDeviceService.Tests.Fakes;
 
@@ -42,6 +43,18 @@ internal sealed class FakeOpcUaConnection : IOpcUaConnection
 
     /// <summary>Session handed to the method call path. Null by default, as before a connect.</summary>
     public Opc.Ua.Client.ISession? Session { get; set; }
+
+    /// <summary>Facet that <see cref="IOpcUaConnection.MissingFacet"/> returns for any object path. Null by default.</summary>
+    public ProfileFacet? Missing { get; set; }
+
+    /// <summary>Object paths handed to <see cref="IOpcUaConnection.MissingFacet"/>.</summary>
+    public ConcurrentQueue<IReadOnlyList<(string? NamespaceUri, string Name)>> FacetQueries { get; } = new();
+
+    ProfileFacet? IOpcUaConnection.MissingFacet(IReadOnlyList<(string? NamespaceUri, string Name)> objectPath)
+    {
+        FacetQueries.Enqueue(objectPath);
+        return objectPath.Count == 0 ? null : Missing;
+    }
 
     /// <summary>Every write sent to the server, in call order.</summary>
     public ConcurrentQueue<(Tag Tag, Variant Value)> Writes { get; } = new();

@@ -33,6 +33,10 @@ internal sealed class CompanionSession
     private readonly Channel<QueuedEvent> _events = Channel.CreateUnbounded<QueuedEvent>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _eventReader;
     private readonly InterfaceDiscovery _discovery;
+    // SDS-CMP-254 — Empty facet set before the first discovery completes
+    private static readonly IReadOnlySet<string> NoFacets = new HashSet<string>();
+    // SDS-CMP-225 — Facet set of the first discovery, null until it completes
+    private IReadOnlySet<string>? _facets;
     private readonly Func<DiscoveryResult, CancellationToken, ValueTask> _publish;
     private readonly Func<EventRecord, CancellationToken, ValueTask> _publishEvent;
     // SDS-CMP-201 — Alarm change records go to a delegate
@@ -98,6 +102,38 @@ internal sealed class CompanionSession
     /// <summary>The companion profile of the device.</summary>
     // SDS-CMP-04 — Profile the session's discovery uses
     internal CompanionProfile Profile { get; }
+
+    /// <summary>The facet set of the first discovery of the session, or <c>null</c> before it has completed.</summary>
+    // SDS-CMP-225 — Facet set of the first discovery
+    internal IReadOnlySet<string>? Facets => Volatile.Read(ref _facets);
+
+    /// <summary>
+    /// Finds the facet that owns the first object of an object path and that the server does not list.
+    /// </summary>
+    /// <param name="objectPath">Parsed object path below an Interface.</param>
+    /// <returns>The missing facet, or <c>null</c> when the object needs no facet or the server lists it.</returns>
+    // SDS-CMP-226 — Missing facet of the first object path element
+    internal ProfileFacet? MissingFacet(IReadOnlyList<(string? NamespaceUri, string Name)> objectPath)
+    {
+        if (objectPath.Count == 0)
+        {
+            return null;
+        }
+
+        // SDS-CMP-254 — No discovery completed: facet set treated as empty
+        var facets = Facets ?? NoFacets;
+        foreach (var facet in Profile.Facets)
+        {
+            var first = objectPath[0];
+            var named = first.NamespaceUri is null ? facet.ObjectName?.Name == first.Name : facet.ObjectName == first;
+            if (named && !facets.Contains(facet.Uri))
+            {
+                return facet;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>The event reader, which completes once <see cref="End"/> has run and the queued events are drained.</summary>
     internal Task EventReader => _eventReader;
@@ -298,6 +334,8 @@ internal sealed class CompanionSession
         {
             if (subscription is not null)
             {
+                // SDS-CMP-225 — Facet set written before the event items are added
+                Volatile.Write(ref _facets, result.Facets);
                 AddItems(subscription, result);
             }
             else
@@ -333,6 +371,7 @@ internal sealed class CompanionSession
     // SDS-CMP-36, SDS-CMP-37, SDS-CMP-130 — Model change, NodeVersion, and event items per Interface
     private void AddItems(ISubscription subscription, DiscoveryResult result)
     {
+        LogMissingFacetEventTypes(result);
         foreach (var info in result.Interfaces)
         {
             var watch = new InterfaceWatch { ContainerNodes = info.ContainerNodes };
@@ -365,7 +404,7 @@ internal sealed class CompanionSession
                 }
             }
 
-            AddEventItem(subscription, info);
+            AddEventItem(subscription, info, result.Facets);
         }
 
         // SDS-CMP-69, SDS-CMP-136 — Items may be applied before the last add
@@ -373,11 +412,29 @@ internal sealed class CompanionSession
         CheckEventItems();
     }
 
+    // SDS-CMP-102 — Each facet whose event types are left out
+    private void LogMissingFacetEventTypes(DiscoveryResult result)
+    {
+        if (result.Interfaces.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var facet in Profile.Facets)
+        {
+            if (facet.EventTypes.Count > 0 && !result.Facets.Contains(facet.Uri))
+            {
+                OpcUaLog.FacetMissing(_logger, _deviceName, facet.Uri);
+            }
+        }
+    }
+
     // SDS-CMP-58, SDS-CMP-67 — One event item per Interface on this session's subscription
-    private void AddEventItem(ISubscription subscription, InterfaceInfo info)
+    private void AddEventItem(ISubscription subscription, InterfaceInfo info, IReadOnlySet<string> facets)
     {
         var itemName = "companion/Events/" + info.NodeId;
-        var filter = EventFilterFactory.Create(Profile, _namespaceUris);
+        // SDS-CMP-101 — Facet set of the first discovery
+        var filter = EventFilterFactory.Create(Profile, facets, _namespaceUris);
         if (subscription.TryAddMonitoredItem(itemName, info.NodeId,
             options => options with { AttributeId = Attributes.EventNotifier, Filter = filter }, out _))
         {
@@ -493,7 +550,8 @@ internal sealed class CompanionSession
     // SDS-CMP-177, SDS-CMP-135 — A profile event type or one of its subtypes
     private async ValueTask<bool> IsRequestedAsync(NodeId eventType, CancellationToken cancellationToken)
     {
-        foreach (var requested in Profile.EventTypes)
+        // SDS-CMP-177, SDS-CMP-101 — Event types of the listed facets are requested too
+        foreach (var requested in EventFilterFactory.RequestedEventTypes(Profile, Facets ?? NoFacets))
         {
             var requestedId = ExpandedNodeId.ToNodeId(requested, _namespaceUris);
             if (!requestedId.IsNull && await _nodeCache.IsTypeOfAsync(eventType, requestedId, cancellationToken))

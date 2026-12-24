@@ -18,7 +18,47 @@ public sealed class EventFilterFactoryTests
         _namespaces.GetIndexOrAppend(EuromapIds.GeneralTypesNamespace);
     }
 
-    private EventFilter Create() => EventFilterFactory.Create(Euromap77Profile.Instance, _namespaces);
+    private EventFilter Create() => EventFilterFactory.Create(Euromap77Profile.Instance, new HashSet<string>(), _namespaces);
+
+    private NodeId[] OfTypes(IReadOnlySet<string> facets) => EventFilterFactory.Create(Euromap77Profile.Instance, facets, _namespaces)
+        .WhereClause.Elements.Span.ToArray().Where(e => e.FilterOperator == FilterOperator.OfType).Select(OfTypeOperand).ToArray();
+
+    private NodeId Id(ExpandedNodeId id) => ExpandedNodeId.ToNodeId(id, _namespaces);
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.3")]
+    [Trait("Requirement", "FDS-EMAP-05.11")]
+    [Trait("Requirement", "FDS-EMAP-05.12")]
+    [Trait("Requirement", "SDS-CMP-101")]
+    [Trait("Requirement", "SDS-EMAP-44")]
+    [Trait("Requirement", "SDS-EMAP-45")]
+    public void Listed_facets_add_the_OfType_elements_of_their_event_types()
+    {
+        var ofTypes = OfTypes(new HashSet<string> { EuromapIds.BasicFacet, EuromapIds.JobsFacet, EuromapIds.ProductionDatasetManagementFacet });
+
+        NodeId[] facetTypes =
+        [
+            Id(EuromapIds.RequestJobListEventType), Id(EuromapIds.RequestCyclicJobListEventType), Id(EuromapIds.RequestCyclicJobWriteEventType),
+            Id(EuromapIds.RequestProductionDatasetListEventType), Id(EuromapIds.RequestProductionDatasetReadEventType),
+            Id(EuromapIds.RequestProductionDatasetWriteEventType)
+        ];
+        Assert.All(facetTypes, t => Assert.Contains(t, ofTypes));
+        Assert.Equal(Euromap77Profile.Instance.EventTypes.Count + facetTypes.Length, ofTypes.Length);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.3")]
+    [Trait("Requirement", "SDS-CMP-101")]
+    public void Event_types_of_a_facet_the_server_lacks_are_left_out_of_the_filter()
+    {
+        var ofTypes = OfTypes(new HashSet<string> { EuromapIds.BasicFacet, EuromapIds.ProductionDatasetManagementFacet });
+
+        Assert.DoesNotContain(Id(EuromapIds.RequestJobListEventType), ofTypes);
+        Assert.DoesNotContain(Id(EuromapIds.RequestCyclicJobListEventType), ofTypes);
+        Assert.DoesNotContain(Id(EuromapIds.RequestCyclicJobWriteEventType), ofTypes);
+        Assert.Contains(Id(EuromapIds.RequestProductionDatasetReadEventType), ofTypes);
+        Assert.All(Euromap77Profile.Instance.EventTypes, t => Assert.Contains(Id(t), ofTypes));
+    }
 
     [Fact]
     [Trait("Requirement", "FDS-CMP-05.2")]

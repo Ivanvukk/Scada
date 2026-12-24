@@ -87,6 +87,11 @@ internal sealed class OpcUaConnection(
     /// </summary>
     internal CompanionSession? CompanionSession => _companionSession;
 
+    /// <inheritdoc />
+    // SDS-CMP-227 — Forwarded to the companion session, null without one
+    ProfileFacet? IOpcUaConnection.MissingFacet(IReadOnlyList<(string? NamespaceUri, string Name)> objectPath)
+        => Volatile.Read(ref _companionSession)?.MissingFacet(objectPath);
+
     private string DeviceName => _device?.Name ?? string.Empty;
 
     private string EndpointUrl => _settings?.EndpointUrl ?? string.Empty;

@@ -98,8 +98,35 @@ public sealed class Euromap77ProfileTests
                 "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/Jobs",
                 "http://opcfoundation.org/UA-Profile/PlasticsRubber/IMM2MES/Server/ProductionDatasetManagement"
             ],
-            Profile.Facets);
+            Profile.Facets.Select(f => f.Uri));
     }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-07.15")]
+    [Trait("Requirement", "SDS-EMAP-148")]
+    public void Jobs_and_ProductionDatasetManagement_facets_own_their_objects_and_Basic_none()
+    {
+        Assert.Null(Facet(EuromapIds.BasicFacet).ObjectName);
+        Assert.Equal(("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/", "Jobs"), Facet(EuromapIds.JobsFacet).ObjectName);
+        Assert.Equal(("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/", "ProductionDatasetManagement"),
+            Facet(EuromapIds.ProductionDatasetManagementFacet).ObjectName);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-EMAP-05.11")]
+    [Trait("Requirement", "FDS-EMAP-05.12")]
+    [Trait("Requirement", "SDS-EMAP-44")]
+    [Trait("Requirement", "SDS-EMAP-45")]
+    public void Request_event_types_of_OPC_40083_belong_to_the_Jobs_and_ProductionDatasetManagement_facets()
+    {
+        const string generalTypes = "nsu=http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/;i=";
+        Assert.Equal(new[] { 1027, 1028, 1025 }.Select(i => ExpandedNodeId.Parse(generalTypes + i)), Facet(EuromapIds.JobsFacet).EventTypes);
+        Assert.Equal(new[] { 1040, 1006, 1007 }.Select(i => ExpandedNodeId.Parse(generalTypes + i)),
+            Facet(EuromapIds.ProductionDatasetManagementFacet).EventTypes);
+        Assert.Empty(Facet(EuromapIds.BasicFacet).EventTypes);
+    }
+
+    private static ProfileFacet Facet(string uri) => Profile.Facets.Single(f => f.Uri == uri);
 
     [Fact]
     [Trait("Requirement", "FDS-EMAP-05.16")]

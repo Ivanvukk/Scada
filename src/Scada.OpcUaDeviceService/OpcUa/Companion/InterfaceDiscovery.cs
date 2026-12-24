@@ -389,17 +389,18 @@ internal sealed class InterfaceDiscovery(
     {
         var listed = new HashSet<string>(StringComparer.Ordinal);
         var values = await ReadValuesAsync([VariableIds.Server_ServerCapabilities_ServerProfileArray], cancellationToken);
+        // SDS-CMP-253 — Bad or invalid ServerProfileArray fails the discovery
         if (values[0] is not { } value || !StatusCode.IsGood(value.StatusCode) || !value.WrappedValue.TryGetValue(out ArrayOf<string> profiles))
         {
-            return listed;
+            throw new InvalidOperationException($"ServerProfileArray of device {deviceName} is Bad or not a list of strings.");
         }
 
         var span = profiles.Span;
         foreach (var facet in profile.Facets)
         {
-            if (span.Contains(facet))
+            if (span.Contains(facet.Uri))
             {
-                listed.Add(facet);
+                listed.Add(facet.Uri);
             }
         }
 

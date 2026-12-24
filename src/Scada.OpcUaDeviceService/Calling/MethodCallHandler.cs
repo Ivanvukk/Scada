@@ -5,6 +5,8 @@ using Scada.Domain.Devices;
 using Scada.OpcUaDeviceService.Diagnostics;
 using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.Messaging;
+using Scada.OpcUaDeviceService.OpcUa;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
 using Scada.OpcUaDeviceService.OpcUa.Nodes;
 using Scada.OpcUaDeviceService.Processing;
 
@@ -35,23 +37,25 @@ public sealed class MethodCallHandler(OpcUaDeviceWorker worker, TimeProvider tim
         call.SetCutoff(timeProvider.CreateTimer(OnCutoff, call, CallCutoff, Timeout.InfiniteTimeSpan));
 
         // SDS-CMP-81 — Device not Connected
-        if (worker.State != DeviceState.Connected || worker.Connection?.Session is not { } session)
+        if (worker.State != DeviceState.Connected || worker.Connection is not { } connection || connection.Session is not { } session)
         {
             Reply(call, Rejected(MethodCallRejectReason.NotConnected));
             return;
         }
 
-        _ = HandleAsync(session, request, call, _stopping.Token);
+        _ = HandleAsync(connection, session, request, call, _stopping.Token);
     }
 
-    private async Task HandleAsync(ISession session, MethodCallRequest request, ReplyOnce<MethodCallResponse> call, CancellationToken cancellationToken)
+    private async Task HandleAsync(IOpcUaConnection connection, ISession session, MethodCallRequest request, ReplyOnce<MethodCallResponse> call,
+        CancellationToken cancellationToken)
     {
         MethodCallResponse response;
         // SDS-OPC-141 — A failed call is logged, the cutoff replies
         try
         {
             var converter = new ArgumentConverter(session.Factory, session.TypeTree, session.NamespaceUris);
-            response = await CallAsync(session, session, session, session.NamespaceUris, converter, request, cancellationToken);
+            response = await CallAsync(session, session, session, session.NamespaceUris, converter, request,
+                objectPath => MissingFacet(connection, objectPath), cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -76,6 +80,18 @@ public sealed class MethodCallHandler(OpcUaDeviceWorker worker, TimeProvider tim
         {
             OpcUaLog.LateCallResult(logger, worker.DeviceName ?? string.Empty, request.InterfaceName, request.ObjectPath ?? string.Empty, request.MethodName, new StatusCode(statusCode));
         }
+    }
+
+    // SDS-CMP-99, SDS-CMP-102 — Missing facet of the session, logged
+    private ProfileFacet? MissingFacet(IOpcUaConnection connection, IReadOnlyList<(string? NamespaceUri, string Name)> objectPath)
+    {
+        var facet = connection.MissingFacet(objectPath);
+        if (facet is not null)
+        {
+            OpcUaLog.FacetMissing(logger, worker.DeviceName ?? string.Empty, facet.Uri);
+        }
+
+        return facet;
     }
 
     private static void Reply(ReplyOnce<MethodCallResponse> call, MethodCallResponse response)
@@ -105,12 +121,13 @@ public sealed class MethodCallHandler(OpcUaDeviceWorker worker, TimeProvider tim
     /// <param name="namespaceUris">Namespace table of the session.</param>
     /// <param name="converter">Input argument converter of the session.</param>
     /// <param name="request">Method call request.</param>
+    /// <param name="missingFacet">Returns the missing facet of a parsed object path, or <c>null</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The reply with the server result or the rejection.</returns>
     // SDS-CMP-72 — Method call from the browse path resolution
     internal static async Task<MethodCallResponse> CallAsync(IViewServiceSetClientMethods views, IAttributeServiceSetClientMethods attributes,
         IMethodServiceSetClientMethods methods, NamespaceTable namespaceUris, ArgumentConverter converter, MethodCallRequest request,
-        CancellationToken cancellationToken)
+        Func<IReadOnlyList<(string? NamespaceUri, string Name)>, ProfileFacet?> missingFacet, CancellationToken cancellationToken)
     {
         string interfaceName;
         IReadOnlyList<(string? NamespaceUri, string Name)> elements;
@@ -126,6 +143,12 @@ public sealed class MethodCallHandler(OpcUaDeviceWorker worker, TimeProvider tim
         }
 
         var objectElements = elements.Take(elements.Count - 1).ToList();
+        // SDS-CMP-99 — Missing facet rejected with FacetMissing, no call
+        if (missingFacet(objectElements) is not null)
+        {
+            return Rejected(MethodCallRejectReason.FacetMissing);
+        }
+
         var objectId = await NodeReader.ResolveBrowsePathAsync(views, namespaceUris, interfaceName, objectElements, cancellationToken);
         var methodId = await NodeReader.ResolveBrowsePathAsync(views, namespaceUris, interfaceName, elements, cancellationToken);
         // SDS-CMP-84 — Unresolved method path rejected with UnknownMethod, no call

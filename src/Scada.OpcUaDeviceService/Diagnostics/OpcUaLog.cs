@@ -389,4 +389,15 @@ internal static partial class OpcUaLog
     [LoggerMessage(EventId = 37, Level = LogLevel.Warning,
         Message = "Writing alarm change records of device {DeviceName} into the alarm store failed, retrying")]
     public static partial void AlarmStoreWriteFailed(ILogger logger, Exception exception, string deviceName);
+
+    /// <summary>
+    /// Logs a method call or the event types of a facet left out because the server does not list the facet.
+    /// </summary>
+    /// <param name="logger">Logger to write to.</param>
+    /// <param name="deviceName">Name of the served device.</param>
+    /// <param name="facet">Profile URI of the missing facet.</param>
+    // SDS-CMP-102 — Call or event types left out for a missing facet
+    [LoggerMessage(EventId = 38, Level = LogLevel.Warning,
+        Message = "Device {DeviceName} does not list facet {Facet}, its method call or event types are left out")]
+    public static partial void FacetMissing(ILogger logger, string deviceName, string facet);
 }

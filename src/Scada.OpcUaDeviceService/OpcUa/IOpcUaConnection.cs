@@ -32,6 +32,14 @@ public interface IOpcUaConnection : IOpcUaTagWriter, IAsyncDisposable
     Opc.Ua.Client.ISession? Session { get; }
 
     /// <summary>
+    /// Finds the facet that owns the first object of an object path and that the server of the session does not list.
+    /// </summary>
+    /// <param name="objectPath">Parsed object path below an Interface.</param>
+    /// <returns>The missing facet, or <c>null</c> when the object needs none, the server lists it, or there is no companion session.</returns>
+    // SDS-CMP-227 — Missing facet of the companion session
+    internal Companion.ProfileFacet? MissingFacet(IReadOnlyList<(string? NamespaceUri, string Name)> objectPath);
+
+    /// <summary>
     /// Connects to the server and subscribes to the given tags.
     /// </summary>
     /// <param name="device">Device to connect to.</param>

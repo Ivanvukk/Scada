@@ -48,6 +48,9 @@ public sealed class InterfaceDiscoveryTests
         {
             _types.AddSubtype(type, ObjectTypeIds.BaseObjectType);
         }
+
+        // A server without a facet of the profile, so a discovery does not fail on ServerProfileArray.
+        ServerProfiles();
     }
 
     private InterfaceDiscovery Discovery()
@@ -342,14 +345,26 @@ public sealed class InterfaceDiscoveryTests
         Assert.Contains(_attributes.Reads, r => r.NodeId == VariableIds.Server_ServerCapabilities_ServerProfileArray && r.AttributeId == Attributes.Value);
     }
 
-    [Fact]
-    [Trait("Requirement", "FDS-CMP-03.5")]
-    [Trait("Requirement", "SDS-CMP-35")]
-    public async Task Unreadable_ServerProfileArray_sets_no_facet()
+    public static TheoryData<DataValue> InvalidServerProfileArrays => new()
     {
-        var result = await Discovery().DiscoverAsync(CancellationToken.None);
+        DataValue.FromStatusCode(StatusCodes.BadNodeIdUnknown),
+        new DataValue(Variant.From((ArrayOf<string>)new[] { EuromapIds.BasicFacet }), StatusCodes.BadOutOfService),
+        new DataValue(Variant.From(EuromapIds.BasicFacet)),
+        new DataValue(Variant.From((ArrayOf<int>)new[] { 1, 2 })),
+        new DataValue(Variant.Null)
+    };
 
-        Assert.Empty(result.Facets);
+    [Theory]
+    [Trait("Requirement", "FDS-CMP-03.22")]
+    [Trait("Requirement", "SDS-CMP-253")]
+    [MemberData(nameof(InvalidServerProfileArrays))]
+    public async Task Bad_or_invalid_ServerProfileArray_fails_the_discovery_naming_the_device(DataValue value)
+    {
+        _attributes.Values[VariableIds.Server_ServerCapabilities_ServerProfileArray] = value;
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Discovery().DiscoverAsync(CancellationToken.None));
+
+        Assert.Contains("IMM_1", failure.Message);
     }
 
     [Fact]

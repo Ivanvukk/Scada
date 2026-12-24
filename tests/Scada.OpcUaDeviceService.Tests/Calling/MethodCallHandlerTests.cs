@@ -13,6 +13,8 @@ using Scada.OpcUaDeviceService.Calling;
 using Scada.OpcUaDeviceService.Configuration;
 using Scada.OpcUaDeviceService.Hosting;
 using Scada.OpcUaDeviceService.Messaging;
+using Scada.OpcUaDeviceService.OpcUa.Companion;
+using Scada.OpcUaDeviceService.OpcUa.Euromap;
 using Scada.OpcUaDeviceService.OpcUa.Security;
 using Scada.OpcUaDeviceService.Processing;
 using Scada.OpcUaDeviceService.Tests.Fakes;
@@ -76,7 +78,7 @@ public sealed class MethodCallHandlerTests : IAsyncDisposable
 
     private Task<MethodCallResponse> CallAsync(MethodCallRequest request)
         => MethodCallHandler.CallAsync(_server.Views, _server.Attributes, _server, _server.NamespaceUris, _server.Converter, request,
-            CancellationToken.None);
+            _ => null, CancellationToken.None);
 
     [Fact]
     [Trait("Requirement", "FDS-CMP-07.1")]
@@ -198,6 +200,79 @@ public sealed class MethodCallHandlerTests : IAsyncDisposable
         Assert.Null(reply.StatusCode);
         Assert.Null(reply.Outputs);
         Assert.Empty(_server.Calls);
+    }
+
+    private static readonly ProfileFacet JobsFacet = Euromap77Profile.Instance.Facets.Single(f => f.Uri == EuromapIds.JobsFacet);
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.1")]
+    [Trait("Requirement", "FDS-CMP-10.5")]
+    [Trait("Requirement", "SDS-CMP-99")]
+    public async Task Method_of_a_missing_facet_is_rejected_FacetMissing_without_a_call()
+    {
+        var asked = new List<IReadOnlyList<(string? NamespaceUri, string Name)>>();
+
+        var reply = await MethodCallHandler.CallAsync(_server.Views, _server.Attributes, _server, _server.NamespaceUris, _server.Converter,
+            Request("Jobs", "StartJob"), objectPath =>
+            {
+                asked.Add(objectPath);
+                return JobsFacet;
+            }, CancellationToken.None);
+
+        Assert.Equal(MethodCallResult.Rejected, reply.Result);
+        Assert.Equal(MethodCallRejectReason.FacetMissing, reply.Reason);
+        Assert.Empty(_server.Calls);
+        Assert.Equal("Jobs", Assert.Single(Assert.Single(asked)).Name);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.1")]
+    [Trait("Requirement", "FDS-CMP-10.4")]
+    [Trait("Requirement", "FDS-CMP-10.5")]
+    [Trait("Requirement", "SDS-CMP-99")]
+    [Trait("Requirement", "SDS-CMP-102")]
+    [Trait("Requirement", "SDS-CMP-227")]
+    public async Task Request_needing_a_facet_the_session_lacks_is_replied_Rejected_FacetMissing_and_logged()
+    {
+        _connection.Missing = JobsFacet;
+        await StartConnectedAsync();
+        var replies = new ConcurrentQueue<MethodCallResponse>();
+
+        _handler.Handle(Request("Jobs", "StartJob"), response =>
+        {
+            replies.Enqueue(response);
+            return Task.CompletedTask;
+        });
+
+        await Eventually(() => !replies.IsEmpty);
+        var reply = Assert.Single(replies);
+        Assert.Equal(MethodCallResult.Rejected, reply.Result);
+        Assert.Equal(MethodCallRejectReason.FacetMissing, reply.Reason);
+        Assert.Empty(_server.Calls);
+        var entry = Assert.Single(_log.Entries, e => e.Message.Contains(EuromapIds.JobsFacet, StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains(FakeDeviceConfigurationProvider.ValidDevice().Name, entry.Message);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-10.1")]
+    [Trait("Requirement", "SDS-CMP-99")]
+    [Trait("Requirement", "SDS-CMP-227")]
+    public async Task Request_whose_facet_the_session_lists_is_called()
+    {
+        await StartConnectedAsync();
+        var replies = new ConcurrentQueue<MethodCallResponse>();
+
+        _handler.Handle(Request("Jobs", "StartJob"), response =>
+        {
+            replies.Enqueue(response);
+            return Task.CompletedTask;
+        });
+
+        await Eventually(() => !replies.IsEmpty);
+        Assert.Equal(MethodCallResult.ServerStatus, Assert.Single(replies).Result);
+        Assert.Single(_server.Calls);
+        Assert.Equal("Jobs", Assert.Single(Assert.Single(_connection.FacetQueries)).Name);
     }
 
     [Fact]
