@@ -18,11 +18,8 @@ import { useNavigate } from "react-router";
 import { deleteDevice, getDevices } from "../api/devicesApi";
 import { deviceTypeNames } from "../api/enums";
 import type { DeviceDto } from "../api/types";
-import { ConfirmDialog } from "../ConfirmDialog";
-import { UnreachableBanner } from "../errors/UnreachableBanner";
-import { useResultFeedback } from "../errors/useResultFeedback";
+import { ConfirmDialog, PageHeader, PageStack, UnreachableBanner, useResultFeedback } from "@scada/ui-shared";
 import { compareOrdinal } from "../ordinal";
-import { PageHeader, PageStack } from "../PageHeader";
 import { lastPage, pageOf, Pager } from "../Pager";
 import { texts } from "../texts";
 import { DeviceTypePicker } from "./DeviceTypePicker";
@@ -31,7 +28,7 @@ import { DeviceTypePicker } from "./DeviceTypePicker";
 // SDS-UI-14 — Device list in a Fluent DataGrid
 export function DeviceListPage() {
   const navigate = useNavigate();
-  const { unreachable, report } = useResultFeedback();
+  const { unreachable, report } = useResultFeedback(texts.requestFailed);
   const [devices, setDevices] = useState<DeviceDto[] | undefined>(undefined);
   const [page, setPage] = useState(0);
   const [toDelete, setToDelete] = useState<DeviceDto | undefined>(undefined);
@@ -123,7 +120,7 @@ export function DeviceListPage() {
           }
         />
       }
-      <UnreachableBanner show={unreachable} />
+      <UnreachableBanner show={unreachable} text={texts.configurationUnreachable} />
       {deviceNotFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.deviceNotFound}</MessageBarBody>
@@ -159,6 +156,8 @@ export function DeviceListPage() {
         open={toDelete !== undefined}
         title={texts.deleteDeviceTitle}
         question={texts.deleteDeviceQuestion(toDelete?.name ?? "")}
+        confirmText={texts.delete}
+        cancelText={texts.cancel}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setToDelete(undefined)}
       />

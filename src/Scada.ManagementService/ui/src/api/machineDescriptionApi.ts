@@ -1,4 +1,4 @@
-import { request, type ApiResult } from "./apiResult";
+import { type ApiResult, request } from "@scada/ui-shared";
 import type { MachineDescriptionDto } from "./types";
 
 const device = (deviceId: string) => `/api/devices/${encodeURIComponent(deviceId)}`;

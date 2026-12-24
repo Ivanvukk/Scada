@@ -1,4 +1,5 @@
 /** Text of every CSS rule that applies a class of the element, as Griffel inserted it. */
+// SDS-PUI-17 — Shared CSS rule reader for tests
 export function cssOf(element: Element): string {
   const classes = Array.from(element.classList, (name) => `.${name}`);
   return Array.from(document.styleSheets)

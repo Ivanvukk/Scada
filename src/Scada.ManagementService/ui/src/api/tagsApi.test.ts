@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, stubFetch } from "./fetchDouble";
+import { json, stubFetch } from "@scada/ui-shared/fetchDouble";
 import { createTag, createTagWithoutDevice, deleteTag, getDeviceTags, getTag, getTags, updateTag } from "./tagsApi";
 import { deviceId, tag, tagId } from "./testData";
 

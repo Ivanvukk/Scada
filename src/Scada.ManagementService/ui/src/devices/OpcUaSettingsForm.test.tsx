@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultSettings } from "../api/defaultSettings";
-import { json, stubRoutes } from "../api/fetchDouble";
+import { json, stubRoutes } from "@scada/ui-shared/fetchDouble";
 import { device, deviceId } from "../api/testData";
 import { texts } from "../texts";
 import { renderAt } from "../testRender";

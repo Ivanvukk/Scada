@@ -12,6 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    setupFiles: ["src/testSetup.ts"],
+    // SDS-PUI-17 — Shared test setup
+    setupFiles: ["@scada/ui-shared/testSetup"],
   },
 });

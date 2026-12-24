@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDevice, deleteDevice, getDevice, getDevices, updateDevice } from "./devicesApi";
-import { json, stubFetch } from "./fetchDouble";
+import { json, stubFetch } from "@scada/ui-shared/fetchDouble";
 import { device, deviceId } from "./testData";
 
 afterEach(() => {

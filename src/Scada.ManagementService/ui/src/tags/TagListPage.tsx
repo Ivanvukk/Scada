@@ -25,12 +25,15 @@ import { useNavigate } from "react-router";
 import { getDevices } from "../api/devicesApi";
 import { deleteTag, getDeviceTags, getTags } from "../api/tagsApi";
 import type { DeviceDto, TagDto } from "../api/types";
-import { useApiLoad } from "../api/useApiLoad";
-import { ConfirmDialog } from "../ConfirmDialog";
-import { UnreachableBanner } from "../errors/UnreachableBanner";
-import { useResultFeedback } from "../errors/useResultFeedback";
+import {
+  ConfirmDialog,
+  PageHeader,
+  PageStack,
+  UnreachableBanner,
+  useApiLoad,
+  useResultFeedback,
+} from "@scada/ui-shared";
 import { compareOrdinal } from "../ordinal";
-import { PageHeader, PageStack } from "../PageHeader";
 import { lastPage, pageOf, Pager } from "../Pager";
 import { texts } from "../texts";
 import { tagTreeOf, type TagTreeNode } from "./tagTree";
@@ -81,7 +84,7 @@ function TagTreeItems({ nodes, openTag }: { nodes: TagTreeNode[]; openTag: OpenT
 // SDS-UI-26 — Tag list in a Fluent DataGrid
 export function TagListPage() {
   const navigate = useNavigate();
-  const { unreachable, report } = useResultFeedback();
+  const { unreachable, report } = useResultFeedback(texts.requestFailed);
   const [tags, setTags] = useState<TagDto[] | undefined>(undefined);
   const [devices, setDevices] = useState<DeviceDto[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState(allDevicesOption);
@@ -209,7 +212,7 @@ export function TagListPage() {
           }
         />
       }
-      <UnreachableBanner show={unreachable} />
+      <UnreachableBanner show={unreachable} text={texts.configurationUnreachable} />
       {tagNotFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.tagNotFound}</MessageBarBody>
@@ -282,6 +285,8 @@ export function TagListPage() {
           open={toDelete !== undefined}
           title={texts.deleteTagTitle}
           question={texts.deleteTagQuestion(toDelete?.name ?? "")}
+          confirmText={texts.delete}
+          cancelText={texts.cancel}
           onConfirm={() => void confirmDelete()}
           onCancel={() => setToDelete(undefined)}
         />

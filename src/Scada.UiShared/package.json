@@ -1,0 +1,29 @@
+{
+  "name": "@scada/ui-shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fetchDouble": "./src/api/fetchDouble.ts",
+    "./testSetup": "./src/testSetup.ts",
+    "./testCss": "./src/testCss.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@fluentui/react-components": "9.75.3",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.3.0",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

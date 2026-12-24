@@ -1,7 +1,6 @@
 import { Toast, ToastTitle, useToastController } from "@fluentui/react-components";
 import { useCallback, useState } from "react";
 import type { ApiResult } from "../api/apiResult";
-import { texts } from "../texts";
 import { toasterId } from "./toaster";
 
 /** Feedback of a screen on unreachable and serverError results. */
@@ -13,7 +12,8 @@ export interface ResultFeedback {
 }
 
 /** Shows the unreachable banner state and the request-failed toast for the results of a screen. */
-export function useResultFeedback(): ResultFeedback {
+// SDS-PUI-16 — Request-failed text passed in
+export function useResultFeedback(requestFailed: string): ResultFeedback {
   const [unreachable, setUnreachable] = useState(false);
   const { dispatchToast } = useToastController(toasterId);
   const report = useCallback(
@@ -24,13 +24,13 @@ export function useResultFeedback(): ResultFeedback {
       if (result.kind === "serverError") {
         dispatchToast(
           <Toast>
-            <ToastTitle>{texts.requestFailed}</ToastTitle>
+            <ToastTitle>{requestFailed}</ToastTitle>
           </Toast>,
           { intent: "error" },
         );
       }
     },
-    [dispatchToast],
+    [dispatchToast, requestFailed],
   );
   return { unreachable, report };
 }

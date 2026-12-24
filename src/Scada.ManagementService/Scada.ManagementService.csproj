@@ -9,6 +9,8 @@
     <UserSecretsId>dotnet-Scada.ManagementService-57fdbde8-9eab-41bc-853f-8dd7427e665f</UserSecretsId>
     <!-- SDS-UI-47 — UI source folder, built to wwwroot -->
     <UiRoot>ui/</UiRoot>
+    <!-- SDS-UI-47, SDS-UI-48 — Root of the npm workspace -->
+    <NpmRoot>$(MSBuildThisFileDirectory)../../</NpmRoot>
     <!-- SDS-UI-47 — UI sources are not .NET content items -->
     <DefaultItemExcludes>$(DefaultItemExcludes);$(UiRoot)**</DefaultItemExcludes>
   </PropertyGroup>
@@ -36,10 +38,10 @@
     <ProjectReference Include="..\Scada.Messaging\Scada.Messaging.csproj" />
   </ItemGroup>
 
-  <!-- SDS-UI-48 — npm ci and npm run build before publish -->
+  <!-- SDS-UI-48 — npm ci at the repository root, then build the UI workspace, before publish -->
   <Target Name="PublishUi" AfterTargets="ComputeFilesToPublish">
-    <Exec WorkingDirectory="$(UiRoot)" Command="npm ci" />
-    <Exec WorkingDirectory="$(UiRoot)" Command="npm run build" />
+    <Exec WorkingDirectory="$(NpmRoot)" Command="npm ci" />
+    <Exec WorkingDirectory="$(NpmRoot)" Command="npm run build --workspace scada-configuration-ui" />
     <ItemGroup>
       <UiBuildOutput Include="wwwroot/**" />
       <ResolvedFileToPublish Include="@(UiBuildOutput->'%(FullPath)')" Exclude="@(ResolvedFileToPublish)">

@@ -12,8 +12,6 @@ export const texts = {
   tabs: {
     devices: "Devices",
     tags: "Tags",
-    // SDS-JOB-81 — Name of the Jobs tab
-    jobs: "Jobs",
   },
   backToDevices: "Back to devices",
   backToTags: "Back to tags",
@@ -145,40 +143,12 @@ export const texts = {
     model: "Model",
     serialNumber: "Serial number",
   } as Readonly<Record<string, string>>,
-  // SDS-JOB-81 — Texts of the Jobs tab
-  jobList: "Jobs",
-  jobNew: "New job",
-  jobEdit: "Edit job",
-  jobDetails: "Job",
-  jobItems: {
-    deviceId: "Device",
-    plannedDay: "Planned day",
-    jobName: "Job name",
-    jobDescription: "Job description",
-    customerName: "Customer name",
-    productionDatasetName: "Production dataset name",
-    productionDatasetDescription: "Production dataset description",
-    material: "Material",
-    productName: "Product name",
-    productDescription: "Product description",
-    continueAtJobEnd: "Continue at job end",
-    nominalParts: "Nominal parts",
-    nominalBoxParts: "Nominal box parts",
-    expectedCycleTime: "Expected cycle time",
-    mouldId: "Mould ID",
-    numCavities: "Number of cavities",
-  },
-  jobSendState: "Send state",
-  jobDay: "Day",
-  previousDay: "Previous day",
-  nextDay: "Next day",
-  send: "Send",
-  close: "Close",
-  sending: "Sending…",
-  loading: "Loading…",
-  noJobs: "No jobs",
-  jobStateDetail: (state: string, detail: string) => `${state}: ${detail}`,
-  deleteJobTitle: "Delete job",
-  deleteJobQuestion: (name: string) => `Delete the job "${name}"?`,
-  jobsUnreachable: "The jobs cannot be reached.",
 } as const;
+
+/** Form field labels by item name, for ErrorSummary. */
+// SDS-UI-138, SDS-UI-177 — Field labels passed to the shared ErrorSummary
+export const errorLabels: Readonly<Record<string, string>> = {
+  ...texts.settingsItems,
+  ...texts.deviceItems,
+  ...texts.tagItems,
+};

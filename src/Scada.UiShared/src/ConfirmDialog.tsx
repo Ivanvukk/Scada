@@ -7,21 +7,22 @@ import {
   DialogSurface,
   DialogTitle,
 } from "@fluentui/react-components";
-import { texts } from "./texts";
 
 /** Props of {@link ConfirmDialog}. */
 export interface ConfirmDialogProps {
   open: boolean;
   title: string;
-  /** Question that names the device or tag. */
+  /** Question that names the item. */
   question: string;
+  confirmText: string;
+  cancelText: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-/** Asks the Process engineer to confirm a delete. */
-// SDS-UI-24 — Delete confirmation on the Fluent Dialog
-export function ConfirmDialog({ open, title, question, onConfirm, onCancel }: ConfirmDialogProps) {
+/** Asks the user to confirm an action. */
+// SDS-UI-24, SDS-PUI-16 — Confirmation on the Fluent Dialog, texts passed in
+export function ConfirmDialog({ open, title, question, confirmText, cancelText, onConfirm, onCancel }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(_, data) => (data.open ? undefined : onCancel())}>
       <DialogSurface>
@@ -30,9 +31,9 @@ export function ConfirmDialog({ open, title, question, onConfirm, onCancel }: Co
           <DialogContent>{question}</DialogContent>
           <DialogActions>
             <Button appearance="primary" onClick={onConfirm}>
-              {texts.delete}
+              {confirmText}
             </Button>
-            <Button onClick={onCancel}>{texts.cancel}</Button>
+            <Button onClick={onCancel}>{cancelText}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

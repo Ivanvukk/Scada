@@ -3,7 +3,6 @@ import { AppShell } from "./AppShell";
 import { DeviceDetailPage } from "./devices/DeviceDetailPage";
 import { DeviceForm } from "./devices/DeviceForm";
 import { DeviceListPage } from "./devices/DeviceListPage";
-import { JobListPage } from "./jobs/JobListPage";
 import { TagDetailPage } from "./tags/TagDetailPage";
 import { TagForm } from "./tags/TagForm";
 import { TagListPage } from "./tags/TagListPage";
@@ -32,8 +31,6 @@ export const routes: RouteObject[] = [
       { path: "/tags/:tagId", element: <TagDetailPage /> },
       // SDS-UI-35 — Edit tag form route
       { path: "/tags/:tagId/edit", element: <TagForm /> },
-      // SDS-JOB-65 — Jobs list route
-      { path: "/jobs", element: <JobListPage /> },
     ],
   },
 ];

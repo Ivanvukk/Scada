@@ -9,6 +9,7 @@ export interface FetchCall {
 }
 
 /** Replaces the global fetch with a double that returns the given response and records each call. */
+// SDS-PUI-17 — Shared fetch test double
 export function stubFetch(respond: (call: FetchCall) => Response | Promise<Response>): FetchCall[] {
   const calls: FetchCall[] = [];
   vi.stubGlobal(

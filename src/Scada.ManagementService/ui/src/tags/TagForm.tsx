@@ -11,18 +11,21 @@ import {
 } from "@fluentui/react-components";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import type { ApiResult } from "../api/apiResult";
+import {
+  type ApiResult,
+  ErrorSummary,
+  FieldError,
+  PageHeader,
+  PageStack,
+  UnreachableBanner,
+  useApiLoad,
+  useResultFeedback,
+} from "@scada/ui-shared";
 import { getDevices } from "../api/devicesApi";
 import { dataAccessNames, dataTypeNames, tagTypeNames } from "../api/enums";
 import { createTag, createTagWithoutDevice, getTag, updateTag, type TagInput } from "../api/tagsApi";
 import type { DeviceDto, TagDto } from "../api/types";
-import { useApiLoad } from "../api/useApiLoad";
-import { ErrorSummary } from "../errors/ErrorSummary";
-import { FieldError } from "../errors/FieldError";
-import { UnreachableBanner } from "../errors/UnreachableBanner";
-import { useResultFeedback } from "../errors/useResultFeedback";
-import { PageHeader, PageStack } from "../PageHeader";
-import { texts } from "../texts";
+import { errorLabels, texts } from "../texts";
 import type { TagPrefill } from "../devices/tagPrefill";
 import type { TagState } from "./TagDetailPage";
 
@@ -142,7 +145,7 @@ export function TagForm() {
   const { tagId } = useParams();
   const navigate = useNavigate();
   const prefill = (useLocation().state as TagPrefill | null) ?? undefined;
-  const { unreachable, report } = useResultFeedback();
+  const { unreachable, report } = useResultFeedback(texts.requestFailed);
   const [devices, setDevices] = useState<DeviceDto[]>([]);
   const [loaded, setLoaded] = useState<TagDto | undefined>(undefined);
   // SDS-UI-157 — Fill the new tag form from the TagPrefill router state
@@ -224,7 +227,7 @@ export function TagForm() {
         // SDS-UI-117 — Form title, no header actions
         <PageHeader title={tagId === undefined ? texts.tagNew : texts.tagEdit} />
       }
-      <UnreachableBanner show={unreachable} />
+      <UnreachableBanner show={unreachable} text={texts.configurationUnreachable} />
       {deviceNotFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.deviceNotFound}</MessageBarBody>
@@ -240,7 +243,7 @@ export function TagForm() {
           <MessageBarBody>{texts.requestInvalid}</MessageBarBody>
         </MessageBar>
       )}
-      <ErrorSummary errors={errors} />
+      <ErrorSummary errors={errors} labels={errorLabels} format={texts.configurationError} />
       {(tagId === undefined || loaded !== undefined) && (
         // SDS-UI-45 — No own validation, the browser's is switched off
         <form className={styles.form} noValidate onSubmit={(event) => void save(event)}>

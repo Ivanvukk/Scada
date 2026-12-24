@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { json, stubRoutes } from "./api/fetchDouble";
+import { json, stubRoutes } from "@scada/ui-shared/fetchDouble";
 import { device, deviceId, tag, tagId } from "./api/testData";
 import { App } from "./App";
 import { routes } from "./routes";

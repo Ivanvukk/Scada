@@ -5,4 +5,5 @@ class NoResizeObserver {
   disconnect(): void {}
 }
 
+// SDS-PUI-17 — Shared test setup for jsdom
 globalThis.ResizeObserver ??= NoResizeObserver as unknown as typeof ResizeObserver;

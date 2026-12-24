@@ -1,4 +1,4 @@
-import { request, type ApiResult } from "./apiResult";
+import { type ApiResult, request } from "@scada/ui-shared";
 import type { TagDto } from "./types";
 
 /** Tag configuration without the Id, as sent to update a tag. */
