@@ -168,6 +168,38 @@ public sealed class SchemaTests(PostgresFixture postgres)
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-JOB-05.2")]
+    [Trait("Requirement", "SDS-JOB-05")]
+    public async Task Jobs_planned_day_has_a_non_unique_index()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var index = Assert.Single(await QueryAsync(
+            "SELECT indexdef FROM pg_indexes WHERE tablename = 'jobs' AND indexname = 'IX_jobs_PlannedDay'"))[0];
+
+        Assert.StartsWith("CREATE INDEX", index, StringComparison.Ordinal);
+        Assert.Contains("(\"PlannedDay\")", index, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-JOB-02.8")]
+    [Trait("Requirement", "SDS-JOB-06")]
+    public async Task Jobs_has_no_foreign_key()
+    {
+        await using (var service = postgres.StartService())
+        {
+            _ = service.CreateClient();
+        }
+
+        var foreignKeys = await QueryAsync("SELECT conname FROM pg_constraint WHERE conrelid = 'jobs'::regclass AND contype = 'f'");
+
+        Assert.Empty(foreignKeys);
+    }
+
+    [Fact]
     [Trait("Requirement", "SDS-CFG-02")]
     public async Task Only_the_https_kestrel_endpoint_is_configured()
     {

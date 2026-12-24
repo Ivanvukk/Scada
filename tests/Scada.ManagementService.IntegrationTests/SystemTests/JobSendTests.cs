@@ -71,8 +71,11 @@ public sealed class JobSendTests(MessagingFixture rig)
         Assert.Equal(reason, job["sendFailureReason"]!.GetValue<string>());
     }
 
-    /// <summary>Sends a job whose stored state is Sent, lets the fake device answer <paramref name="reply"/>, and returns the returned job.</summary>
-    private async Task<JsonObject> SendSentJobWithReplyAsync(string? reply)
+    /// <summary>
+    /// Sends a job whose stored state is Sent, lets the fake device answer <paramref name="reply"/>,
+    /// and returns the returned job and the time the send call took.
+    /// </summary>
+    private async Task<(JsonObject Job, TimeSpan SendTime)> SendSentJobWithReplyAsync(string? reply)
     {
         await using var service = rig.StartService();
         var client = service.CreateClient();
@@ -82,11 +85,13 @@ public sealed class JobSendTests(MessagingFixture rig)
         await JobApi.SetSendStateAsync(service, jobId, JobSendState.Sent, new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc), null);
         device.Reply = reply;
 
+        var watch = Stopwatch.StartNew();
         var returned = await SendAsync(client, jobId);
+        var sendTime = watch.Elapsed;
 
         Assert.Single(device.Requests);
         Assert.True(JsonNode.DeepEquals(returned, await JobApi.GetAsync(client, jobId)));
-        return returned;
+        return (returned, sendTime);
     }
 
     [Fact]
@@ -166,8 +171,28 @@ public sealed class JobSendTests(MessagingFixture rig)
         Assert.True(
             JsonNode.DeepEquals(expectedInputs, request.Body["inputs"]),
             $"inputs were {request.Body["inputs"]!.ToJsonString()}");
-        Assert.Equal(JsonValueKind.True, request.Body["inputs"]![8]!.GetValueKind());
-        Assert.Equal(JsonValueKind.Number, request.Body["inputs"]![9]!.GetValueKind());
+        var inputs = request.Body["inputs"]!.AsArray();
+        foreach (var index in new[] { 0, 1, 2, 3, 4, 12 })
+        {
+            Assert.Equal(JsonValueKind.String, inputs[index]!.GetValueKind());
+        }
+
+        foreach (var index in new[] { 5, 6, 7 })
+        {
+            var array = inputs[index]!.AsArray();
+            Assert.Equal(JsonValueKind.String, Assert.Single(array)!.GetValueKind());
+        }
+
+        Assert.Equal(JsonValueKind.True, inputs[8]!.GetValueKind());
+        foreach (var index in new[] { 9, 10, 11, 13 })
+        {
+            Assert.Equal(JsonValueKind.Number, inputs[index]!.GetValueKind());
+        }
+
+        // Integers go out as JSON integers, with no decimal point or exponent.
+        Assert.Equal("5000000000", inputs[9]!.ToJsonString());
+        Assert.Equal("250", inputs[10]!.ToJsonString());
+        Assert.Equal("4", inputs[13]!.ToJsonString());
         Assert.InRange(request.Body["requestTimestamp"]!.GetValue<DateTime>().ToUniversalTime(), before.AddSeconds(-1), after.AddSeconds(1));
 
         Assert.Equal((int)JobSendState.Sent, returned["sendState"]!.GetValue<int>());
@@ -182,6 +207,28 @@ public sealed class JobSendTests(MessagingFixture rig)
         stored.Remove("sentAt");
         returned.Remove("sentAt");
         Assert.True(JsonNode.DeepEquals(returned, stored));
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-JOB-06.6")]
+    [Trait("Requirement", "FDS-JOB-08.2")]
+    [Trait("Requirement", "SDS-JOB-52")]
+    public async Task A_reply_with_another_CorrelationId_is_ignored_and_the_own_reply_is_applied()
+    {
+        await using var service = rig.StartService();
+        var client = service.CreateClient();
+        await using var connection = await rig.ConnectAsync();
+        var (jobId, _, device) = await ArrangeAsync(service, client, connection);
+        await using var _ = device;
+        device.StrayReply = """{ "result": 1, "statusCode": null, "reason": 3, "outputs": null }""";
+        device.Reply = GoodReply;
+
+        var returned = await SendAsync(client, jobId);
+
+        Assert.Single(device.Requests);
+        Assert.Equal((int)JobSendState.Sent, returned["sendState"]!.GetValue<int>());
+        Assert.Null(returned["sendFailureReason"]);
+        Assert.Equal((int)JobSendState.Sent, (await JobApi.GetAsync(client, jobId))!["sendState"]!.GetValue<int>());
     }
 
     [Fact]
@@ -227,7 +274,7 @@ public sealed class JobSendTests(MessagingFixture rig)
     [Trait("Requirement", "SDS-JOB-100")]
     public async Task Bad_status_reply_sets_Send_failed_with_the_status_and_drops_the_send_time()
     {
-        var returned = await SendSentJobWithReplyAsync("""{ "result": 0, "statusCode": 2150891520, "reason": null, "outputs": [] }""");
+        var (returned, _) = await SendSentJobWithReplyAsync("""{ "result": 0, "statusCode": 2150891520, "reason": null, "outputs": [] }""");
 
         AssertSendFailed(returned, "Bad status 0x80340000");
     }
@@ -240,7 +287,7 @@ public sealed class JobSendTests(MessagingFixture rig)
     [Trait("Requirement", "SDS-JOB-100")]
     public async Task Rejected_reply_sets_Send_failed_with_the_rejection_reason()
     {
-        var returned = await SendSentJobWithReplyAsync("""{ "result": 1, "statusCode": null, "reason": 3, "outputs": null }""");
+        var (returned, _) = await SendSentJobWithReplyAsync("""{ "result": 1, "statusCode": null, "reason": 3, "outputs": null }""");
 
         AssertSendFailed(returned, "Rejected: ConversionFailed");
     }
@@ -253,7 +300,7 @@ public sealed class JobSendTests(MessagingFixture rig)
     [Trait("Requirement", "SDS-JOB-100")]
     public async Task Outcome_unknown_reply_sets_Send_failed_with_outcome_unknown()
     {
-        var returned = await SendSentJobWithReplyAsync("""{ "result": 2, "statusCode": null, "reason": null, "outputs": null }""");
+        var (returned, _) = await SendSentJobWithReplyAsync("""{ "result": 2, "statusCode": null, "reason": null, "outputs": null }""");
 
         AssertSendFailed(returned, "Outcome unknown");
     }
@@ -268,11 +315,9 @@ public sealed class JobSendTests(MessagingFixture rig)
     [Trait("Requirement", "SDS-JOB-101")]
     public async Task No_reply_sets_Send_failed_with_no_reply_in_time_after_10_s()
     {
-        var watch = Stopwatch.StartNew();
+        var (returned, sendTime) = await SendSentJobWithReplyAsync(reply: null);
 
-        var returned = await SendSentJobWithReplyAsync(reply: null);
-
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20));
+        Assert.InRange(sendTime, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(13));
         AssertSendFailed(returned, "no reply in time");
     }
 

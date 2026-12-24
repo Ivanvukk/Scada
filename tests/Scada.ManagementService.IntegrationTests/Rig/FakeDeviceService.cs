@@ -25,6 +25,9 @@ internal sealed class FakeDeviceService : IAsyncDisposable
     /// <summary>The reply body sent to each request, or null to send no reply.</summary>
     public string? Reply { get; set; }
 
+    /// <summary>A reply body sent before each reply with a CorrelationId of no request, or null to send none.</summary>
+    public string? StrayReply { get; set; }
+
     /// <summary>Declares the call queue of <paramref name="deviceId"/> non-durable and exclusive and starts consuming it.</summary>
     public static async Task<FakeDeviceService> StartAsync(IConnection connection, Guid deviceId)
     {
@@ -43,6 +46,12 @@ internal sealed class FakeDeviceService : IAsyncDisposable
         var properties = args.BasicProperties;
         var body = JsonNode.Parse(Encoding.UTF8.GetString(args.Body.Span))!.AsObject();
         Requests.Enqueue(new Request(body, properties.ReplyTo, properties.CorrelationId, properties.ContentType));
+        if (StrayReply is { } stray && properties.ReplyTo is { } strayTo)
+        {
+            var strayProperties = new BasicProperties { CorrelationId = Guid.NewGuid().ToString(), ContentType = "application/json" };
+            await _channel.BasicPublishAsync(string.Empty, strayTo, mandatory: false, strayProperties, Encoding.UTF8.GetBytes(stray));
+        }
+
         if (Reply is { } reply && properties.ReplyTo is { } replyTo)
         {
             var replyProperties = new BasicProperties { CorrelationId = properties.CorrelationId, ContentType = "application/json" };

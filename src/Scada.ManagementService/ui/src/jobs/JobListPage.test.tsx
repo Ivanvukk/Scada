@@ -82,6 +82,12 @@ describe("JobListPage", () => {
   });
 
   it("FDS-JOB-09.8, FDS-JOB-09.9, SDS-JOB-72, SDS-JOB-73, SDS-JOB-105 loads again only on Refresh", async () => {
+    // Timers are faked too, so 10 minutes pass at once. They keep running, so Fluent's timing works.
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      shouldAdvanceTime: true,
+    });
+    vi.setSystemTime(new Date(2026, 11, 24, 10, 0, 0));
     const calls = stubRoutes({
       "GET /api/devices": () => json(200, [device]),
       [jobsOf("2026-12-24")]: () => json(200, [job]),
@@ -89,7 +95,7 @@ describe("JobListPage", () => {
     renderAt("/jobs");
     await screen.findByText(job.jobName);
     await act(async () => {
-      await new Promise((done) => setTimeout(done, 50));
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     });
     expect(calls).toHaveLength(2);
 
@@ -269,5 +275,67 @@ describe("JobListPage", () => {
 
     expect(await screen.findByText(texts.noJobs)).toBeTruthy();
     expect(jobCalls(calls)).toHaveLength(2);
+  });
+
+  it("FDS-JOB-03.5, SDS-JOB-94, SDS-JOB-108 reloads the table when the job to edit does not exist", async () => {
+    let gone = false;
+    const calls = stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      [jobsOf("2026-12-24")]: () => json(200, gone ? [] : [job]),
+      [`PUT /api/jobs/${jobId}`]: () => {
+        gone = true;
+        return json(404, {});
+      },
+    });
+    renderAt("/jobs");
+    await screen.findByText(job.jobName);
+
+    fireEvent.click(button(texts.edit));
+    const dialog = await screen.findByRole("dialog");
+    act(() => (within(dialog).getByLabelText(texts.jobItems.jobName, { selector: "input" }) as HTMLInputElement).focus());
+    fireEvent.click(within(dialog).getByRole("button", { name: texts.save }));
+
+    expect(await screen.findByText(texts.noJobs)).toBeTruthy();
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+    expect(jobCalls(calls)).toHaveLength(2);
+  });
+
+  it("FDS-JOB-04.3, SDS-JOB-94, SDS-JOB-108 reloads the table when the job to delete does not exist", async () => {
+    let gone = false;
+    const calls = stubRoutes({
+      "GET /api/devices": () => json(200, [device]),
+      [jobsOf("2026-12-24")]: () => json(200, gone ? [] : [job]),
+      [`DELETE /api/jobs/${jobId}`]: () => {
+        gone = true;
+        return json(404, {});
+      },
+    });
+    renderAt("/jobs");
+    await screen.findByText(job.jobName);
+
+    fireEvent.click(button(texts.delete));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: texts.delete }));
+
+    expect(await screen.findByText(texts.noJobs)).toBeTruthy();
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+    expect(jobCalls(calls)).toHaveLength(2);
+  });
+
+  it("FDS-JOB-10.16, SDS-JOB-76, SDS-JOB-108 shows the jobs unreachable banner instead of the table when a send gets no response", async () => {
+    const calls = stubFetch((call) => {
+      if (call.method === "POST") {
+        return Promise.reject(new TypeError("down"));
+      }
+      return call.url === "/api/devices" ? json(200, [device]) : json(200, [job]);
+    });
+    renderAt("/jobs");
+    await screen.findByText(job.jobName);
+
+    fireEvent.click(button(texts.send));
+
+    expect(await screen.findByText(texts.jobsUnreachable)).toBeTruthy();
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toMatchObject([{ url: `/api/jobs/${jobId}/send` }]);
   });
 });

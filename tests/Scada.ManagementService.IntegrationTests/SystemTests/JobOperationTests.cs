@@ -166,6 +166,7 @@ public sealed class JobOperationTests(PostgresFixture postgres)
         { "nominalParts", "-1" },
         { "nominalParts", "1.5" },
         { "nominalParts", "\"10\"" },
+        { "nominalParts", "9223372036854775808" },
         { "nominalBoxParts", "-1" },
         { "nominalBoxParts", "2.5" },
         { "numCavities", "-1" },
@@ -218,6 +219,30 @@ public sealed class JobOperationTests(PostgresFixture postgres)
         var errors = await DeviceApi.AssertConfigurationErrorsAsync(response);
         Assert.Equal([item], errors.Select(e => e.Key).ToList());
         Assert.Empty(await JobApi.ListAsync(client, day));
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-JOB-02.6")]
+    [Trait("Requirement", "SDS-JOB-13")]
+    [Trait("Requirement", "SDS-JOB-14")]
+    [InlineData("nominalParts", "9223372036854775807")]
+    [InlineData("nominalBoxParts", "0")]
+    [InlineData("expectedCycleTime", "0")]
+    [InlineData("numCavities", "0")]
+    [InlineData("numCavities", "2147483647")]
+    public async Task Create_with_a_number_at_its_bound_returns_201_and_stores_it(string item, string value)
+    {
+        await using var service = postgres.StartService();
+        var client = service.CreateClient();
+        var deviceId = await DeviceApi.CreateAsync(client, DeviceApi.NewDevice());
+        var body = JobApi.NewJob(deviceId, JobApi.UniqueDay());
+        body[item] = JsonNode.Parse(value);
+
+        using var response = await JobApi.PostAsync(client, body);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var stored = (await JobApi.GetAsync(client, JobApi.Id((await response.Content.ReadFromJsonAsync<JsonObject>())!)))!;
+        Assert.Equal(decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture), stored[item]!.GetValue<decimal>());
     }
 
     [Theory]

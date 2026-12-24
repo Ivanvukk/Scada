@@ -13,8 +13,13 @@ internal static class JobApi
 {
     public const string Jobs = "/api/jobs";
 
-    /// <summary>A planned day no other test uses, so day lists of the shared database hold only this test's jobs.</summary>
-    public static DateOnly UniqueDay() => new DateOnly(2100, 1, 1).AddDays(Random.Shared.Next(0, 300_000));
+    // Days between two unique days, left free for a test that also uses the days after its own.
+    private const int DayStride = 10;
+
+    private static int _calls;
+
+    /// <summary>A planned day no other call returns, so day lists of the shared database hold only this test's jobs.</summary>
+    public static DateOnly UniqueDay() => new DateOnly(2100, 1, 1).AddDays(Interlocked.Increment(ref _calls) * DayStride);
 
     public static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
