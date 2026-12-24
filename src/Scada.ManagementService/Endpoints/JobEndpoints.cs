@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Scada.ManagementService.Contracts;
+using Scada.ManagementService.Jobs;
 using Scada.ManagementService.Persistence;
 using Scada.ManagementService.Requests;
 
@@ -23,6 +24,7 @@ internal static class JobEndpoints
         jobs.MapPost("", CreateAsync);
         jobs.MapPut("/{jobId:guid}", UpdateAsync);
         jobs.MapDelete("/{jobId:guid}", DeleteAsync);
+        jobs.MapPost("/{jobId:guid}/send", SendAsync);
         return app;
     }
 
@@ -126,6 +128,14 @@ internal static class JobEndpoints
         db.Jobs.Remove(stored);
         await db.SaveChangesAsync(cancellationToken);
         return TypedResults.NoContent();
+    }
+
+    // SDS-JOB-33 — Send the job, 200 with the returned JobDto
+    private static async Task<IResult> SendAsync(Guid jobId, JobSender sender, CancellationToken cancellationToken)
+    {
+        var sent = await sender.SendAsync(jobId, cancellationToken);
+        // SDS-JOB-31 — 404 for a missing job to send
+        return sent is null ? JobNotFound(jobId) : TypedResults.Ok(sent);
     }
 
     /// <summary>The 404 response for a missing job.</summary>
