@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.17.1
-last_updated: 2026-12-23
+version: 0.18.0
+last_updated: 2026-12-25
 ---
 
 # Companion interfaces — Software Design
@@ -124,8 +124,10 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-164** (FDS-CMP-03.8, 03.13) `DiscoveryResultPublisher.CreateMessage` shall map `InterfaceInfo.Variables` one to one onto `DiscoveredVariable`, with `DataType` as a string.
 - **SDS-CMP-165** (FDS-CMP-03.13) `InterfaceDiscovery` shall browse below each Interface and present instance through `HasComponent` references, descending into child objects whose BrowseName namespace is listed, skipping children named as a profile Container or nested Container.
 - **SDS-CMP-166** (FDS-CMP-03.13) `VariableInfo.Name` shall be the browse path of the variable below its component, with `/` between BrowseNames.
-- **SDS-CMP-167** (FDS-CMP-03.13) `InterfaceDiscovery` shall not list properties, because SDS-CMP-165 follows only `HasComponent` and its subtypes.
+- ~~**SDS-CMP-167** (FDS-CMP-03.13) `InterfaceDiscovery` shall not list properties, because SDS-CMP-165 follows only `HasComponent` and its subtypes.~~ Replaced by SDS-CMP-257, 258 (owner decision 2026-12-25, FDS-CMP-03.23).
 - **SDS-CMP-168** (FDS-CMP-03.14) `VariableInfo.DataType` shall be `Array` for a variable whose ValueRank is not `ValueRanks.Scalar`.
+- **SDS-CMP-257** (FDS-CMP-03.23) `InterfaceDiscovery` shall also browse `HasProperty` references below each Interface, present instance, and descended child object of SDS-CMP-165, without descending into properties.
+- **SDS-CMP-258** (FDS-CMP-03.13, 03.23) `InterfaceDiscovery` shall list each property of SDS-CMP-257 that passes the SDS-CMP-157 namespace check as a variable, named by SDS-CMP-166 with its data type from SDS-CMP-163.
 
 ### Variable list [phase 1]
 
@@ -421,6 +423,7 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 
 ## Changelog
 
+- 0.18.0 2026-12-25 @ivu — Owner decision 2026-12-25 (FDS-CMP-03.23): discovery lists properties in Variable list namespaces (new 257, 258), 167 struck.
 - 0.17.1 2026-12-24 @ivu — Owner decisions: facet event types requested (177), missing-facet log per facet at Warning (102), facet gate matches a plain name by name (226), `[PROPOSED]` dropped on built facet names (102, 224, 225, 226, 227).
 - 0.17.0 2026-12-23 @ivu — Owner decisions: facet read fails discovery (new 253), facet call before facets read rejected (new 254), unconvertible event field left out (238 edited, new 255), Q-07 to Q-11 resolved (226, 233, 236, 239, 241, 243 edited). Line rules: 243 split into 243 and 256, 253 shortened.
 - 0.16.0 2026-12-23 @ivu — Owner decisions 2026-12-23: facets built (99, 101, 102 live, 100 on hold, new 224 to 227), watchdog on hold, 39 built (new 241, 242), event fields (new 228 to 240, 196 and 35 edited), end-to-end test (new 243 to 251), Q-07 to Q-11. Line rules: 224 split into 224 and 252, 247 shortened.

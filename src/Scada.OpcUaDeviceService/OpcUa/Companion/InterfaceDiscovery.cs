@@ -215,7 +215,7 @@ internal sealed class InterfaceDiscovery(
         }
     }
 
-    // SDS-CMP-165, SDS-CMP-167 — Walk HasComponent below a node, into listed child objects
+    // SDS-CMP-165, SDS-CMP-257 — Walk HasComponent and HasProperty below a node
     private async Task CollectVariablesAsync(string interfaceName, NodeId node, int depth, string path, (string NamespaceUri, string Name)[] elements,
         HashSet<QualifiedName> skipped, List<(NodeId Node, string Name, (string NamespaceUri, string Name)[] Elements)> found,
         CancellationToken cancellationToken)
@@ -228,17 +228,11 @@ internal sealed class InterfaceDiscovery(
 
         foreach (var child in await BrowseAsync(node, ReferenceTypeIds.HasComponent, cancellationToken))
         {
-            // SDS-CMP-157 — Only BrowseNames of a namespace of the Variable list
-            var namespaceUri = namespaceUris.GetString(child.BrowseName.NamespaceIndex);
-            if (namespaceUri is null || !profile.VariableNamespaces.Contains(namespaceUri) || skipped.Contains(child.BrowseName))
+            if (!TryListedChild(child, path, elements, skipped, out var childPath, out var childElements))
             {
                 continue;
             }
 
-            var childName = child.BrowseName.Name ?? string.Empty;
-            // SDS-CMP-166 — Name is the browse path below the component
-            var childPath = path.Length == 0 ? childName : path + "/" + childName;
-            (string NamespaceUri, string Name)[] childElements = [.. elements, (namespaceUri, childName)];
             if (child.NodeClass == NodeClass.Object)
             {
                 await CollectVariablesAsync(interfaceName, ToNodeId(child), depth + 1, childPath, childElements, skipped, found, cancellationToken);
@@ -248,6 +242,33 @@ internal sealed class InterfaceDiscovery(
                 found.Add((ToNodeId(child), childPath, childElements));
             }
         }
+
+        // SDS-CMP-257, SDS-CMP-258 — Properties listed as variables, never descended into
+        foreach (var property in await BrowseAsync(node, ReferenceTypeIds.HasProperty, cancellationToken))
+        {
+            if (property.NodeClass == NodeClass.Variable && TryListedChild(property, path, elements, skipped, out var propertyPath, out var propertyElements))
+            {
+                found.Add((ToNodeId(property), propertyPath, propertyElements));
+            }
+        }
+    }
+
+    // SDS-CMP-157, SDS-CMP-166 — Namespace check, browse path, and address elements of a child
+    private bool TryListedChild(ReferenceDescription child, string path, (string NamespaceUri, string Name)[] elements, HashSet<QualifiedName> skipped,
+        out string childPath, out (string NamespaceUri, string Name)[] childElements)
+    {
+        var namespaceUri = namespaceUris.GetString(child.BrowseName.NamespaceIndex);
+        if (namespaceUri is null || !profile.VariableNamespaces.Contains(namespaceUri) || skipped.Contains(child.BrowseName))
+        {
+            childPath = string.Empty;
+            childElements = [];
+            return false;
+        }
+
+        var childName = child.BrowseName.Name ?? string.Empty;
+        childPath = path.Length == 0 ? childName : path + "/" + childName;
+        childElements = [.. elements, (namespaceUri, childName)];
+        return true;
     }
 
     // SDS-CMP-163, SDS-CMP-168 — Array, Enumeration, Structure, or the built-in type name

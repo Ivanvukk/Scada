@@ -550,16 +550,33 @@ public sealed class InterfaceDiscoveryTests
 
     [Fact]
     [Trait("Requirement", "FDS-CMP-03.13")]
-    [Trait("Requirement", "SDS-CMP-167")]
-    public async Task Properties_are_not_listed()
+    [Trait("Requirement", "FDS-CMP-03.23")]
+    [Trait("Requirement", "SDS-CMP-257")]
+    [Trait("Requirement", "SDS-CMP-258")]
+    public async Task Properties_of_the_listed_namespaces_are_listed_by_browse_path_without_descending_into_them()
     {
+        _types.AddSubtype(DataTypeIds.BaseDataType, NodeId.Null);
+        _types.AddSubtype(DataTypeIds.Enumeration, DataTypeIds.BaseDataType);
+        var machineModeEnum = Node("MachineModeEnumeration");
+        _types.AddSubtype(machineModeEnum, DataTypeIds.Enumeration);
         var imm = AddImm("IMM_1");
-        var configuration = Add(imm, "IMM_1.MachineConfiguration", Imm2Mes("MachineConfiguration"), ObjectTypeIds.BaseObjectType);
-        Add(configuration, "IMM_1.Property", Imm2Mes("NodeVersion"), VariableTypeIds.PropertyType);
+        var status = Add(imm, "IMM_1.MachineStatus", Imm2Mes("MachineStatus"), ObjectTypeIds.BaseObjectType);
+        var mode = Add(status, "IMM_1.MachineMode", Imm2Mes("MachineMode"), VariableTypeIds.PropertyType);
+        _attributes.AttributeValues[(mode, Attributes.DataType)] = new DataValue(Variant.From(machineModeEnum));
+        _attributes.AttributeValues[(mode, Attributes.ValueRank)] = new DataValue(Variant.From(ValueRanks.Scalar));
+        // A property of the base namespace is not listed.
+        Add(status, "IMM_1.EngineeringUnits", new QualifiedName("EngineeringUnits"), VariableTypeIds.PropertyType);
 
         var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
 
-        Assert.Empty(found.Variables);
+        // The DI properties below MachineInformation are outside the Variable list namespaces.
+        Assert.Equal(
+        [
+            new VariableInfo("IMM_1", "MachineStatus/MachineMode",
+                Address("IMM_1", (EuromapIds.Imm2MesNamespace, "MachineStatus"), (EuromapIds.Imm2MesNamespace, "MachineMode")), "Enumeration")
+        ], found.Variables);
+        Assert.Contains(_views.Browsed, b => b.NodeId == status && b.ReferenceTypeId == ReferenceTypeIds.HasProperty);
+        Assert.DoesNotContain(_views.Browsed, b => b.NodeId == mode);
     }
 
     [Fact]
