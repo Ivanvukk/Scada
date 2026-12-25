@@ -40,7 +40,8 @@ case "$AGENT" in
     software-engineer)
         # code, build files, tests and deployment only - never specs or other docs
         # src/<project>/ui/: TypeScript UI source (ADR-0003), but never node_modules/
-        WRITE_RE='^(src/[^/]+/.*\.(cs|csproj)|src/[^/]+/(.+/)?(appsettings[^/]*\.json|Dockerfile)|src/[^/]+/ui/.+|tests/.+|deploy/.+|Directory\.(Build|Packages)\.props|[^/]+\.slnx?)$'
+        # src/Scada.ProductionUi/, src/Scada.UiShared/: Production UI and shared UI package (ADR-0008), owner decision 2026-12-25
+        WRITE_RE='^(src/[^/]+/.*\.(cs|csproj)|src/[^/]+/(.+/)?(appsettings[^/]*\.json|Dockerfile)|src/[^/]+/ui/.+|src/Scada\.(ProductionUi|UiShared)/.+|tests/.+|deploy/.+|Directory\.(Build|Packages)\.props|[^/]+\.slnx?)$'
         DENY_WRITE_RE='(^|/)(docs|node_modules)/'
         READ_RE=''
         ;;

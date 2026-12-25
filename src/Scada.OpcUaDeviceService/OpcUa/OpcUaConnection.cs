@@ -150,7 +150,7 @@ internal sealed class OpcUaConnection(
     /// <param name="logger">Logger of the companion part.</param>
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="deviceName">Name of the served device.</param>
-    /// <param name="onFailed">Ends the connection after an event setup failure, or after a failed first discovery
+    /// <param name="onFailed">Ends the connection after a failed condition refresh, or after a failed first discovery
     /// when Reconnect on failed discovery is on.</param>
     /// <returns>A new <see cref="Companion.CompanionSession"/>, or <c>null</c>.</returns>
     // SDS-CMP-04, SDS-CMP-05, SDS-CMP-118, SDS-CMP-176 — Created only when the profile is not None
@@ -219,7 +219,7 @@ internal sealed class OpcUaConnection(
             // SDS-CMP-201 — Alarm change records to the alarm delegate
             (record, ct) => publishAlarm(record, ct),
             session.NodeCache, session.NamespaceUris, logger, device.Id, device.Name,
-            // SDS-CMP-131 — Event setup failure ends the connection as lost
+            // SDS-CMP-131 — Failed ConditionRefresh ends the connection as lost
             () => _completion.TrySetResult(ConnectionEndReason.Disconnected));
         await ComplexTypeLoader.LoadComplexTypesAsync(_session, telemetry, logger, DeviceName, cancellationToken);
         _session.ConnectionStateChanged += OnConnectionStateChanged;

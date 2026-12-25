@@ -828,33 +828,59 @@ public sealed class CompanionSessionTests
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.8")]
+    [Trait("Requirement", "FDS-CMP-05.24")]
     [Trait("Requirement", "SDS-CMP-127")]
-    [Trait("Requirement", "SDS-CMP-131")]
-    public async Task Event_item_the_server_did_not_create_logs_an_error_with_its_status_and_ends_the_connection()
+    [Trait("Requirement", "SDS-CMP-259")]
+    public async Task Event_item_the_server_did_not_create_logs_one_error_with_its_status_and_the_session_stays_without_refresh()
     {
         _subscription.CreateOnAdd = false;
         var session = NewSession();
         await Start(session);
 
-        _subscription.Reject(InterfaceEventItem, StatusCodes.BadEventFilterInvalid);
+        _subscription.Reject(InterfaceEventItem, StatusCodes.BadMonitoredItemFilterUnsupported);
         session.CheckEventItems();
         session.CheckEventItems();
 
         var entry = Assert.Single(_log.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.Contains("IMM_1", entry.Message);
-        Assert.Contains(nameof(StatusCodes.BadEventFilterInvalid), entry.Message);
-        Assert.Equal(1, _failures);
+        Assert.Contains(nameof(StatusCodes.BadMonitoredItemFilterUnsupported), entry.Message);
+        Assert.Equal(0, Volatile.Read(ref _failures));
         Assert.Equal(0, _subscription.ConditionRefreshes);
+        Assert.Empty(_subscription.Removed);
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-CMP-05.8")]
+    [Trait("Requirement", "FDS-CMP-05.24")]
+    [Trait("Requirement", "FDS-CMP-06.1")]
+    [Trait("Requirement", "SDS-CMP-69")]
     [Trait("Requirement", "SDS-CMP-127")]
-    [Trait("Requirement", "SDS-CMP-131")]
+    [Trait("Requirement", "SDS-CMP-259")]
+    public async Task Condition_refresh_runs_for_the_other_event_items_when_one_is_rejected()
+    {
+        var imm2 = Add(_deviceSet, "IMM_2", new QualifiedName("IMM_2", _machine), ExpandedNodeId.ToNodeId(EuromapIds.ImmMesInterfaceType, _namespaces));
+        _subscription.CreateOnAdd = false;
+        var session = NewSession();
+        await Start(session);
+
+        _subscription.Reject(InterfaceEventItem, StatusCodes.BadMonitoredItemFilterUnsupported);
+        _subscription.Create("companion/Events/" + imm2);
+        session.CheckEventItems();
+        await _subscription.ConditionRefreshCalled.WaitAsync(TimeSpan.FromSeconds(10));
+        await session.OnEvent("companion/Events/" + imm2, Fields(_logbook));
+
+        Assert.Equal(LogLevel.Error, Assert.Single(_log.Entries).Level);
+        Assert.Equal(1, _subscription.ConditionRefreshes);
+        Assert.Equal(0, Volatile.Read(ref _failures));
+        Assert.Single(_events);
+    }
+
+    [Fact]
+    [Trait("Requirement", "FDS-CMP-05.24")]
+    [Trait("Requirement", "SDS-CMP-127")]
     [Trait("Requirement", "SDS-CMP-138")]
-    public async Task Event_item_the_client_refused_logs_one_error_with_status_Bad_and_ends_the_connection()
+    [Trait("Requirement", "SDS-CMP-259")]
+    public async Task Event_item_the_client_refused_logs_one_error_with_status_Bad_and_the_session_stays_without_refresh()
     {
         _subscription.Refuse = true;
 
@@ -864,7 +890,7 @@ public sealed class CompanionSessionTests
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.Contains("interface IMM_1", entry.Message);
         Assert.EndsWith("status Bad [0x80000000]", entry.Message);
-        Assert.Equal(1, Volatile.Read(ref _failures));
+        Assert.Equal(0, Volatile.Read(ref _failures));
         Assert.Equal(0, _subscription.ConditionRefreshes);
     }
 

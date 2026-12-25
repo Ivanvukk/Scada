@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-ALM-01, URS-ALM-02, URS-ALM-04, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.16.0
+version: 0.17.0
 last_updated: 2026-12-25
 ---
 
@@ -118,7 +118,8 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-05.5** When a session is established, the service shall renew the event subscription of each Interface.
 - ~~**FDS-CMP-05.6** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code.~~ Replaced by FDS-CMP-05.8 (owner decision 2026-12-21, log and throw).
 - ~~**FDS-CMP-05.7** While the message broker is unavailable, the service shall drop each Event message, as it does for tag values.~~ Replaced by FDS-CMP-05.15 to 05.17 (owner decision 2026-12-22, ADR-0004 event store).
-- **FDS-CMP-05.8** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.
+- ~~**FDS-CMP-05.8** If the server rejects the event subscription of an Interface, then the service shall log an entry at severity Error with the server status code and fail the connection attempt.~~ Replaced by FDS-CMP-05.24 (owner decision 2026-12-25, stay connected without events).
+- **FDS-CMP-05.24** If the server rejects the event subscription of an Interface, then the service shall log an Error with the status code and keep the session without those events.
 - **FDS-CMP-05.9** If the service cannot handle one received event, then the service shall log an entry at severity Error and drop that event.
 - **FDS-CMP-05.12** The service shall write each event of an event type of the profile, or of a subtype, as an event record into the Event store.
 - **FDS-CMP-05.13** The service shall write the device, event id, event type, event time, severity, message, and source name into each event record, and the condition id for a Condition.
@@ -245,6 +246,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - ~~**Q-03**~~ Resolved in 0.2.0: temperature zone naming stays in euromap77.fds.md (owner decision 2026-12-21).
 
 ## Changelog
+- 0.17.0 2026-12-25 @ivu — Owner decision 2026-12-25: a rejected event subscription keeps the session without that Interface's events (05.24 replaces 05.8).
 
 - 0.16.0 2026-12-25 @ivu — Owner decision 2026-12-25: discovery lists properties in the Variable list namespaces (03.23).
 - 0.15.0 2026-12-23 @ivu — Owner decisions 2026-12-23: unreadable facets fail discovery (03.22), unconverted event field skipped and logged (05.22, 05.23), method call before facets read rejected (10.6).

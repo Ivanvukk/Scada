@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.18.0
+version: 0.19.0
 last_updated: 2026-12-25
 ---
 
@@ -187,15 +187,16 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-136** (FDS-CMP-06.1) `CompanionSession` shall check that the event items are `Created` in `OnSubscriptionStateChangedAsync` (Created or Modified) and once right after it adds them.
 - ~~**SDS-CMP-125**~~ Replaced by SDS-CMP-178 (owner decision 2026-12-22, ADR-0004).
 - ~~**SDS-CMP-126**~~ Replaced by SDS-CMP-183 (owner decision 2026-12-22, ADR-0004).
-- **SDS-CMP-127** (FDS-CMP-05.8) If an event item is not `Created` after `CompanionSession` adds it, then `OpcUaLog.EventItemRejected` shall log an Error with `{DeviceName}`, Interface name, and `{StatusCode}` before the connection ends (SDS-CMP-131).
+- **SDS-CMP-127** (FDS-CMP-05.24) If an event item is not `Created` after `CompanionSession` adds it, then `OpcUaLog.EventItemRejected` shall log an Error with `{DeviceName}`, Interface name, and `{StatusCode}`.
+- **SDS-CMP-259** (FDS-CMP-05.24) If SDS-CMP-127 rejects an event item, then `CompanionSession` shall leave `OpcUaConnection.Completion` open and run SDS-CMP-69 for the other event items only, if any.
 - ~~**SDS-CMP-128**~~ Replaced by SDS-CMP-132 and 133 (owner decision 2026-12-21, servers without condition refresh).
 - **SDS-CMP-132** (FDS-CMP-06.4) If ConditionRefresh of SDS-CMP-69 fails with BadNotSupported, BadNotImplemented, BadMethodInvalid, or BadNodeIdUnknown, then `OpcUaLog.ConditionRefreshNotSupported` shall log a Warning with `{DeviceName}` and `{StatusCode}`, and the session continues.
 - **SDS-CMP-133** (FDS-CMP-06.5) If ConditionRefresh of SDS-CMP-69 fails with any other status or exception, then `CompanionSession` shall log an Error with `{DeviceName}` and `{StatusCode}` before the connection ends as SDS-CMP-131 states.
-- **SDS-CMP-131** (FDS-CMP-05.8, 06.5) Because event items are added after the first discovery, outside `ConnectAsync`, a failure of SDS-CMP-127 or 133 shall complete `OpcUaConnection.Completion` as a lost connection does (SDS-OPC-42).
+- **SDS-CMP-131** (FDS-CMP-06.5) Because event items are added after the first discovery, outside `ConnectAsync`, a failure of SDS-CMP-133 shall complete `OpcUaConnection.Completion` as a lost connection does (SDS-OPC-42).
 - **SDS-CMP-129** (FDS-CMP-05.9) `OnEventDataNotificationAsync` shall wrap the mapping and queueing of each event in try/catch, log an Error with `OpcUaLog.EventDropped` [PROPOSED], and drop that event without throwing.
 - **SDS-CMP-130** (FDS-CMP-05.1) `CompanionSession` shall add the event items where it adds the model change items, on the existing `ISubscription`.
-- **SDS-CMP-137** (FDS-CMP-05.8, 05.12) `CompanionSession` shall receive a `PublishEvent` delegate and an `onFailed` callback, like the discovery publish callback of SDS-OPC-376.
-- **SDS-CMP-138** (FDS-CMP-05.8) A client-side refusal of an event item shall be logged by SDS-CMP-127 with `StatusCodes.Bad` as its status.
+- **SDS-CMP-137** (FDS-CMP-06.5, 05.12) `CompanionSession` shall receive a `PublishEvent` delegate and an `onFailed` callback, like the discovery publish callback of SDS-OPC-376.
+- **SDS-CMP-138** (FDS-CMP-05.24) A client-side refusal of an event item shall be logged by SDS-CMP-127 with `StatusCodes.Bad` as its status.
 - ~~**SDS-CMP-134**~~ Replaced by SDS-CMP-180 (owner decision 2026-12-22, ADR-0004).
 - **SDS-CMP-135** (FDS-CMP-05.13) `EventTypeName` shall be the BrowseName from `INodeCache.GetNodeAsync`, with the subtype check by `INodeCache.IsTypeOfAsync`, both off the SDK callback thread.
 
@@ -387,6 +388,8 @@ In `EventRecord`, `EventType` and `ConditionId` use `nsu=` for namespace 0 too.
 
 The batch held by the loop of SDS-CMP-184 is outside the channel, so up to `MaxBatchSize` records beyond 10,000 may be in memory (accepted risk, owner decision 2026-12-22).
 
+Rejected event item (SDS-CMP-259): the engineer chooses between removing it from the subscription and leaving it unmonitored, and reports which. A later `ApplyChanges` may retry an item that is left in.
+
 Accepted risks of phase 2: a discovery may still publish once after `End` if the server ignores cancellation, and an event item that never becomes Created means no refresh and no log.
 
 Accepted risk (owner decision 2026-12-21): a `UInt64` value above `long.MaxValue` in a discovery result or tag value is a JSON number that a reader parsing signed 64-bit integers or JavaScript numbers cannot read exactly.
@@ -423,6 +426,7 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 
 ## Changelog
 
+- 0.19.0 2026-12-25 @ivu — Owner decision 2026-12-25 (FDS-CMP-05.24): rejected event item keeps the session (new 259; 127, 131, 137, 138 edited).
 - 0.18.0 2026-12-25 @ivu — Owner decision 2026-12-25 (FDS-CMP-03.23): discovery lists properties in Variable list namespaces (new 257, 258), 167 struck.
 - 0.17.1 2026-12-24 @ivu — Owner decisions: facet event types requested (177), missing-facet log per facet at Warning (102), facet gate matches a plain name by name (226), `[PROPOSED]` dropped on built facet names (102, 224, 225, 226, 227).
 - 0.17.0 2026-12-23 @ivu — Owner decisions: facet read fails discovery (new 253), facet call before facets read rejected (new 254), unconvertible event field left out (238 edited, new 255), Q-07 to Q-11 resolved (226, 233, 236, 239, 241, 243 edited). Line rules: 243 split into 243 and 256, 253 shortened.

@@ -53,7 +53,7 @@ internal sealed class CompanionSession
     private ISubscription? _eventSubscription;
     // SDS-CMP-69 — 1 once ConditionRefresh has started
     private int _refreshStarted;
-    // SDS-CMP-131 — 1 once an event setup failure ended the connection
+    // SDS-CMP-131 — 1 once a failure ended the connection
     private int _failed;
     // SDS-CMP-115 — 1 while a model change waits for one more discovery
     private int _pending;
@@ -75,7 +75,7 @@ internal sealed class CompanionSession
     /// <param name="logger">Logger for failed and ended discoveries, refused watch items, and event failures.</param>
     /// <param name="deviceId">Id of the served device.</param>
     /// <param name="deviceName">Name of the served device.</param>
-    /// <param name="onFailed">Ends the connection after an event setup failure or a failed first discovery.</param>
+    /// <param name="onFailed">Ends the connection after a failed condition refresh or a failed first discovery.</param>
     /// <param name="reconnectOnFailedDiscovery">Whether a failed first discovery calls <paramref name="onFailed"/>.</param>
     // SDS-CMP-04, SDS-CMP-118, SDS-CMP-130, SDS-CMP-137, SDS-CMP-176, SDS-CMP-201 — Callbacks and settings fixed at construction
     internal CompanionSession(CompanionProfile profile, InterfaceDiscovery discovery, Func<DiscoveryResult, CancellationToken, ValueTask> publish,
@@ -228,10 +228,10 @@ internal sealed class CompanionSession
     internal bool TryForgetRejectedWatch(string itemName) => _watchesByItemName.TryRemove(itemName, out _);
 
     /// <summary>
-    /// Checks the event items after the subscription applied its items: ends the connection when one is rejected,
-    /// and starts the condition refresh once all are created.
+    /// Checks the event items after the subscription applied its items: logs and drops each rejected one,
+    /// and starts the condition refresh once all others are created, if any.
     /// </summary>
-    // SDS-CMP-69, SDS-CMP-127, SDS-CMP-131 — Refresh once all event items are Created
+    // SDS-CMP-69, SDS-CMP-127, SDS-CMP-259 — Refresh once all accepted event items are Created
     internal void CheckEventItems()
     {
         if (Volatile.Read(ref _eventSubscription) is not { } subscription || _eventItems.IsEmpty || Volatile.Read(ref _failed) == 1)
@@ -239,11 +239,13 @@ internal sealed class CompanionSession
             return;
         }
 
+        var pending = false;
         foreach (var (itemName, interfaceName) in _eventItems)
         {
             if (!subscription.MonitoredItems.TryGetMonitoredItemByName(itemName, out var item) || item is null)
             {
-                return;
+                pending = true;
+                continue;
             }
 
             if (item.Created)
@@ -251,12 +253,23 @@ internal sealed class CompanionSession
                 continue;
             }
 
-            // SDS-CMP-127 — Item the server did not create
+            // SDS-CMP-127, SDS-CMP-259 — Item the server did not create, dropped once
             if (item.Error is { } error && StatusCode.IsBad(error.StatusCode))
             {
-                RejectEventItem(interfaceName, error.StatusCode);
+                if (_eventItems.TryRemove(itemName, out _))
+                {
+                    OpcUaLog.EventItemRejected(_logger, _deviceName, interfaceName, error.StatusCode);
+                }
+
+                continue;
             }
 
+            pending = true;
+        }
+
+        // SDS-CMP-259 — No refresh while waiting or without accepted items
+        if (pending || _eventItems.IsEmpty)
+        {
             return;
         }
 
@@ -442,18 +455,8 @@ internal sealed class CompanionSession
         }
         else
         {
-            // SDS-CMP-127, SDS-CMP-138 — Item the client refused, without a server status
-            RejectEventItem(info.Name, StatusCodes.Bad);
-        }
-    }
-
-    // SDS-CMP-127, SDS-CMP-131 — Log the rejected event item, then end the connection
-    private void RejectEventItem(string interfaceName, StatusCode statusCode)
-    {
-        if (Interlocked.Exchange(ref _failed, 1) == 0)
-        {
-            OpcUaLog.EventItemRejected(_logger, _deviceName, interfaceName, statusCode);
-            _onFailed();
+            // SDS-CMP-127, SDS-CMP-138, SDS-CMP-259 — Item the client refused, session continues
+            OpcUaLog.EventItemRejected(_logger, _deviceName, info.Name, StatusCodes.Bad);
         }
     }
 
