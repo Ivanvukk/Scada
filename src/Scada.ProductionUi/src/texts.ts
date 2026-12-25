@@ -4,6 +4,10 @@ export const texts = {
   tabs: {
     // SDS-JOB-81 — Name of the Jobs tab
     jobs: "Jobs",
+    // SDS-PUI-07 — Name of the Tag watch tab
+    tagWatch: "Tag watch",
+    // SDS-PUI-07 — Name of the Moulding tab
+    moulding: "Moulding",
   },
   // SDS-PUI-18 — Message that the JobService cannot be reached
   jobServiceUnreachable: "The JobService cannot be reached.",
@@ -61,4 +65,40 @@ export const texts = {
   jobStateDetail: (state: string, detail: string) => `${state}: ${detail}`,
   deleteJobTitle: "Delete job",
   deleteJobQuestion: (name: string) => `Delete the job "${name}"?`,
+  // SDS-TWT-35 — Texts of the Tag watch view
+  addTag: "Add tag",
+  tagName: "Tag name",
+  currentValue: "Current value",
+  lastUpdate: "Time of last update",
+  remove: "Remove",
+  badQuality: "Bad quality",
+  noValue: "No value",
+  tagNotFound: "Tag not found",
+  noWatchedTags: "No watched tags",
+  watchListFull: "At most 100 watched tags",
+  // SDS-TWT-39 — Message that the TagService cannot be reached
+  tagServiceUnreachable: "The TagService cannot be reached.",
+  // SDS-MLD-30 — Faceplate without a Machine description or Interface
+  noMachineDescription: "No Machine description",
+  // SDS-MLD-36 — Field without a field tag
+  noTag: "No tag",
+  // SDS-MLD-32, SDS-MLD-33 — Faceplate section headings
+  faceplateSections: {
+    identification: "Identification",
+    machineStatus: "MachineStatus",
+    activeJob: "ActiveJob",
+    activeJobValues: "ActiveJobValues",
+  },
+  // SDS-MLD-40 — Labels of the faceplate buttons
+  faceplateActions: {
+    startJob: "Start job",
+    interruptJob: "Interrupt job",
+    finishJob: "Finish job",
+    stopAtCycleEnd: "Stop at cycle end",
+    resetJobCounters: "Reset job counters",
+  },
+  // SDS-MLD-57 — Accepted action result naming the action
+  actionAccepted: (action: string) => `${action} accepted`,
+  // SDS-MLD-57 — Failed action result naming the action and reason
+  actionFailed: (action: string, reason: string) => `${action} failed: ${reason}`,
 } as const;

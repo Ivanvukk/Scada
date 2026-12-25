@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-24
-- **Decided by:** @ivu (decisions 1 to 5, 2026-12-24). Awaiting sign-off of the written ADR.
+- **Decided by:** @ivu (decisions 1 to 6, 2026-12-24, and decisions 7 and 8, 2026-12-25). Awaiting sign-off of the written ADR.
 - **Applies to:** the new `Scada.JobService`, the new Production UI, the ManagementService and its configuration UI.
 - **Builds on:** [ADR-0003](0003-configuration-ui-react.md), which left the operator client open, and [ADR-0004](0004-event-store-and-event-sourced-alarms.md), section on private databases.
 - **Amends:** [ADR-0002](0002-message-wire-contract.md), amendment 16 (the sender of job method calls).
@@ -19,6 +19,8 @@ Production jobs ([jobs.urs.md](../requirements/jobs.urs.md)) are work of Operato
 4. **A new Production UI** is a React single-page application for all production screens of Operators and Shift supervisors. Its first screen is the jobs view. A separate static host serves it. The browser calls the JobService directly, so the JobService allows requests from the Production UI origin (CORS).
 5. **Shared UI code** lives in one shared npm package used by the configuration UI and the Production UI.
 6. **The configuration UI** loses its Jobs tab. It stays the Process engineer's UI of ADR-0003.
+7. **Current tag values come from a new `Scada.TagService`** (added 2026-12-25), the TagService that ADR-0002 already names as a reader of `scada.tag-values`. Its first scope is only to keep the latest value of each tag in memory and serve it, with the tag list read from the ManagementService, to the Production UI's Tag watch tab. The browser calls it directly, with CORS like the JobService. Writes from the TagService stay out of this scope.
+8. **The Moulding faceplate uses the TagService** (added 2026-12-25). The TagService reads EUROMAP 77 devices and their machine descriptions from the ManagementService, and sends the faceplate's method calls as `MethodCallRequest` through the device service, as ADR-0002 already names it the sender.
 
 ## Alternatives considered
 
@@ -34,5 +36,6 @@ Production jobs ([jobs.urs.md](../requirements/jobs.urs.md)) are work of Operato
 
 ## Follow-up
 
+- FDS and SDS for the TagService (Tag watch, [tag-watch.urs.md](../requirements/tag-watch.urs.md)).
 - FDS and SDS for the JobService (jobs) and the Production UI. Jobs lines removed from the ManagementService specs and code.
 - SDS: the static host, how the Production UI learns the JobService address, the CORS configuration, and the layout of the npm workspace.

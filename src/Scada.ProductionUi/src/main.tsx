@@ -6,7 +6,7 @@ import { loadConfig } from "./config";
 import { routes } from "./routes";
 import { texts } from "./texts";
 
-// SDS-PUI-04 — JobService address read before the first render
+// SDS-PUI-04, SDS-TWT-20 — Service addresses read before the first render
 await loadConfig();
 
 // SDS-PUI-09 — Page title from texts.ts

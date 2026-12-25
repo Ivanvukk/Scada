@@ -6,13 +6,13 @@ project: Scada.ProductionUi
 parents: [production-ui.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.1.0
-last_updated: 2026-12-24
+version: 0.3.0
+last_updated: 2026-12-25
 ---
 
 # Production UI — Software Design
 
-The Production UI [PROPOSED] is a React single-page application in TypeScript, served by a static nginx container and calling the JobService of [jobs.sds.md](../../../Scada.JobService/docs/specs/jobs.sds.md) directly ([ADR-0008](../../../../docs/adr/0008-production-ui-and-job-service.md)). Names are relative to `src/Scada.ProductionUi/src`.
+The Production UI [PROPOSED] is a React single-page application in TypeScript, served by a static nginx container and calling the JobService of [jobs.sds.md](../../../Scada.JobService/docs/specs/jobs.sds.md) and the TagService of [tag-watch.sds.md](../../../Scada.TagService/docs/specs/tag-watch.sds.md) directly ([ADR-0008](../../../../docs/adr/0008-production-ui-and-job-service.md)). Names are relative to `src/Scada.ProductionUi/src`.
 
 ## Design
 
@@ -26,14 +26,18 @@ The Production UI [PROPOSED] is a React single-page application in TypeScript, s
 - **SDS-PUI-24** (FDS-PUI-01.1) [PROPOSED] The Vite dev server shall use port 5174.
 
 ### Frame
-- **SDS-PUI-07** (FDS-PUI-01.2, 01.3) [PROPOSED] Component `AppShell` shall render a header bar with `texts.appTitle` and a Fluent `TabList` holding the single tab "Jobs", above an `<Outlet />`.
+- **SDS-PUI-07** (FDS-PUI-01.2, 01.5, 01.6) [PROPOSED] Component `AppShell` shall render a header bar with `texts.appTitle` and a Fluent `TabList` with the tabs "Jobs", "Tag watch", and "Moulding", above an `<Outlet />`.
+- **SDS-PUI-25** (FDS-PUI-01.2, 01.5, 01.6) [PROPOSED] `AppShell` shall navigate to `/`, `/tag-watch`, or `/moulding` on tab selection and select the tab that matches the path.
+- **SDS-PUI-27** (FDS-PUI-01.6) [PROPOSED] `routes.tsx` shall map the path `/moulding` to `MouldingView` of moulding.sds.md inside the layout route of `AppShell`.
+- **SDS-PUI-28** (FDS-PUI-01.6) [PROPOSED] `AppShell` shall select the tab "Moulding" for `/moulding` and every path below it.
+- **SDS-PUI-26** (FDS-PUI-01.5) [PROPOSED] `routes.tsx` shall map the path `/tag-watch` to `TagWatchView` of tag-watch.sds.md inside the layout route of `AppShell`.
 - **SDS-PUI-08** (FDS-PUI-01.4) [PROPOSED] `routes.tsx` shall map the path `/` to `JobListPage` of jobs.sds.md inside the layout route of `AppShell`, with the tab "Jobs" selected.
 - **SDS-PUI-09** (FDS-PUI-01.1) [PROPOSED] Module `texts.ts` shall hold every text shown by the application in English, so no component contains a literal text.
 - **SDS-PUI-10** (FDS-PUI-01.1) [PROPOSED] The application root shall wrap all routes in one Fluent `FluentProvider` with `theme` of `@scada/ui-shared` and hold one Fluent `Toaster` with the id of `toaster.ts`.
 
 ### JobService not reachable or failing
-- **SDS-PUI-11** (FDS-PUI-02.1, 02.2) [PROPOSED] Every request of the UI shall go through `request` of `@scada/ui-shared` with the `jobServiceUrl` of SDS-PUI-04 as prefix, and its `unreachable` and `serverError` results drive SDS-PUI-18 and 19.
-- **SDS-PUI-18** (FDS-PUI-02.1) Each screen shall show `UnreachableBanner` with `texts.jobServiceUnreachable` on an `unreachable` result of any request, as SDS-JOB-76 states for the jobs view.
+- **SDS-PUI-11** (FDS-PUI-02.1, 02.2) [PROPOSED] Every JobService request of the UI shall go through `request` of `@scada/ui-shared` with the `jobServiceUrl` of SDS-PUI-04 as prefix, and its `unreachable` and `serverError` results drive SDS-PUI-18 and 19.
+- **SDS-PUI-18** (FDS-PUI-02.1) Each screen that calls the JobService shall show `UnreachableBanner` with `texts.jobServiceUnreachable` on an `unreachable` result of any request, as SDS-JOB-76 states for the jobs view.
 - **SDS-PUI-19** (FDS-PUI-02.2) Each screen shall call `useResultFeedback` with `texts.requestFailed`, which shows the error `Toast` on a `serverError` result.
 
 ### Shared UI package
@@ -45,8 +49,9 @@ The Production UI [PROPOSED] is a React single-page application in TypeScript, s
 - **SDS-PUI-17** (FDS-PUI-01.1) [PROPOSED] `@scada/ui-shared` shall hold the test helpers `api/fetchDouble.ts`, `testSetup.ts`, and `testCss.ts`, while `renderAt` stays in each UI, as it renders that UI's routes.
 
 ### Tests
-- **SDS-PUI-20** (FDS-PUI-01.2, 01.3, 01.4) Vitest tests in `AppShell.test.tsx` shall assert the single tab "Jobs", that it is selected, and that `/` shows the jobs view.
+- **SDS-PUI-20** (FDS-PUI-01.2, 01.4, 01.5) Vitest tests in `AppShell.test.tsx` shall assert both tabs, the selected tab per path, and the view shown at `/` and `/tag-watch`.
 - **SDS-PUI-21** (FDS-PUI-02.1, 02.2) Vitest tests in `errors.test.tsx` shall assert the banner text for a failed fetch and the toast for a 500 answer.
+- **SDS-PUI-29** (FDS-PUI-01.6) Vitest tests in `AppShell.test.tsx` shall assert the Moulding tab, its selection for faceplate paths, and the view shown at `/moulding`.
 - **SDS-PUI-22** (FDS-PUI-01.1, 02.1) Vitest tests in `config.test.ts` shall assert the read of `jobServiceUrl` from `/config.json`.
 
 ## Notes
@@ -60,4 +65,6 @@ The Production UI [PROPOSED] is a React single-page application in TypeScript, s
 - **Q-04** @ivu — Shared package: one root workspace, `@scada/ui-shared` as source without a build, only files both UIs use (SDS-PUI-12 to 17). Default: yes.
 
 ## Changelog
+- 0.3.0 2026-12-25 @ivu — Moulding tab (FDS-PUI-01.6): edited SDS-PUI-07, 25, added 27, 28, 29.
+- 0.2.0 2026-12-25 @ivu — Tag watch tab (FDS-PUI-01.5, 01.3 struck): edited SDS-PUI-07, 11, 18, 20, added 25, 26.
 - 0.1.0 2026-12-24 @ivu — Initial draft from production-ui.fds.md 0.1.0 and ADR-0008.
