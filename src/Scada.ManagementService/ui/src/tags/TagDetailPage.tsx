@@ -5,10 +5,7 @@ import { getDevices } from "../api/devicesApi";
 import { dataAccessNames, dataTypeNames, tagTypeNames } from "../api/enums";
 import { getTag } from "../api/tagsApi";
 import type { DeviceDto, TagDto } from "../api/types";
-import { useApiLoad } from "../api/useApiLoad";
-import { UnreachableBanner } from "../errors/UnreachableBanner";
-import { useResultFeedback } from "../errors/useResultFeedback";
-import { PageHeader, PageStack } from "../PageHeader";
+import { PageHeader, PageStack, UnreachableBanner, useApiLoad, useResultFeedback } from "@scada/ui-shared";
 import { texts } from "../texts";
 
 /** Router state that carries the tag returned by a save. */
@@ -65,7 +62,7 @@ export function TagDetailPage() {
   const navigate = useNavigate();
   const saved = (useLocation().state as TagState | null)?.tag;
   const styles = useStyles();
-  const { unreachable, report } = useResultFeedback();
+  const { unreachable, report } = useResultFeedback(texts.requestFailed);
   const [tag, setTag] = useState<TagDto | undefined>(undefined);
   const [devices, setDevices] = useState<DeviceDto[] | undefined>(undefined);
   const [notFound, setNotFound] = useState(false);
@@ -120,7 +117,7 @@ export function TagDetailPage() {
           }
         />
       }
-      <UnreachableBanner show={unreachable} />
+      <UnreachableBanner show={unreachable} text={texts.configurationUnreachable} />
       {notFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.tagNotFound}</MessageBarBody>

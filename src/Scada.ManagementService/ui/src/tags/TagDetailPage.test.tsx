@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, stubRoutes } from "../api/fetchDouble";
+import { json, stubRoutes } from "@scada/ui-shared/fetchDouble";
 import { device, tag, tagId } from "../api/testData";
-import { cssOf } from "../testCss";
+import { cssOf } from "@scada/ui-shared/testCss";
 import { texts } from "../texts";
 import { renderAt } from "../testRender";
 

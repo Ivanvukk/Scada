@@ -144,3 +144,11 @@ export const texts = {
     serialNumber: "Serial number",
   } as Readonly<Record<string, string>>,
 } as const;
+
+/** Form field labels by item name, for ErrorSummary. */
+// SDS-UI-138, SDS-UI-177 — Field labels passed to the shared ErrorSummary
+export const errorLabels: Readonly<Record<string, string>> = {
+  ...texts.settingsItems,
+  ...texts.deviceItems,
+  ...texts.tagItems,
+};

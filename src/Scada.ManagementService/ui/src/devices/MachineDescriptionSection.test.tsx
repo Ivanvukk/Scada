@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, stubFetch, stubRoutes, type FetchCall } from "../api/fetchDouble";
+import { json, stubFetch, stubRoutes, type FetchCall } from "@scada/ui-shared/fetchDouble";
 import { device, deviceId } from "../api/testData";
 import type { MachineDescriptionDto } from "../api/types";
 import { texts } from "../texts";

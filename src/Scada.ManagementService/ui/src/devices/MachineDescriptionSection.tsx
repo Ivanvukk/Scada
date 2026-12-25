@@ -11,7 +11,7 @@ import {
 } from "@fluentui/react-components";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
-import type { ApiResult } from "../api/apiResult";
+import type { ApiResult } from "@scada/ui-shared";
 import type { DiscoveredInterface, DiscoveredVariable, MachineDescriptionDto } from "../api/types";
 import { texts } from "../texts";
 import { useItemStyles } from "./DeviceItems";

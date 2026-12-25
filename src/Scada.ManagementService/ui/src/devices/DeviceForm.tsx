@@ -13,18 +13,21 @@ import {
 } from "@fluentui/react-components";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import type { ApiResult } from "../api/apiResult";
+import {
+  type ApiResult,
+  ErrorSummary,
+  FieldError,
+  PageHeader,
+  PageStack,
+  UnreachableBanner,
+  useApiLoad,
+  useResultFeedback,
+} from "@scada/ui-shared";
 import { defaultSettings, defaultSettingsText } from "../api/defaultSettings";
 import { createDevice, getDevice, updateDevice, type DeviceInput } from "../api/devicesApi";
 import { deviceAuthenticationNames, deviceTypeNames } from "../api/enums";
 import type { DeviceDto } from "../api/types";
-import { useApiLoad } from "../api/useApiLoad";
-import { ErrorSummary } from "../errors/ErrorSummary";
-import { FieldError } from "../errors/FieldError";
-import { UnreachableBanner } from "../errors/UnreachableBanner";
-import { useResultFeedback } from "../errors/useResultFeedback";
-import { PageHeader, PageStack } from "../PageHeader";
-import { texts } from "../texts";
+import { errorLabels, texts } from "../texts";
 import type { DeviceState } from "./DeviceDetailPage";
 import { DeviceTypePicker } from "./DeviceTypePicker";
 import { OpcUaSettingsForm, type SettingsObject } from "./OpcUaSettingsForm";
@@ -137,7 +140,7 @@ export function DeviceForm() {
   const { deviceId } = useParams();
   const [query] = useSearchParams();
   const navigate = useNavigate();
-  const { unreachable, report } = useResultFeedback();
+  const { unreachable, report } = useResultFeedback(texts.requestFailed);
   const [loaded, setLoaded] = useState<DeviceDto | undefined>(undefined);
   const [values, setValues] = useState<DeviceFormValues>(() => {
     if (deviceId !== undefined) {
@@ -223,7 +226,7 @@ export function DeviceForm() {
         // SDS-UI-70 — Form title, no header actions
         <PageHeader title={deviceId === undefined ? texts.deviceNew : texts.deviceEdit} />
       }
-      <UnreachableBanner show={unreachable} />
+      <UnreachableBanner show={unreachable} text={texts.configurationUnreachable} />
       {notFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.deviceNotFound}</MessageBarBody>
@@ -234,7 +237,7 @@ export function DeviceForm() {
           <MessageBarBody>{texts.requestInvalid}</MessageBarBody>
         </MessageBar>
       )}
-      <ErrorSummary errors={errors} />
+      <ErrorSummary errors={errors} labels={errorLabels} format={texts.configurationError} />
       {(deviceId === undefined || loaded !== undefined) && (
         // SDS-UI-45 — No own validation, the browser's is switched off
         <form className={styles.form} noValidate onSubmit={(event) => void save(event)}>

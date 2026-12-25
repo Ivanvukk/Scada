@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, stubFetch, stubRoutes } from "../api/fetchDouble";
+import { json, stubFetch, stubRoutes } from "@scada/ui-shared/fetchDouble";
 import { device, deviceId } from "../api/testData";
 import { texts } from "../texts";
-import { cssOf } from "../testCss";
+import { cssOf } from "@scada/ui-shared/testCss";
 import { renderAt } from "../testRender";
 
 afterEach(() => {

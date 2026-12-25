@@ -4,10 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { getDevice } from "../api/devicesApi";
 import { getMachineDescription } from "../api/machineDescriptionApi";
 import type { DeviceDto } from "../api/types";
-import { useApiLoad } from "../api/useApiLoad";
-import { UnreachableBanner } from "../errors/UnreachableBanner";
-import { useResultFeedback } from "../errors/useResultFeedback";
-import { PageHeader, PageStack } from "../PageHeader";
+import { PageHeader, PageStack, UnreachableBanner, useApiLoad, useResultFeedback } from "@scada/ui-shared";
 import { texts } from "../texts";
 import { parseObject } from "./DeviceForm";
 import { DeviceItems } from "./DeviceItems";
@@ -24,7 +21,7 @@ export function DeviceDetailPage() {
   const { deviceId = "" } = useParams();
   const navigate = useNavigate();
   const saved = (useLocation().state as DeviceState | null)?.device;
-  const { unreachable, report } = useResultFeedback();
+  const { unreachable, report } = useResultFeedback(texts.requestFailed);
   const [device, setDevice] = useState<DeviceDto | undefined>(undefined);
   const [notFound, setNotFound] = useState(false);
 
@@ -79,7 +76,7 @@ export function DeviceDetailPage() {
           }
         />
       }
-      <UnreachableBanner show={unreachable} />
+      <UnreachableBanner show={unreachable} text={texts.configurationUnreachable} />
       {notFound && (
         <MessageBar intent="error">
           <MessageBarBody>{texts.deviceNotFound}</MessageBarBody>

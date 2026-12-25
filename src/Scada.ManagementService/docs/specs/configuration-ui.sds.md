@@ -6,8 +6,8 @@ project: Scada.ManagementService
 parents: [configuration-ui.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.19.0
-last_updated: 2026-12-22
+version: 0.20.0
+last_updated: 2026-12-24
 ---
 
 # Configuration UI — Software Design
@@ -33,7 +33,7 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-12** (FDS-UI-11.1) [PROPOSED] The client shall map a rejected `fetch` call, which means no response, to `unreachable`.
 - **SDS-UI-56** (FDS-UI-11.2, 11.3) [PROPOSED] The client shall map a status from `500` to `599`, and any other status that no other line maps, to `serverError`.
 - **SDS-UI-13** (FDS-UI-02.4, 05.5) [PROPOSED] Module `api/enums.ts` shall map each integer value of `DeviceType` to its name, mirroring the enum of `Scada.Domain`.
-- **SDS-UI-127** (FDS-UI-02.2, 03.3, 05.1, 05.3, 05.5, 05.7, 06.3, 06.5) Hook `useApiLoad(fetcher, deps)` in `api/useApiLoad.ts` shall return `{ result, reload }`, fetch on each `deps` change unless the fetcher returns `undefined`, and ignore a response superseded by a newer request or unmount.
+- **SDS-UI-127** (FDS-UI-02.2, 03.3, 05.1, 05.3, 05.5, 05.7, 06.3, 06.5) Hook `useApiLoad(fetcher, deps)` in `@scada/ui-shared` shall return `{ result, reload }`, fetch on each `deps` change unless the fetcher returns `undefined`, and drop responses after a newer request or unmount.
 
 ### Device screens
 - **SDS-UI-14** (FDS-UI-02.1, 02.4) [PROPOSED] Component `DeviceListPage` shall load `GET /api/devices` and show each device with name, device type name, and enabled flag as "Yes" or "No" in a Fluent `DataGrid`.
@@ -60,7 +60,7 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-92** (FDS-UI-01.5) [PROPOSED] Components shall take styles only from `makeStyles` and Fluent `tokens`, with no `.css` file, no inline `style`, and no literal color.
 
 ### Page header and spacing
-- **SDS-UI-66** (FDS-UI-01.5) [PROPOSED] Component `PageHeader({ title, actions })` shall render one row with the title as `Title2` in an `h1` on the left and the actions on the right.
+- **SDS-UI-66** (FDS-UI-01.5) [PROPOSED] Component `PageHeader({ title, actions })` of `@scada/ui-shared` shall render one row with the title as `Title2` in an `h1` on the left and the actions on the right.
 - **SDS-UI-67** (FDS-UI-01.5) [PROPOSED] Every page shall stack page header, messages, content, and pager in one column with a gap of `spacingVerticalL`.
 - **SDS-UI-68** (FDS-UI-02.1) [PROPOSED] `DeviceListPage` shall give `PageHeader` the title "Devices" and the primary action "New device".
 - **SDS-UI-69** (FDS-UI-02.2) [PROPOSED] `DeviceDetailPage` shall give `PageHeader` the device name as title and the actions "Edit" (primary) and "Back to devices".
@@ -216,13 +216,15 @@ The configuration UI [PROPOSED] is a React single-page application in TypeScript
 - **SDS-UI-58** (FDS-UI-11.2) [PROPOSED] The application root shall hold one Fluent `Toaster` that shows the toasts of SDS-UI-57.
 
 ### Build and delivery
-- **SDS-UI-47** (FDS-UI-01.1) [PROPOSED] The UI source shall live in `src/Scada.ManagementService/ui` and build to `src/Scada.ManagementService/wwwroot`.
-- **SDS-UI-48** (FDS-UI-01.1) [PROPOSED] A target in `Scada.ManagementService.csproj` shall run `npm ci` and `npm run build` before `dotnet publish`, so the image holds the built files.
+- **SDS-UI-47** (FDS-UI-01.1) [PROPOSED] The UI source shall live in `src/Scada.ManagementService/ui`, be a workspace of the root `package.json` of SDS-PUI-12, and build to `src/Scada.ManagementService/wwwroot`.
+- **SDS-UI-48** (FDS-UI-01.1) [PROPOSED] A target in `Scada.ManagementService.csproj` shall run `npm ci` at the repository root and `npm run build --workspace scada-configuration-ui` before `dotnet publish`.
+- **SDS-UI-177** (FDS-UI-01.1, 01.5, 10.1, 10.2, 11.1, 11.2) [PROPOSED] The UI shall import `apiResult`, `useApiLoad`, `time`, `theme`, `PageHeader`, `ConfirmDialog`, `ErrorSummary`, `FieldError`, `UnreachableBanner`, `useResultFeedback`, and `toaster` from `@scada/ui-shared` (SDS-PUI-13) and pass its own texts.
+- **SDS-UI-178** (FDS-UI-01.1) [PROPOSED] The UI shall hold no Jobs tab, no `jobs` folder, no `api/jobsApi.ts`, and no job texts, as jobs moved to the Production UI (ADR-0008).
 - **SDS-UI-55** (FDS-UI-01.1) [PROPOSED] The CI workflow shall install Node 22 LTS before the .NET build.
 - **SDS-UI-49** (FDS-UI-01.1) [PROPOSED] The UI shall use Vite with `@vitejs/plugin-react` and the TypeScript compiler in `strict` mode.
 - **SDS-UI-50** (FDS-UI-01.1) [PROPOSED] The UI shall use React Router for the routes of the screens above.
 - **SDS-UI-51** (FDS-UI-01.1) [PROPOSED] The UI shall use Fluent UI React v9 (`@fluentui/react-components`) for all components and no other component library.
-- **SDS-UI-52** (FDS-UI-01.5) [PROPOSED] Module `theme.ts` shall build the single Fluent theme from theme tokens with a neutral gray brand ramp, for the industrial look.
+- **SDS-UI-52** (FDS-UI-01.5) [PROPOSED] Module `theme.ts` of `@scada/ui-shared` shall build the single Fluent theme from theme tokens with a neutral gray brand ramp, for the industrial look.
 - **SDS-UI-53** (FDS-UI-01.5) [PROPOSED] Components shall take every color from the theme, which uses color only for states such as errors, through the Fluent status tokens.
 - **SDS-UI-54** (FDS-UI-01.5) [PROPOSED] The application root shall wrap all routes in one Fluent `FluentProvider` that receives the theme of `theme.ts`.
 
@@ -280,3 +282,4 @@ Accepted risk (owner decision 2026-12-21): a settings item stored as an empty va
 - 0.17.0 2026-12-22 @ivu — Owner decision 2026-12-22: Machine description tree (162 to 165, replacing 146 and 155), tag tree (166 to 170).
 - 0.18.0 2026-12-22 @ivu — Owner decision: discovery is always automatic, 140 replaced by 171, 149, 150, 152 to 154 struck, new 172 (no variable list), 173 (branch before tag).
 - 0.19.0 2026-12-22 @ivu — Owner decision 2026-12-22: Reconnect on failed discovery switch (174 to 176).
+- 0.20.0 2026-12-24 @ivu — Shared package and root workspace (SDS-UI-47, 48, 52, 66, 127 amended, new 177), Jobs tab and jobs code removed (new 178), ADR-0008.

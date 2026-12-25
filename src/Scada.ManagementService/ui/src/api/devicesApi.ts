@@ -1,4 +1,4 @@
-import { request, type ApiResult } from "./apiResult";
+import { type ApiResult, request } from "@scada/ui-shared";
 import type { DeviceDto } from "./types";
 
 /** Device configuration without the Id, as sent to create or update a device. */

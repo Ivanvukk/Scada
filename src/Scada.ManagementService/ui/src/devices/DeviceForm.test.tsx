@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultSettings, defaultSettingsText } from "../api/defaultSettings";
-import { json, stubRoutes, type FetchCall } from "../api/fetchDouble";
+import { json, stubRoutes, type FetchCall } from "@scada/ui-shared/fetchDouble";
 import { device, deviceId } from "../api/testData";
 import { texts } from "../texts";
-import { cssOf } from "../testCss";
+import { cssOf } from "@scada/ui-shared/testCss";
 import { renderAt } from "../testRender";
 
 afterEach(() => {

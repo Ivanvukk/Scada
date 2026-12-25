@@ -1,0 +1,4 @@
+{
+  "jobServiceUrl": "https://localhost:5103",
+  "tagServiceUrl": "https://localhost:5104"
+}

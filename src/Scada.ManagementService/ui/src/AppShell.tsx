@@ -23,6 +23,7 @@ const useStyles = makeStyles({
 });
 
 /** Value of a tab, which is also the first path segment it opens. */
+// SDS-UI-178 — No Jobs tab
 type TabName = "devices" | "tags";
 
 const isUnder = (pathname: string, root: string): boolean => pathname === root || pathname.startsWith(`${root}/`);

@@ -1,0 +1,9 @@
+{
+  "name": "scada",
+  "private": true,
+  "workspaces": [
+    "src/Scada.UiShared",
+    "src/Scada.ManagementService/ui",
+    "src/Scada.ProductionUi"
+  ]
+}

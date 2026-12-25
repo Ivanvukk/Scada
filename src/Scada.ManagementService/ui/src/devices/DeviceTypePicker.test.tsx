@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deviceTypeNames } from "../api/enums";
-import { cssOf } from "../testCss";
+import { cssOf } from "@scada/ui-shared/testCss";
 import { texts } from "../texts";
 import { DeviceTypePicker } from "./DeviceTypePicker";
 
