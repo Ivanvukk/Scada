@@ -41,3 +41,6 @@ GRANT INSERT ON events TO events_writer;
 
 -- SDS-EVT-57 — Index for the latest records, newest first
 CREATE INDEX IF NOT EXISTS events_device_time_sequence_idx ON events (device_time DESC, sequence DESC);
+-- SDS-EVT-67 — Indexes for the latest records of one device or event type
+CREATE INDEX IF NOT EXISTS events_device_id_device_time_sequence_idx ON events (device_id, device_time DESC, sequence DESC);
+CREATE INDEX IF NOT EXISTS events_event_type_name_device_time_sequence_idx ON events (event_type_name, device_time DESC, sequence DESC);

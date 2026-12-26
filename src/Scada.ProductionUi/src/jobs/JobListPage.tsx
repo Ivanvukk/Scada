@@ -24,12 +24,18 @@ import { texts } from "../texts";
 import { deviceText, sendStateText } from "./jobCells";
 import { JobDetailsDialog } from "./JobDetailsDialog";
 import { JobFormDialog } from "./JobFormDialog";
+import { useJobProgress } from "./jobProgress";
 
 const useStyles = makeStyles({
   days: {
     display: "flex",
     alignItems: "flex-end",
     gap: tokens.spacingHorizontalS,
+  },
+  actionsCell: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: "232px",
   },
   rowActions: {
     display: "flex",
@@ -75,6 +81,9 @@ export function JobListPage() {
   // SDS-JOB-75 — Load the devices for their names
   const devicesLoad = useApiLoad(getDevices, []);
   const devices = devicesLoad.result?.kind === "ok" ? devicesLoad.result.value : undefined;
+
+  // SDS-JOB-176 — Progress of the shown sent jobs
+  const progress = useJobProgress(jobs);
 
   useEffect(() => {
     if (jobsLoad.result === undefined) {
@@ -179,21 +188,27 @@ export function JobListPage() {
         renderCell: (job) => (sending.has(job.id) ? texts.sending : sendStateText(job)),
       }),
       createTableColumn<JobDto>({
+        columnId: "progress",
+        // SDS-JOB-178 — Progress column after the send state
+        renderHeaderCell: () => texts.jobProgress,
+        renderCell: (job) => progress(job),
+      }),
+      createTableColumn<JobDto>({
         columnId: "actions",
         renderHeaderCell: () => texts.actions,
         renderCell: (job) => (
           <div className={styles.rowActions}>
             {
               // SDS-JOB-89 — Edit opens the form filled from the row
-              <Button onClick={() => setForm({ job })}>{texts.edit}</Button>
+              <Button size="small" onClick={() => setForm({ job })}>{texts.edit}</Button>
             }
             {
               // SDS-JOB-90 — Delete asks for confirmation
-              <Button onClick={() => setToDelete(job)}>{texts.delete}</Button>
+              <Button size="small" onClick={() => setToDelete(job)}>{texts.delete}</Button>
             }
             {
               // SDS-JOB-91, SDS-JOB-92 — Send, disabled while sending
-              <Button disabled={sending.has(job.id)} onClick={() => void send(job)}>
+              <Button size="small" disabled={sending.has(job.id)} onClick={() => void send(job)}>
                 {texts.send}
               </Button>
             }
@@ -202,7 +217,7 @@ export function JobListPage() {
       }),
     ],
     // send reads only setters and the stable reload, so it is not a dependency.
-    [devices, sending, styles.rowActions],
+    [devices, sending, progress, styles.rowActions],
   );
 
   // SDS-PUI-18, SDS-JOB-76 — Banner on an unreachable result of any request
@@ -258,13 +273,21 @@ export function JobListPage() {
         <DataGrid items={jobs} columns={columns} getRowId={(job: JobDto) => job.id}>
           <DataGridHeader>
             <DataGridRow>
-              {({ renderHeaderCell }) => <DataGridHeaderCell>{renderHeaderCell()}</DataGridHeaderCell>}
+              {({ columnId, renderHeaderCell }) => (
+                <DataGridHeaderCell className={columnId === "actions" ? styles.actionsCell : undefined}>
+                  {renderHeaderCell()}
+                </DataGridHeaderCell>
+              )}
             </DataGridRow>
           </DataGridHeader>
           <DataGridBody<JobDto>>
             {({ item, rowId }) => (
               <DataGridRow<JobDto> key={rowId}>
-                {({ renderCell }) => <DataGridCell>{renderCell(item)}</DataGridCell>}
+                {({ columnId, renderCell }) => (
+                  <DataGridCell className={columnId === "actions" ? styles.actionsCell : undefined}>
+                    {renderCell(item)}
+                  </DataGridCell>
+                )}
               </DataGridRow>
             )}
           </DataGridBody>

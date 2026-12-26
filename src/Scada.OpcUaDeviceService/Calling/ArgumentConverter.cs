@@ -95,6 +95,12 @@ internal sealed class ArgumentConverter(IEncodeableTypeLookup types, ITypeTable 
     // SDS-CMP-75 — Published shapes of numbers, value kinds, strings, and structures
     private async Task<Variant?> ConvertScalarAsync(JsonElement input, NodeId dataType, BuiltInType builtInType, CancellationToken cancellationToken)
     {
+        // SDS-CMP-262 — Standard structure TimeZoneDataType, which is no IStructure
+        if (dataType == DataTypeIds.TimeZoneDataType)
+        {
+            return ToTimeZone(input);
+        }
+
         switch (builtInType)
         {
             case BuiltInType.Boolean or BuiltInType.Float or BuiltInType.Double or BuiltInType.String:
@@ -118,6 +124,17 @@ internal sealed class ArgumentConverter(IEncodeableTypeLookup types, ITypeTable 
                 return null;
         }
     }
+
+    // SDS-CMP-262 — Offset in minutes and DaylightSavingInOffset, both required
+    private static Variant? ToTimeZone(JsonElement input)
+        => input.ValueKind == JsonValueKind.Object
+            && input.TryGetProperty(nameof(TimeZoneDataType.Offset), out var offset)
+            && offset.ValueKind == JsonValueKind.Number
+            && offset.TryGetInt16(out var minutes)
+            && input.TryGetProperty(nameof(TimeZoneDataType.DaylightSavingInOffset), out var daylight)
+            && daylight.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? (Variant?)Variant.From(new ExtensionObject(new TimeZoneDataType { Offset = minutes, DaylightSavingInOffset = daylight.GetBoolean() }, false))
+                : null;
 
     // SDS-CMP-75 — The value member of an Enumeration, OptionSet, or MultiState object
     private static JsonElement ValueOf(JsonElement input)

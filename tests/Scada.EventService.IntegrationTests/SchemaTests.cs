@@ -119,4 +119,24 @@ public sealed class SchemaTests(PostgresFixture postgres)
 
         Assert.Single(indexes);
     }
+
+    // SDS-EVT-74 — Indexes for one device and one event type through pg_indexes
+    [Theory]
+    [InlineData("device_id")]
+    [InlineData("event_type_name")]
+    [Trait("Requirement", "FDS-EVT-04.4")]
+    [Trait("Requirement", "FDS-EVT-04.5")]
+    [Trait("Requirement", "SDS-EVT-67")]
+    [Trait("Requirement", "SDS-EVT-74")]
+    public async Task Script_creates_the_latest_records_index_of_a_filter(string column)
+    {
+        await using var database = await TestDatabase.CreateAsync(postgres, Now);
+
+        var indexes = await database.QueryAsync($"""
+            SELECT indexdef FROM pg_indexes
+            WHERE tablename = 'events' AND schemaname = current_schema() AND indexdef LIKE '%({column}, device_time DESC, sequence DESC)%'
+            """);
+
+        Assert.Single(indexes);
+    }
 }

@@ -25,6 +25,11 @@ builder.Services.AddSingleton<JobCallClient>();
 // SDS-JOB-34, SDS-JOB-114 — Typed ManagementClient on ManagementService:BaseUrl
 builder.Services.AddHttpClient<ManagementClient>((services, client) =>
     client.BaseAddress = services.GetRequiredService<IConfiguration>().GetValue<Uri>(ManagementClient.BaseUrlKey));
+// SDS-JOB-169 — Typed EventClient on EventService:BaseUrl
+builder.Services.AddHttpClient<EventClient>((services, client) =>
+    client.BaseAddress = services.GetRequiredService<IConfiguration>().GetValue<Uri>(EventClient.BaseUrlKey));
+// SDS-JOB-170 — Job list requests of the machines
+builder.Services.AddHostedService<JobListRequestWatcher>();
 // SDS-JOB-55 — Clock of the request timestamp and SentAt
 builder.Services.AddSingleton(TimeProvider.System);
 

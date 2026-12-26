@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatLocalTime } from "@scada/ui-shared";
 import { json, stubFetch, stubRoutes, type FetchCall } from "@scada/ui-shared/fetchDouble";
-import { device, job, jobId, jobServiceUrl } from "../api/testData";
+import type { TagDto, TagValueDto } from "../api/tagsApi";
+import { device, deviceId, job, jobId, jobServiceUrl, tagServiceUrl } from "../api/testData";
 import type { JobDto } from "../api/types";
 import { renderAt } from "../testRender";
 import { texts } from "../texts";
@@ -152,6 +153,7 @@ describe("JobListPage", () => {
       texts.jobItems.deviceId,
       texts.jobItems.nominalParts,
       `${texts.jobSendState} (${zone})`,
+      texts.jobProgress,
       texts.actions,
     ]);
     const cells = within(row)
@@ -309,6 +311,9 @@ describe("JobListPage", () => {
       if (call.url === devicesUrl) {
         return json(200, [device]);
       }
+      if (call.url.startsWith(tagServiceUrl)) {
+        return json(200, []);
+      }
       return call.method === "POST" ? answer.promise : json(200, [job]);
     });
     renderAt("/");
@@ -404,5 +409,81 @@ describe("JobListPage", () => {
     expect(await screen.findByText(texts.jobServiceUnreachable)).toBeTruthy();
     expect(screen.queryByRole("grid")).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toMatchObject([{ url: `${jobsUrl}/${jobId}/send` }]);
+  });
+
+  const imm = "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#";
+  const general = "http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#";
+  const jobTag = (id: string, path: string, interfaceName = "IMM_1", tagDevice = deviceId): TagDto => ({
+    id,
+    name: id,
+    deviceId: tagDevice,
+    address: `imm=${interfaceName}/${imm}Jobs/${path.split("/").map((name) => general + name).join("/")}`,
+  });
+  const progressTags = [
+    jobTag("a-other-device", "ActiveJob/JobName", "IMM_1", "0193a2b4-0000-7000-8000-000000000009"),
+    jobTag("b-name", "ActiveJob/JobName"),
+    jobTag("c-second-interface", "ActiveJobValues/JobStatus", "IMM_2"),
+    jobTag("d-status", "ActiveJobValues/JobStatus"),
+    jobTag("e-good", "ActiveJobValues/JobGoodPartsCounter"),
+    jobTag("f-bad", "ActiveJobValues/JobBadPartsCounter"),
+  ];
+  const tagValue = (tagId: string, value: unknown, quality = 0): TagValueDto => ({ tagId, value, quality, timestamp: "2026-12-24T09:00:00Z" });
+  const sent: JobDto = { ...job, sendState: 1, sentAt: "2026-12-24T09:00:00Z" };
+  const other: JobDto = { ...sent, id: "0193a2b4-0000-7000-8000-000000000004", jobName: "JOB-2" };
+  const progressOf = (name: string) =>
+    within(screen.getByText(name).closest('[role="row"]') as HTMLElement).getAllByRole("gridcell")[5].textContent;
+
+  function stubProgress(jobs: JobDto[], onValues: () => Response | Promise<Response>, onTags = () => json(200, progressTags)) {
+    return stubFetch((call) => {
+      if (call.url === devicesUrl) {
+        return json(200, [device]);
+      }
+      if (call.url === `${tagServiceUrl}/api/tags`) {
+        return onTags();
+      }
+      return call.url.startsWith(`${tagServiceUrl}/api/tag-values?`) ? onValues() : json(200, jobs);
+    });
+  }
+
+  it("FDS-JOB-13.1, FDS-JOB-13.2, FDS-JOB-13.3, FDS-JOB-13.4, SDS-JOB-176, SDS-JOB-177, SDS-JOB-178, SDS-JOB-181 shows the progress of the active job and refreshes it every 1 s", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], shouldAdvanceTime: false });
+    vi.setSystemTime(new Date(2026, 11, 24, 10, 0, 0));
+    let values = [tagValue("b-name", job.jobName), tagValue("d-status", { value: 6, name: "X" }), tagValue("e-good", 120), tagValue("f-bad", 3)];
+    const calls = stubProgress([sent, other], () => json(200, values));
+    renderAt("/");
+
+    await screen.findByText(job.jobName);
+    await waitFor(() => expect(progressOf(job.jobName)).toBe("Job in production, 120 of 1000 good parts, 3 bad parts"));
+    expect(progressOf(other.jobName)).toBe("");
+    const valueCall = calls.find((call) => call.url.includes("/api/tag-values?"));
+    expect(new URL(valueCall!.url).searchParams.getAll("tagId")).toEqual(["b-name", "d-status", "e-good", "f-bad"]);
+
+    values = [tagValue("b-name", job.jobName), tagValue("d-status", 8), tagValue("e-good", 1000), tagValue("f-bad", 0, 1)];
+    act(() => vi.advanceTimersByTime(1000));
+    await waitFor(() => expect(progressOf(job.jobName)).toBe("Job finished, 1000 of 1000 good parts"));
+
+    values = [tagValue("b-name", other.jobName), tagValue("d-status", 2)];
+    act(() => vi.advanceTimersByTime(1000));
+    await waitFor(() => expect(progressOf(other.jobName)).toBe("Set-up active"));
+    expect(progressOf(job.jobName)).toBe("");
+    expect(jobCalls(calls)).toHaveLength(1);
+  });
+
+  it("FDS-JOB-13.5, SDS-JOB-179, SDS-JOB-181 shows Progress not available for sent jobs while the TagService fails", async () => {
+    stubProgress([sent, { ...other, sendState: 0, sentAt: null }], () => Promise.reject(new TypeError("Failed to fetch")));
+    renderAt("/");
+
+    expect(await screen.findByText(texts.progressNotAvailable)).toBeTruthy();
+    expect(progressOf(job.jobName)).toBe(texts.progressNotAvailable);
+    expect(progressOf(other.jobName)).toBe("");
+    expect(screen.queryByText(texts.jobServiceUnreachable)).toBeNull();
+  });
+
+  it("FDS-JOB-13.1, SDS-JOB-176, SDS-JOB-181 asks the TagService nothing without a sent job", async () => {
+    const calls = stubProgress([job], () => json(200, []));
+    renderAt("/");
+
+    await screen.findByText(job.jobName);
+    expect(calls.filter((call) => call.url.startsWith(tagServiceUrl))).toEqual([]);
   });
 });

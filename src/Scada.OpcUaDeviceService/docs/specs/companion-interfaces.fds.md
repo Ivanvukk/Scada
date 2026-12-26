@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [URS-DAQ-01, URS-DAQ-02, URS-DAQ-12, URS-DAQ-17, URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-ALM-01, URS-ALM-02, URS-ALM-04, URS-SYS-05, URS-SYS-06, URS-SYS-09, URS-SYS-15, URS-SYS-18, URS-SEC-03]
 status: Draft
 owner: "@ivu"
-version: 0.17.0
-last_updated: 2026-12-25
+version: 0.18.0
+last_updated: 2026-12-26
 ---
 
 # Companion interfaces — Functional Design
@@ -95,6 +95,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - **FDS-CMP-03.21** If the first discovery of a session fails while Reconnect on failed discovery is off, then the service shall log an entry at severity Error and keep the session.
 - **FDS-CMP-03.22** If the facets of the server cannot be read or are not valid, then the service shall log an entry at severity Error naming the device and fail that discovery.
 - **FDS-CMP-03.23** When listing the variables of an Interface or a component, the service shall also list each of its properties whose BrowseName is in a namespace of the Variable list.
+- **FDS-CMP-03.24** When listing the variables of an Interface or a component, the service shall also list each variable whose BrowseName is Message or Severity in the OPC UA base namespace.
 
 ### FDS-CMP-04 Value kinds [phase 1] · from URS-DAQ-02, URS-SYS-09
 
@@ -246,6 +247,7 @@ Terms of [opc-ua-device.fds.md](opc-ua-device.fds.md) apply (Service, Device, Se
 - ~~**Q-03**~~ Resolved in 0.2.0: temperature zone naming stays in euromap77.fds.md (owner decision 2026-12-21).
 
 ## Changelog
+- 0.18.0 2026-12-26 @ivu — Owner request 2026-12-26: discovery lists Message and Severity of the base namespace (03.24).
 - 0.17.0 2026-12-25 @ivu — Owner decision 2026-12-25: a rejected event subscription keeps the session without that Interface's events (05.24 replaces 05.8).
 
 - 0.16.0 2026-12-25 @ivu — Owner decision 2026-12-25: discovery lists properties in the Variable list namespaces (03.23).

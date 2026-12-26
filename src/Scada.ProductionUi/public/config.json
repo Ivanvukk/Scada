@@ -1,4 +1,6 @@
 {
   "jobServiceUrl": "https://localhost:5103",
-  "tagServiceUrl": "https://localhost:5104"
+  "tagServiceUrl": "https://localhost:5104",
+  "eventServiceUrl": "https://localhost:5105",
+  "alarmServiceUrl": "https://localhost:5106"
 }

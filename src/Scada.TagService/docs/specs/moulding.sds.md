@@ -6,7 +6,7 @@ project: Scada.TagService
 parents: [moulding.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.2.1
+version: 0.4.0
 last_updated: 2026-12-26
 ---
 
@@ -36,8 +36,8 @@ The FDS is built as new endpoints of the `Scada.TagService` of [tag-watch.sds.md
 - **SDS-MLD-11** (FDS-MLD-07.8, 07.9) Singleton `ActionCallClient` [PROPOSED] in `Messaging/ActionCallClient.cs` shall copy the connection, reply queue, publishing, correlation, and disposal of SDS-JOB-48 to 50, 52, and 54.
 - **SDS-MLD-12** (FDS-MLD-07.9, 08.4) `ActionCallClient` shall wait for the reply with `Task.WaitAsync` for 10 s on the injected `TimeProvider`, registered as `TimeProvider.System`, then return no reply.
 - **SDS-MLD-13** (FDS-MLD-09.2) If the broker connection or the publish throws, then `ActionCallClient` shall not catch the exception, so the endpoint answers 500, as SDS-JOB-53.
-- **SDS-MLD-14** (FDS-MLD-07.2, 07.3, 07.4, 07.5, 07.6) `POST /api/devices/{deviceId:guid}/actions/{action}` [PROPOSED] shall accept the actions `StartJob`, `InterruptJob`, `FinishJob`, `StopAtCycleEnd`, and `ResetJobCounters`, and answer 400 otherwise.
-- **SDS-MLD-15** (FDS-MLD-03.3, 07.2, 07.3, 07.4, 07.5, 07.6) The action endpoint shall send a `MethodCallRequest` with `interfaces[0].name`, `objectPath` "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#Jobs/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#ActiveJobValues", `methodName` equal to `{action}`, and empty `inputs`.
+- **SDS-MLD-14** (FDS-MLD-07.2, 07.3, 07.4, 07.5, 07.6) `POST /api/devices/{deviceId:guid}/actions/{action}` [PROPOSED] shall accept the actions `StartJob`, `InterruptJob`, `FinishJob`, `StopAtCycleEnd`, `ResetJobCounters`, and those of SDS-MLD-70 and 75, and answer 400 otherwise.
+- **SDS-MLD-15** (FDS-MLD-03.3, 07.2, 07.3, 07.4, 07.5, 07.6) For these five actions the endpoint shall send a `MethodCallRequest` with `interfaces[0].name`, `objectPath` "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#Jobs/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#ActiveJobValues", `methodName` equal to `{action}`, and empty `inputs`.
 - **SDS-MLD-16** (FDS-MLD-08.3) If the Machine description holds no `interfaces[0].name`, then the action endpoint shall make no call and reject with the reason "No Machine description with an Interface".
 
 ### Action result
@@ -62,8 +62,22 @@ The FDS is built as new endpoints of the `Scada.TagService` of [tag-watch.sds.md
 - **SDS-MLD-56** (FDS-MLD-01.4) `Faceplate` shall load `getE77Devices` with `useApiLoad` and show as its heading the `name` of the device whose `id` equals `deviceId`.
 - **SDS-MLD-31** (FDS-MLD-03.3) `Faceplate` shall read identification and variables from `interfaces[0]` of the content only.
 - **SDS-MLD-32** (FDS-MLD-03.1) `Faceplate` shall show each member of `identification` as a list row of member name and value, formatted as SDS-TWT-32.
-- **SDS-MLD-33** (FDS-MLD-04.1, 04.2, 04.3) `Faceplate` shall show sections MachineStatus, ActiveJob, and ActiveJobValues from variables whose `component` is the Interface name.
-- **SDS-MLD-34** (FDS-MLD-04.1, 04.2, 04.3) Each section shall take the variables whose `name` starts with "MachineStatus/", "Jobs/ActiveJob/", or "Jobs/ActiveJobValues/", and label each field with the remainder.
+- ~~**SDS-MLD-33** (FDS-MLD-04.1, 04.2, 04.3) `Faceplate` shall show sections MachineStatus, ActiveJob, and ActiveJobValues from variables whose `component` is the Interface name.~~ Replaced by SDS-MLD-58 to 62 (FDS 0.4.0).
+- ~~**SDS-MLD-34** (FDS-MLD-04.1, 04.2, 04.3) Each section shall take the variables whose `name` starts with "MachineStatus/", "Jobs/ActiveJob/", or "Jobs/ActiveJobValues/", and label each field with the remainder.~~ Replaced by SDS-MLD-58 to 62 (FDS 0.4.0).
+
+### Data sections
+- **SDS-MLD-58** (FDS-MLD-10.1, 10.2, 10.10, 10.11, 10.13) `buildSections` [PROPOSED] in `moulding/faceplateSections.ts` shall put each variable of `interfaces[0]` into the first matching section, then return the non-empty sections in display order.
+- **SDS-MLD-59** (FDS-MLD-10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9) `sectionRules` [PROPOSED] in that module shall list per section its title, its name prefixes, and the names it shows first, with exact names before prefixes.
+- **SDS-MLD-60** (FDS-MLD-10.1) A field label shall be the variable name without the section prefix it matched, and for the Status section the last name element.
+- **SDS-MLD-61** (FDS-MLD-10.11) Variables whose `component` is not the Interface name shall form one section per `component`, titled with it.
+- **SDS-MLD-62** (FDS-MLD-10.12) `buildSections` shall leave out a "MachineInformation/" variable whose remainder equals an `identification` member name ignoring case.
+- **SDS-MLD-63** (FDS-MLD-10.2) `Faceplate` shall lay the sections out as bordered boxes in a responsive grid, with Status over the full width.
+
+### Enumeration values
+- **SDS-MLD-64** (FDS-MLD-11.1) `api/enums.ts` shall hold the OPC 40083 value texts of MachineMode, JobStatus, and ProductionStatus [PROPOSED], found by variable name.
+- **SDS-MLD-65** (FDS-MLD-11.1, 11.2, 11.3) `EnumValue` [PROPOSED] in `moulding/EnumValue.tsx` shall render the texts as a list, the current one as a filled `Badge` with `aria-current` "true", and an unknown number last.
+- **SDS-MLD-66** (FDS-MLD-11.2, 11.4) The number and name of an enumeration shall come from the members `value` and `name` of the published object, or from a plain number.
+- **SDS-MLD-67** (FDS-MLD-11.5) `Faceplate` shall render `EnumValue` only for a Good current value, otherwise the text of SDS-MLD-36 and 37.
 
 ### Field values and refresh
 - **SDS-MLD-35** (FDS-MLD-05.1, 05.7) Each field shall show only its label and the value of its field tag, without a timestamp.
@@ -86,14 +100,40 @@ The FDS is built as new endpoints of the `Scada.TagService` of [tag-watch.sds.md
 - **SDS-MLD-47** (FDS-MLD-09.1, 09.2, 09.3) `Faceplate` shall show one `UnreachableBanner` for a failed `getE77Devices`, `getMachineDescription`, or `getTags` load, otherwise for the poll failure state.
 - **SDS-MLD-48** (FDS-MLD-08.5, 09.1, 09.2, 09.3) An `unreachable` or `serverError` result of `callAction` shall be the action result, shown with the same texts only while no banner of SDS-MLD-47 shows.
 
+### MES function actions
+- **SDS-MLD-70** (FDS-MLD-12.2, 12.3, 13.3, 13.4, 13.5) The endpoint of SDS-MLD-14 shall take the object path and method name of each method action from one table, which also holds EnableAutomaticRun, DisableAutomaticRun, SetMESMessage, ClearMESMessage, and SetMachineTime.
+- **SDS-MLD-71** (FDS-MLD-13.2, 13.3) For `SetMESMessage` the endpoint shall take the JSON body `{ id, message, severity }`, and answer 400 without a text or outside severity 1 to 1000.
+- **SDS-MLD-72** (FDS-MLD-13.5) For `SetMachineTime` the endpoint shall send the UTC time of `TimeProvider` and `{ Offset, DaylightSavingInOffset }` of its `LocalTimeZone`, with the offset in minutes.
+- **SDS-MLD-73** (FDS-MLD-12.4, 12.5) `Messaging/WriteValueContract.cs` in the TagService shall be its own copy of the write queue name, bodies, and numbers of ADR-0002.
+- **SDS-MLD-74** (FDS-MLD-12.4, 12.5, 12.7) `ActionCallClient.WriteAsync` shall send a write request to the write queue of the device by the rules of SDS-MLD-11 to 13.
+- **SDS-MLD-75** (FDS-MLD-12.4, 12.5) The actions `ReleaseProduction` and `WithdrawProductionRelease` shall write true and false to the first tag by name whose device and address are those of ProductionReleasedByMES.
+- **SDS-MLD-76** (FDS-MLD-12.6) Without such a tag the endpoint shall write nothing and reject with "No tag for ProductionReleasedByMES".
+- **SDS-MLD-77** (FDS-MLD-12.7) The endpoint shall turn a write reply into `{ accepted, reason }` by the rules of SDS-MLD-18 to 23, with the `WriteRejectReason` name.
+- **SDS-MLD-85** (FDS-MLD-12.1, 13.1, 13.3) `callAction` shall take the actions of SDS-MLD-70 and 75 and an optional message body.
+- **SDS-MLD-86** (FDS-MLD-12.1, 13.1) `Faceplate` shall show the buttons of these actions after those of SDS-MLD-40, by the rules of SDS-MLD-41 to 44.
+- **SDS-MLD-87** (FDS-MLD-13.2) Send message shall open `moulding/MessageDialog.tsx`, whose Send button is enabled only with a text and a whole severity from 1 to 1000.
+
+### Latest events and alarms
+- **SDS-MLD-78** (FDS-MLD-14.1, 14.2) `/config.json` shall also hold `eventServiceUrl` and `alarmServiceUrl`, which `config.ts` uses in `eventServiceRequest` and `alarmServiceRequest`.
+- **SDS-MLD-79** (FDS-MLD-14.1, 14.2) `api/recordsApi.ts` shall export `getLatestEvents` and `getLatestAlarms`, which call the endpoints of SDS-EVT-66 and SDS-ALM-69 with the device id and `limit` 10.
+- **SDS-MLD-80** (FDS-MLD-14.5) Hook `usePoll` in `usePoll.ts` shall request at once and then every 1000 ms until unmount, without a request while the last one runs.
+- **SDS-MLD-81** (FDS-MLD-14.3, 14.4) `moulding/LatestRecords.tsx` shall show each list as a Fluent `Table` in a box after the Status section, with the device time from `formatLocalTime`.
+- **SDS-MLD-82** (FDS-MLD-14.6, 14.7) Each box shall show its own empty text and its own failure text, and keep the rows of the latest ok answer during a failure.
+- **SDS-MLD-83** (FDS-MLD-14.3) `LatestEvents` shall show severity, event type name, and message.
+- **SDS-MLD-84** (FDS-MLD-14.4) `LatestAlarms` shall show severity, state, and message, with Active as a filled `Badge` of color `danger`.
+
 ### Tests
 - **SDS-MLD-49** (FDS-MLD-02.1, 02.2) Integration tests in `tests/Scada.TagService.IntegrationTests` shall extend `FakeManagementService` with devices and Machine descriptions, and assert both endpoints and the tag fields.
 - **SDS-MLD-50** (FDS-MLD-07.2, 07.3, 07.4, 07.5, 07.6, 07.8, 07.9) `FakeDeviceService` [PROPOSED] in `Rig/`, copied from the JobService tests, shall let integration tests assert each action's request and the 10 s wait.
 - **SDS-MLD-51** (FDS-MLD-03.3, 08.1, 08.2, 08.3, 08.4, 08.6) Integration tests shall assert the first Interface name in the request and the `{ accepted, reason }` of each reply case.
 - **SDS-MLD-52** (FDS-MLD-01.1, 01.2, 01.3, 09.1, 09.2) Vitest tests in `MouldingView.test.tsx` shall assert the device list, navigation to each faceplate, and both failure messages.
-- **SDS-MLD-53** (FDS-MLD-01.4, 03.1, 03.2, 03.3, 03.4, 04.1, 04.2, 04.3, 06.2) Vitest tests in `Faceplate.test.tsx` shall assert the title, identification, both "No Machine description" cases, the first Interface, the sections, and the single loads.
+- **SDS-MLD-53** (FDS-MLD-01.4, 03.1, 03.2, 03.3, 03.4, 06.2) Vitest tests in `Faceplate.test.tsx` shall assert the title, identification, both "No Machine description" cases, the first Interface, and the single loads.
 - **SDS-MLD-54** (FDS-MLD-05.1, 05.2, 05.3, 05.4, 05.5, 05.6, 05.7, 05.8, 05.9, 06.1) Vitest tests in `Faceplate.test.tsx` shall assert field tag choice, every field text, local time, and the 1 s refresh.
 - **SDS-MLD-55** (FDS-MLD-07.1, 07.7, 07.10, 08.5, 08.6, 08.7, 09.1, 09.2, 09.3) Vitest tests in `Faceplate.test.tsx` shall assert the buttons, their disabled state, result texts naming the action, result lifetime, and one failure message.
+- **SDS-MLD-68** (FDS-MLD-10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 10.11, 10.12, 10.13) Vitest tests in `faceplateSections.test.ts` shall assert the section, order, and label of each variable.
+- **SDS-MLD-69** (FDS-MLD-11.1, 11.2, 11.3, 11.4, 11.5) Vitest tests in `Faceplate.test.tsx` shall assert the listed texts, the highlighted one, an unknown number, another enumeration, and a missing value.
+- **SDS-MLD-88** (FDS-MLD-12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 13.2, 13.3, 13.4, 13.5) Integration tests in `MesActionTests.cs` shall assert the request of each action, the 400 answers, and the results of a write.
+- **SDS-MLD-89** (FDS-MLD-12.1, 13.1, 13.2, 13.3, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7) Vitest tests shall assert the buttons, the message form, and both lists with their refresh, empty, and failure texts.
 
 ## Open questions
 - ~~**Q-01**~~ Decided 2026-12-25: default accepted (FDS-MLD-08.6).
@@ -101,6 +141,8 @@ The FDS is built as new endpoints of the `Scada.TagService` of [tag-watch.sds.md
 - **Q-03** [RAISE TO FDS] @ivu — Does a TagService failure answering an action click also name the action (FDS-MLD-08.7)? Default: no, only the FDS-MLD-09 text (SDS-MLD-48).
 
 ## Changelog
+- 0.4.0 2026-12-26 @ivu — FDS 0.5.0: MES function actions (70 to 77, 85 to 87), latest events and alarms (78 to 84), tests (88, 89), 14 and 15 aligned.
+- 0.3.0 2026-12-26 @ivu — Per moulding.fds.md 0.4.0: new SDS-MLD-58 to 69, 33 and 34 struck, 53 edited.
 - 0.2.1 2026-12-26 @ivu — Owner decision 2026-12-26: object path with its EUROMAP namespaces (15 edited).
 - 0.2.0 2026-12-25 @ivu — Per moulding.fds.md 0.3.0: new SDS-MLD-56, 57; edited 09, 22, 30, 43, 47, 51, 53, 54, 55; Q-01, Q-02 decided; new Q-03.
 - 0.1.0 2026-12-25 @ivu — Initial draft from moulding.fds.md 0.2.0: SDS-MLD-01 to 55, Q-01, Q-02.

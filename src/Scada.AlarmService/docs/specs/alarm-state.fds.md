@@ -3,11 +3,11 @@ title: Alarm state
 level: FDS
 area: ALM
 project: Scada.AlarmService
-parents: [URS-ALM-01, URS-ALM-02, URS-ALM-03, URS-ALM-04, URS-ALM-05, URS-ALM-08, URS-ALM-09, URS-SYS-10, URS-SYS-15, URS-SYS-17]
+parents: [URS-ALM-01, URS-ALM-02, URS-ALM-03, URS-ALM-04, URS-ALM-05, URS-ALM-08, URS-ALM-09, URS-SYS-10, URS-SYS-15, URS-SYS-17, URS-ALM-06, URS-MLD-12]
 status: Draft
 owner: "@ivu"
-version: 0.3.1
-last_updated: 2026-12-23
+version: 0.4.0
+last_updated: 2026-12-26
 ---
 
 # Alarm state — Functional Design
@@ -64,9 +64,15 @@ Alarm, Alarm change, Active alarm, System alarm, and Alarm change record have th
 - **FDS-ALM-06.2** The AlarmService shall return each such alarm with its device, Kind, severity, message text, and the device time of its latest alarm change record.
 - **FDS-ALM-06.3** The AlarmService shall order active alarms with equal device time by Store order of their latest alarm change record, the latest first.
 
+### FDS-ALM-07 Latest alarms of a device · from URS-MLD-12, URS-ALM-06
+- **FDS-ALM-07.1** When asked for the latest alarms of a device, the AlarmService shall return its alarms, active and inactive, latest change first by the device time of their latest alarm change record.
+- **FDS-ALM-07.2** The AlarmService shall return each such alarm with its device, alarm, severity, message text, whether it is active, and the device time of its latest alarm change record.
+- **FDS-ALM-07.3** The AlarmService shall order alarms with equal device time by Store order of their latest alarm change record, the latest first.
+- **FDS-ALM-07.4** The AlarmService shall return at most 100 alarms, or fewer where the request names a number from 1 to 100.
+
 ## Out of scope
 - Backing up alarm change records before they are removed — a site procedure (same decision as the Event store).
-- Viewing the active alarms of one device (URS-ALM-06) and alarm change records for a time range (URS-ALM-07) — later step (URS Q-01).
+- Viewing the alarm change records of a device for a time range (URS-ALM-07) — later step (URS Q-01).
 - Alarm acknowledgement, shelving, overrides, priorities, and notification — later alarm-management step.
 - Writing alarm change records from a device and raising System alarms — the device services, [companion-interfaces.fds.md](../../../Scada.OpcUaDeviceService/docs/specs/companion-interfaces.fds.md) and [opc-ua-device.fds.md](../../../Scada.OpcUaDeviceService/docs/specs/opc-ua-device.fds.md).
 - Publishing alarm change records to other services through the relay — later (ADR-0004, section 6).
@@ -77,6 +83,7 @@ Alarm, Alarm change, Active alarm, System alarm, and Alarm change record have th
 - ~~**Q-02**~~ Closed in 0.2.0: moot, the AlarmService does not time out gaps, 02.5 handles a late record exactly once (owner decision 2026-12-23).
 
 ## Changelog
+- 0.4.0 2026-12-26 @ivu — Owner request 2026-12-26: latest alarms of one device (new group 07).
 - 0.3.1 2026-12-23 @ivu — Owner decision 2026-12-23: tie order of active alarms (06.3).
 - 0.3.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0006): active alarms of all devices (group 06), viewing out-of-scope line narrowed.
 - 0.2.0 2026-12-23 @ivu — Owner decisions 2026-12-23: last in Store order decides (02.6 replaces 02.2), alarm required (01.7), rebuild request out of scope, Q-01 and Q-02 closed.

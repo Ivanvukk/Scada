@@ -6,7 +6,7 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.19.1
+version: 0.20.0
 last_updated: 2026-12-26
 ---
 
@@ -128,6 +128,7 @@ Terms of [companion-interfaces.fds.md](companion-interfaces.fds.md) and [opc-ua-
 - **SDS-CMP-168** (FDS-CMP-03.14) `VariableInfo.DataType` shall be `Array` for a variable whose ValueRank is not `ValueRanks.Scalar`.
 - **SDS-CMP-257** (FDS-CMP-03.23) `InterfaceDiscovery` shall also browse `HasProperty` references below each Interface, present instance, and descended child object of SDS-CMP-165, without descending into properties.
 - **SDS-CMP-258** (FDS-CMP-03.13, 03.23) `InterfaceDiscovery` shall list each property of SDS-CMP-257 that passes the SDS-CMP-157 namespace check as a variable, named by SDS-CMP-166 with its data type from SDS-CMP-163.
+- **SDS-CMP-261** (FDS-CMP-03.24) `InterfaceDiscovery` shall pass a child in namespace 0 with the name `Message` or `Severity` through the check of SDS-CMP-157.
 
 ### Variable list [phase 1]
 
@@ -301,6 +302,8 @@ End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.Integratio
 - **SDS-CMP-75** (FDS-CMP-07.2) `ArgumentConverter` shall accept as input the JSON shapes that SDS-CMP-45 to 53 publish.
 - **SDS-CMP-76** (FDS-CMP-07.7) `ArgumentConverter` shall build a Structure value as an `ExtensionObject` of the `IEncodeable` type that `ComplexTypeSystem` registered for the argument data type.
 - **SDS-CMP-260** (FDS-CMP-07.7) `ArgumentConverter` shall look up the registered type of SDS-CMP-76 by the namespace URI of the argument data type, not by its namespace index.
+- **SDS-CMP-262** (FDS-CMP-07.7) `ArgumentConverter` shall build a `TimeZoneDataType` from the members `Offset` and `DaylightSavingInOffset`, because this standard type is no `IStructure`, and fail when one is missing or has another data type.
+- **SDS-CMP-263** (FDS-CMP-03.24, 07.7) Unit tests shall assert the variables of SDS-CMP-261 with their addresses, and the conversion and refusals of SDS-CMP-262.
 - **SDS-CMP-77** (FDS-CMP-07.3) `MethodCallHandler` shall convert `CallMethodResult.OutputArguments` to JSON with the converters of the read path and return them in `outputs`.
 - **SDS-CMP-78** (FDS-CMP-07.4) `MethodCallHandler` shall return `CallMethodResult.StatusCode` in `statusCode` with result `ServerStatus`.
 - **SDS-CMP-79** (FDS-CMP-07.5) `MethodCallHandler` shall start the call cutoff of each request at its receipt, timed with the injected `TimeProvider`.
@@ -426,6 +429,7 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 - ~~**Q-11**~~ Resolved 2026-12-23 (owner): rows counted for the device id and kind Device, SDS-CMP-243.
 
 ## Changelog
+- 0.20.0 2026-12-26 @ivu — FDS 0.18.0: Message and Severity (261), TimeZoneDataType input (262), tests (263).
 
 - 0.19.1 2026-12-26 @ivu — Owner decision 2026-12-26: structure type found by namespace URI (new 260).
 - 0.19.0 2026-12-25 @ivu — Owner decision 2026-12-25 (FDS-CMP-05.24): rejected event item keeps the session (new 259; 127, 131, 137, 138 edited).
