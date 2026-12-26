@@ -113,8 +113,8 @@ public sealed class JobSendDayTests(MessagingFixture rig)
 
         var requestA = Assert.Single(fakeA.Requests).Body;
         Assert.Equal("IMM_A", requestA["interfaceName"]!.GetValue<string>());
-        Assert.Equal("Jobs", requestA["objectPath"]!.GetValue<string>());
-        Assert.Equal("SendCyclicJobList", requestA["methodName"]!.GetValue<string>());
+        Assert.Equal("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#Jobs", requestA["objectPath"]!.GetValue<string>());
+        Assert.Equal("http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#SendCyclicJobList", requestA["methodName"]!.GetValue<string>());
         var list = Assert.Single(requestA["inputs"]!.AsArray())!.AsArray();
         Assert.Equal(["a-equal", "b-equal", "a-late"], list.Select(e => e!["JobName"]!.GetValue<string>()).ToList());
 
@@ -229,7 +229,7 @@ public sealed class JobSendDayTests(MessagingFixture rig)
         await AssertStateAsync(client, goodJob, JobSendState.Sent, null);
         Assert.Single(badStatusFake.Requests);
         Assert.Single(noListFake.Requests);
-        Assert.Equal("SendCyclicJobList", Assert.Single(goodFake.Requests).Body["methodName"]!.GetValue<string>());
+        Assert.Equal("http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#SendCyclicJobList", Assert.Single(goodFake.Requests).Body["methodName"]!.GetValue<string>());
         await AssertNoCallAsync(notEuromapFake);
         await AssertNoCallAsync(noInterfaceFake);
     }

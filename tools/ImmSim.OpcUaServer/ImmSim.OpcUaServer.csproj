@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ImmSim.OpcUaServer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Server" Version="2.0.4" />
+    <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Core" Version="2.0.4" />
+    <PackageReference Include="Beckhoff.TwinCAT.Ads" Version="8.0.123" />
+    <PackageReference Include="Beckhoff.TwinCAT.TcEventLoggerAdsProxy.Net" Version="2.10.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="NodeSets\*.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -248,6 +248,7 @@ public sealed class ArgumentConverterTests
     [Trait("Requirement", "FDS-CMP-07.7")]
     [Trait("Requirement", "SDS-CMP-75")]
     [Trait("Requirement", "SDS-CMP-76")]
+    [Trait("Requirement", "SDS-CMP-260")]
     [Trait("Requirement", "SDS-OPC-382")]
     public async Task Published_structure_converts_back_to_an_ExtensionObject_of_the_registered_type()
     {
@@ -269,6 +270,7 @@ public sealed class ArgumentConverterTests
     [Trait("Requirement", "FDS-CMP-07.7")]
     [Trait("Requirement", "SDS-CMP-74")]
     [Trait("Requirement", "SDS-CMP-76")]
+    [Trait("Requirement", "SDS-CMP-260")]
     public async Task Published_array_of_structures_converts_back_to_ExtensionObjects_of_the_registered_type()
     {
         var when = new DateTime(2026, 12, 21, 9, 30, 0, DateTimeKind.Utc);

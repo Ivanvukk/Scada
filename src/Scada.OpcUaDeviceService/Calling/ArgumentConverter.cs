@@ -123,10 +123,10 @@ internal sealed class ArgumentConverter(IEncodeableTypeLookup types, ITypeTable 
     private static JsonElement ValueOf(JsonElement input)
         => input.ValueKind == JsonValueKind.Object && input.TryGetProperty("value", out var value) ? value : input;
 
-    // SDS-CMP-76 — Structure as ExtensionObject of the registered IEncodeable type
+    // SDS-CMP-76, SDS-CMP-260 — Structure as ExtensionObject of the registered IEncodeable type
     private async Task<ExtensionObject?> ToStructureAsync(JsonElement input, NodeId dataType, CancellationToken cancellationToken)
     {
-        if (!types.TryGetEncodeableType(new ExpandedNodeId(dataType), out var type) || type.CreateInstance() is not IStructure structure)
+        if (!types.TryGetEncodeableType(NodeId.ToExpandedNodeId(dataType, namespaceUris), out var type) || type.CreateInstance() is not IStructure structure)
         {
             return null;
         }

@@ -6,8 +6,8 @@ project: Scada.OpcUaDeviceService
 parents: [companion-interfaces.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.19.0
-last_updated: 2026-12-25
+version: 0.19.1
+last_updated: 2026-12-26
 ---
 
 # Companion interfaces — Software Design
@@ -300,6 +300,7 @@ End-to-end test of the stores (rig in `tests/Scada.OpcUaDeviceService.Integratio
 - **SDS-CMP-74** (FDS-CMP-07.2) `ArgumentConverter` shall read the InputArguments property of the method and convert each JSON argument to a `Variant` by `Argument.DataType` and `ValueRank`.
 - **SDS-CMP-75** (FDS-CMP-07.2) `ArgumentConverter` shall accept as input the JSON shapes that SDS-CMP-45 to 53 publish.
 - **SDS-CMP-76** (FDS-CMP-07.7) `ArgumentConverter` shall build a Structure value as an `ExtensionObject` of the `IEncodeable` type that `ComplexTypeSystem` registered for the argument data type.
+- **SDS-CMP-260** (FDS-CMP-07.7) `ArgumentConverter` shall look up the registered type of SDS-CMP-76 by the namespace URI of the argument data type, not by its namespace index.
 - **SDS-CMP-77** (FDS-CMP-07.3) `MethodCallHandler` shall convert `CallMethodResult.OutputArguments` to JSON with the converters of the read path and return them in `outputs`.
 - **SDS-CMP-78** (FDS-CMP-07.4) `MethodCallHandler` shall return `CallMethodResult.StatusCode` in `statusCode` with result `ServerStatus`.
 - **SDS-CMP-79** (FDS-CMP-07.5) `MethodCallHandler` shall start the call cutoff of each request at its receipt, timed with the injected `TimeProvider`.
@@ -426,6 +427,7 @@ Accepted risks of phase 3 (owner decision 2026-12-21): the call queue stays decl
 
 ## Changelog
 
+- 0.19.1 2026-12-26 @ivu — Owner decision 2026-12-26: structure type found by namespace URI (new 260).
 - 0.19.0 2026-12-25 @ivu — Owner decision 2026-12-25 (FDS-CMP-05.24): rejected event item keeps the session (new 259; 127, 131, 137, 138 edited).
 - 0.18.0 2026-12-25 @ivu — Owner decision 2026-12-25 (FDS-CMP-03.23): discovery lists properties in Variable list namespaces (new 257, 258), 167 struck.
 - 0.17.1 2026-12-24 @ivu — Owner decisions: facet event types requested (177), missing-facet log per facet at Warning (102), facet gate matches a plain name by name (226), `[PROPOSED]` dropped on built facet names (102, 224, 225, 226, 227).

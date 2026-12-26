@@ -26,7 +26,8 @@ internal static class DeviceEndpoints
     private const string NameKey = "name";
 
     // SDS-MLD-15 — Object path of the job action methods
-    private const string ActionObjectPath = "Jobs/ActiveJobValues";
+    private const string ActionObjectPath =
+        "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#Jobs/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#ActiveJobValues";
 
     // SDS-MLD-14 — The five accepted action names
     private static readonly HashSet<string> Actions =

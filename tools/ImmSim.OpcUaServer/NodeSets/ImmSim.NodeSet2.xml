@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ImmSim model: concrete subtype of the abstract CycleParametersEventType of OPC 40083 (GeneralTypes). -->
+<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris>
+    <Uri>urn:immsimulation:imm</Uri>
+    <Uri>http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/</Uri>
+  </NamespaceUris>
+  <Models>
+    <Model ModelUri="urn:immsimulation:imm" Version="1.0.0" PublicationDate="2026-12-26T00:00:00Z">
+      <RequiredModel ModelUri="http://opcfoundation.org/UA/" />
+      <RequiredModel ModelUri="http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/" Version="1.03" PublicationDate="2021-05-10T12:00:00Z" />
+    </Model>
+  </Models>
+  <Aliases>
+    <Alias Alias="Double">i=11</Alias>
+    <Alias Alias="Duration">i=290</Alias>
+    <Alias Alias="HasModellingRule">i=37</Alias>
+    <Alias Alias="HasTypeDefinition">i=40</Alias>
+    <Alias Alias="HasSubtype">i=45</Alias>
+    <Alias Alias="HasProperty">i=46</Alias>
+  </Aliases>
+
+  <UAObjectType NodeId="ns=1;i=1100" BrowseName="1:ImmSimCycleParametersEventType">
+    <DisplayName>ImmSimCycleParametersEventType</DisplayName>
+    <Description>Cycle parameters of the ImmSim injection moulding machine simulation</Description>
+    <References>
+      <Reference ReferenceType="HasSubtype" IsForward="false">ns=2;i=1038</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=6001</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=6002</Reference>
+      <Reference ReferenceType="HasProperty">ns=1;i=6003</Reference>
+    </References>
+  </UAObjectType>
+
+  <UAVariable NodeId="ns=1;i=6001" BrowseName="1:InjectionTime" ParentNodeId="ns=1;i=1100" DataType="Duration">
+    <DisplayName>InjectionTime</DisplayName>
+    <Description>Injection time in ms</Description>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1100</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasModellingRule">i=80</Reference>
+    </References>
+  </UAVariable>
+
+  <UAVariable NodeId="ns=1;i=6002" BrowseName="1:PeakPressure" ParentNodeId="ns=1;i=1100" DataType="Double">
+    <DisplayName>PeakPressure</DisplayName>
+    <Description>Peak injection pressure in bar</Description>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1100</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasModellingRule">i=80</Reference>
+    </References>
+  </UAVariable>
+
+  <UAVariable NodeId="ns=1;i=6003" BrowseName="1:Cushion" ParentNodeId="ns=1;i=1100" DataType="Double">
+    <DisplayName>Cushion</DisplayName>
+    <Description>Melt cushion in mm</Description>
+    <References>
+      <Reference ReferenceType="HasProperty" IsForward="false">ns=1;i=1100</Reference>
+      <Reference ReferenceType="HasTypeDefinition">i=68</Reference>
+      <Reference ReferenceType="HasModellingRule">i=80</Reference>
+    </References>
+  </UAVariable>
+</UANodeSet>
