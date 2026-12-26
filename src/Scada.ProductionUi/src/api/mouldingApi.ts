@@ -28,8 +28,27 @@ export interface MachineDescriptionContent {
   interfaces?: MachineInterface[];
 }
 
-// SDS-MLD-24 — The five actions of the action endpoint
-export type MouldingAction = "StartJob" | "InterruptJob" | "FinishJob" | "StopAtCycleEnd" | "ResetJobCounters";
+// SDS-MLD-24, SDS-MLD-85 — The actions of the action endpoint
+export type MouldingAction =
+  | "StartJob"
+  | "InterruptJob"
+  | "FinishJob"
+  | "StopAtCycleEnd"
+  | "ResetJobCounters"
+  | "EnableAutomaticRun"
+  | "DisableAutomaticRun"
+  | "ReleaseProduction"
+  | "WithdrawProductionRelease"
+  | "SetMESMessage"
+  | "ClearMESMessage"
+  | "SetMachineTime";
+
+// SDS-MLD-85 — Body of the action SetMESMessage
+export interface MesMessage {
+  id: string;
+  message: string;
+  severity: number;
+}
 
 // SDS-MLD-24 — Answer of the action endpoint
 export interface ActionResultDto {
@@ -47,5 +66,9 @@ export const getMachineDescription = (deviceId: string): Promise<ApiResult<Machi
   tagServiceRequest("GET", `${device(deviceId)}/machine-description`);
 
 // SDS-MLD-24 — POST /api/devices/{id}/actions/{action}
-export const callAction = (deviceId: string, action: MouldingAction): Promise<ApiResult<ActionResultDto>> =>
-  tagServiceRequest("POST", `${device(deviceId)}/actions/${action}`);
+export const callAction = (
+  deviceId: string,
+  action: MouldingAction,
+  message?: MesMessage,
+): Promise<ApiResult<ActionResultDto>> =>
+  tagServiceRequest("POST", `${device(deviceId)}/actions/${action}`, message);

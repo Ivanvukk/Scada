@@ -580,6 +580,29 @@ public sealed class InterfaceDiscoveryTests
     }
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-03.24")]
+    [Trait("Requirement", "SDS-CMP-261")]
+    [Trait("Requirement", "SDS-CMP-263")]
+    public async Task Message_and_Severity_of_the_base_namespace_are_listed_too()
+    {
+        var imm = AddImm("IMM_1");
+        var message = Add(imm, "IMM_1.StandstillMessage", GeneralTypes("StandstillMessage"), ObjectTypeIds.BaseObjectType);
+        foreach (var name in new[] { "Message", "Severity", "Time", "EventId" })
+        {
+            Variable(message, "IMM_1." + name, new QualifiedName(name), DataTypeIds.String);
+        }
+
+        var found = Assert.Single((await Discovery().DiscoverAsync(CancellationToken.None)).Interfaces);
+
+        var element = (EuromapIds.GeneralTypesNamespace, "StandstillMessage");
+        Assert.Equal(
+        [
+            new VariableInfo("IMM_1", "StandstillMessage/Message", Address("IMM_1", element, ("http://opcfoundation.org/UA/", "Message")), "String"),
+            new VariableInfo("IMM_1", "StandstillMessage/Severity", Address("IMM_1", element, ("http://opcfoundation.org/UA/", "Severity")), "String")
+        ], found.Variables);
+    }
+
+    [Fact]
     [Trait("Requirement", "FDS-CMP-03.14")]
     [Trait("Requirement", "SDS-CMP-158")]
     [Trait("Requirement", "SDS-CMP-163")]

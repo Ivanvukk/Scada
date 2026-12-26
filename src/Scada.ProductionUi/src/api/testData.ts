@@ -6,6 +6,12 @@ export const jobServiceUrl = "https://jobs.test";
 /** TagService address that the test setup reads from /config.json. */
 export const tagServiceUrl = "https://tags.test";
 
+/** EventService address that the test setup reads from /config.json. */
+export const eventServiceUrl = "https://events.test";
+
+/** AlarmService address that the test setup reads from /config.json. */
+export const alarmServiceUrl = "https://alarms.test";
+
 export const deviceId = "0193a2b4-0000-7000-8000-000000000001";
 
 /** A device as the JobService device list returns it. */

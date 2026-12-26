@@ -3,11 +3,11 @@ title: Event history
 level: FDS
 area: EVT
 project: Scada.EventService
-parents: [URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-EVT-05, URS-SYS-10, URS-SYS-15, URS-SYS-17]
+parents: [URS-EVT-01, URS-EVT-02, URS-EVT-03, URS-EVT-05, URS-SYS-10, URS-SYS-15, URS-SYS-17, URS-MLD-11, URS-JOB-12]
 status: Draft
 owner: "@ivu"
-version: 0.5.0
-last_updated: 2026-12-23
+version: 0.6.0
+last_updated: 2026-12-26
 ---
 
 # Event history — Functional Design
@@ -45,14 +45,18 @@ Event and Event record have the meaning given in [events.urs.md](../../../../doc
 ### FDS-EVT-03 Health · from URS-SYS-10
 - **FDS-EVT-03.1** The EventService shall report live on a health check endpoint while it runs.
 
-### FDS-EVT-04 Latest event records · from URS-EVT-05
+### FDS-EVT-04 Latest event records · from URS-EVT-05, URS-MLD-11, URS-JOB-12
 - **FDS-EVT-04.1** When asked for the latest event records, the EventService shall return the 100 event records of all devices with the latest device time, latest first.
-- **FDS-EVT-04.2** The EventService shall return each such record with its device, device time, severity, event type name, message, and whether it holds an alarm change.
+- ~~**FDS-EVT-04.2** The EventService shall return each such record with its device, device time, severity, event type name, message, and whether it holds an alarm change.~~ Replaced by FDS-EVT-04.7 (owner request 2026-12-26).
 - **FDS-EVT-04.3** The EventService shall order event records with equal device time by the order in which the Event store received them, the latest received first.
+- **FDS-EVT-04.4** Where a request names a device, the EventService shall return only event records of that device.
+- **FDS-EVT-04.5** Where a request names an event type, the EventService shall return only event records with that event type name.
+- **FDS-EVT-04.6** Where a request names a number from 1 to 100, the EventService shall return at most that many event records.
+- **FDS-EVT-04.7** The EventService shall return each such record with its device, device time, severity, event type name, message, event id, and whether it holds an alarm change.
 
 ## Out of scope
 - Backing up event records before they are removed — a site procedure (owner decision 2026-12-22).
-- Viewing event records for a time range or one device (URS-EVT-04) — later step (URS Q-01).
+- Viewing event records for a time range (URS-EVT-04) — later step (URS Q-01).
 - Publishing event records to other services through the relay — later (ADR-0004, section 6).
 - Deriving alarm state — the AlarmService ([alarm-state.fds.md](../../../Scada.AlarmService/docs/specs/alarm-state.fds.md)).
 - Writing event records from a device — the device service, [companion-interfaces.fds.md](../../../Scada.OpcUaDeviceService/docs/specs/companion-interfaces.fds.md) groups FDS-CMP-05 and 06.
@@ -63,6 +67,7 @@ Event and Event record have the meaning given in [events.urs.md](../../../../doc
 - ~~**Q-01**~~ Resolved in 0.1.1: Writers can add event records for at least 1 month while the EventService is not running (02.4, owner decision 2026-12-22).
 
 ## Changelog
+- 0.6.0 2026-12-26 @ivu — Owner request 2026-12-26: latest event records of one device, one event type, and a number (04.4 to 04.6), event id returned (04.7 replaces 04.2).
 - 0.5.0 2026-12-23 @ivu — Owner decision 2026-12-23 (ADR-0007): event record keeps Event-type-specific fields (01.8), reading them out of scope.
 - 0.4.1 2026-12-23 @ivu — Owner decision 2026-12-23: tie order for equal device time (04.3).
 - 0.4.0 2026-12-23 @ivu — Owner decisions 2026-12-23 (ADR-0006): latest event records of all devices (group 04), out-of-scope lines updated.

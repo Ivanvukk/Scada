@@ -301,6 +301,36 @@ public sealed class ArgumentConverterTests
         => Assert.Equal(converts, await ConvertAsync(inputs, Argument(ComplexTypeFixtures.Inner)) is not null);
 
     [Fact]
+    [Trait("Requirement", "FDS-CMP-07.7")]
+    [Trait("Requirement", "SDS-CMP-262")]
+    [Trait("Requirement", "SDS-CMP-263")]
+    public async Task Published_time_zone_converts_back_to_a_TimeZoneDataType()
+    {
+        var published = ToJson(Variant.From(new ExtensionObject(new TimeZoneDataType { Offset = -210, DaylightSavingInOffset = true }, false)));
+
+        var converted = await ConvertOneAsync(Published(published), DataTypeIds.TimeZoneDataType);
+
+        var extension = Assert.IsType<ExtensionObject>(converted.AsBoxedObject());
+        Assert.True(extension.TryGetValue(out IEncodeable? body));
+        var zone = Assert.IsType<TimeZoneDataType>(body);
+        Assert.Equal(-210, zone.Offset);
+        Assert.True(zone.DaylightSavingInOffset);
+    }
+
+    [Theory]
+    [Trait("Requirement", "FDS-CMP-07.12")]
+    [Trait("Requirement", "SDS-CMP-262")]
+    [Trait("Requirement", "SDS-CMP-263")]
+    [InlineData("[1]")]
+    [InlineData("[{ \"Offset\": 60 }]")]
+    [InlineData("[{ \"DaylightSavingInOffset\": true }]")]
+    [InlineData("[{ \"Offset\": \"60\", \"DaylightSavingInOffset\": true }]")]
+    [InlineData("[{ \"Offset\": 40000, \"DaylightSavingInOffset\": true }]")]
+    [InlineData("[{ \"Offset\": 60, \"DaylightSavingInOffset\": 1 }]")]
+    public async Task Time_zone_input_needs_both_fields_in_their_data_type(string inputs)
+        => Assert.Null(await ConvertAsync(inputs, Argument(DataTypeIds.TimeZoneDataType)));
+
+    [Fact]
     [Trait("Requirement", "FDS-CMP-07.12")]
     [Trait("Requirement", "SDS-CMP-76")]
     [Trait("Requirement", "SDS-CMP-85")]

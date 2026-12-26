@@ -62,6 +62,11 @@ export const texts = {
   sending: "Sending…",
   loading: "Loading…",
   noJobs: "No jobs",
+  // SDS-JOB-178, SDS-JOB-179 — Texts of the Progress column
+  jobProgress: "Progress",
+  goodParts: (parts: string, nominal: number) => `${parts} of ${nominal} good parts`,
+  badParts: (parts: string) => `${parts} bad parts`,
+  progressNotAvailable: "Progress not available",
   jobStateDetail: (state: string, detail: string) => `${state}: ${detail}`,
   deleteJobTitle: "Delete job",
   deleteJobQuestion: (name: string) => `Delete the job "${name}"?`,
@@ -82,12 +87,17 @@ export const texts = {
   noMachineDescription: "No Machine description",
   // SDS-MLD-36 — Field without a field tag
   noTag: "No tag",
-  // SDS-MLD-32, SDS-MLD-33 — Faceplate section headings
+  // SDS-MLD-32, SDS-MLD-59 — Faceplate section headings
   faceplateSections: {
+    status: "Status",
+    jobCounters: "Job counters",
+    activeJob: "Active job",
+    jobInPreparation: "Job in preparation",
+    messages: "Messages",
+    users: "Users",
     identification: "Identification",
-    machineStatus: "MachineStatus",
-    activeJob: "ActiveJob",
-    activeJobValues: "ActiveJobValues",
+    configuration: "Configuration",
+    otherData: "Other data",
   },
   // SDS-MLD-40 — Labels of the faceplate buttons
   faceplateActions: {
@@ -96,7 +106,33 @@ export const texts = {
     finishJob: "Finish job",
     stopAtCycleEnd: "Stop at cycle end",
     resetJobCounters: "Reset job counters",
+    // SDS-MLD-86 — Labels of the MES function buttons
+    enableAutomaticRun: "Enable automatic run",
+    disableAutomaticRun: "Disable automatic run",
+    releaseProduction: "Release production",
+    withdrawProductionRelease: "Withdraw production release",
+    setMessage: "Send message",
+    clearMessage: "Clear message",
+    setMachineTime: "Set clock",
   },
+  // SDS-MLD-87 — Fields of the message form
+  messageText: "Message",
+  messageSeverity: "Severity (1 to 1000)",
+  messageId: "Message ID",
+  // SDS-MLD-81, SDS-MLD-82, SDS-MLD-83, SDS-MLD-84 — Texts of the latest events and alarms
+  latestEvents: "Latest events",
+  latestAlarms: "Latest alarms",
+  recordTime: "Time",
+  recordSeverity: "Severity",
+  recordType: "Event type",
+  recordMessage: "Message",
+  alarmState: "State",
+  alarmActive: "Active",
+  alarmInactive: "Inactive",
+  noEvents: "No events",
+  noAlarms: "No alarms",
+  eventServiceUnreachable: "The EventService cannot be reached.",
+  alarmServiceUnreachable: "The AlarmService cannot be reached.",
   // SDS-MLD-57 — Accepted action result naming the action
   actionAccepted: (action: string) => `${action} accepted`,
   // SDS-MLD-57 — Failed action result naming the action and reason

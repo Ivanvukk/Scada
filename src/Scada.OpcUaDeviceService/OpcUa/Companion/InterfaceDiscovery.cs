@@ -258,7 +258,7 @@ internal sealed class InterfaceDiscovery(
         out string childPath, out (string NamespaceUri, string Name)[] childElements)
     {
         var namespaceUri = namespaceUris.GetString(child.BrowseName.NamespaceIndex);
-        if (namespaceUri is null || !profile.VariableNamespaces.Contains(namespaceUri) || skipped.Contains(child.BrowseName))
+        if (namespaceUri is null || !(profile.VariableNamespaces.Contains(namespaceUri) || IsMessageField(child.BrowseName)) || skipped.Contains(child.BrowseName))
         {
             childPath = string.Empty;
             childElements = [];
@@ -270,6 +270,9 @@ internal sealed class InterfaceDiscovery(
         childElements = [.. elements, (namespaceUri, childName)];
         return true;
     }
+
+    // SDS-CMP-261 — Message and Severity of the OPC UA base namespace
+    private static bool IsMessageField(QualifiedName name) => name.NamespaceIndex == 0 && name.Name is BrowseNames.Message or BrowseNames.Severity;
 
     // SDS-CMP-163, SDS-CMP-168 — Array, Enumeration, Structure, or the built-in type name
     private async ValueTask<string> DataTypeNameAsync(NodeId dataType, int valueRank, CancellationToken cancellationToken)

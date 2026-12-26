@@ -4,8 +4,8 @@ level: URS
 area: JOB
 status: Draft
 owner: "@ivu"
-version: 0.2.0
-last_updated: 2026-12-24
+version: 0.3.0
+last_updated: 2026-12-26
 ---
 
 # Production jobs — User Requirements
@@ -32,9 +32,13 @@ What Operators and Shift supervisors need to plan production jobs for machines a
 - **URS-JOB-06** The Shift supervisor shall be able to send a job to its machine.
 - **URS-JOB-07** The Operator shall be able to see whether sending a job succeeded.
 - **URS-JOB-09** The Shift supervisor shall be able to send all jobs of a planned day to their machines, each machine getting its jobs as one list in start-time order.
+- **URS-JOB-12** When a machine asks for its jobs, the system shall send it its jobs of the current day.
+
+### Following jobs
+- **URS-JOB-11** The Operator shall be able to see the progress of a sent job as its machine reports it.
 
 ## Out of scope
-- Feedback from the machine on a job, such as status and counters — later step.
+- Keeping the progress of a job after its machine runs another job — later step.
 - Events as job progress — later step.
 - Relation of jobs to batches, and recipes kept outside the machine — later step.
 - Starting, interrupting, or finishing a job remotely — later step.
@@ -52,3 +56,4 @@ What Operators and Shift supervisors need to plan production jobs for machines a
 ## Changelog
 - 0.1.0 2026-12-24 @ivu — Initial draft.
 - 0.2.0 2026-12-24 @ivu — Owner decisions: planned start time (08), send the day's jobs as one list per machine in start-time order (09), recipe picker from the machine (10).
+- 0.3.0 2026-12-26 @ivu — Owner request 2026-12-26: job progress (11), answering a machine that asks for its jobs (12).

@@ -8,7 +8,7 @@ using Scada.Messaging;
 namespace Scada.TagService.Messaging;
 
 /// <summary>
-/// Sends action method call requests to the call queue of a device and waits for the reply on its own reply queue.
+/// Sends action method call and write requests to the queues of a device and waits for the reply on its own reply queue.
 /// </summary>
 // SDS-MLD-11 — Method call client on one kept broker connection
 internal sealed class ActionCallClient(IOptions<RabbitMqOptions> options, TimeProvider timeProvider) : IAsyncDisposable
@@ -31,8 +31,25 @@ internal sealed class ActionCallClient(IOptions<RabbitMqOptions> options, TimePr
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The reply, or <c>null</c> when no reply came within <see cref="ReplyTimeout"/>.</returns>
+    // SDS-MLD-11 — Method call on the call queue
+    public Task<MethodCallResponse?> CallAsync(Guid deviceId, MethodCallRequest request, CancellationToken cancellationToken) =>
+        RequestAsync<MethodCallRequest, MethodCallResponse>(MethodCallContract.CallQueue(deviceId), request, cancellationToken);
+
+    /// <summary>
+    /// Publishes <paramref name="request"/> to the write queue of <paramref name="deviceId"/> and waits for the reply.
+    /// Broker failures are not caught.
+    /// </summary>
+    /// <param name="deviceId">Id of the device.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The reply, or <c>null</c> when no reply came within <see cref="ReplyTimeout"/>.</returns>
+    // SDS-MLD-74 — Write on the write queue, as a method call
+    public Task<WriteValueResponse?> WriteAsync(Guid deviceId, WriteValueRequest request, CancellationToken cancellationToken) =>
+        RequestAsync<WriteValueRequest, WriteValueResponse>(WriteValueContract.WriteQueue(deviceId), request, cancellationToken);
+
     // SDS-MLD-11, SDS-MLD-12, SDS-MLD-13 — Publish, wait 10 s, remove the pending call
-    public async Task<MethodCallResponse?> CallAsync(Guid deviceId, MethodCallRequest request, CancellationToken cancellationToken)
+    private async Task<TResponse?> RequestAsync<TRequest, TResponse>(string queue, TRequest request, CancellationToken cancellationToken)
+        where TResponse : class
     {
         var correlationId = Guid.NewGuid().ToString("D");
         var reply = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -40,7 +57,7 @@ internal sealed class ActionCallClient(IOptions<RabbitMqOptions> options, TimePr
         try
         {
             var body = JsonSerializer.SerializeToUtf8Bytes(request, MethodCallContract.SerializerOptions);
-            await PublishAsync(deviceId, correlationId, body, cancellationToken);
+            await PublishAsync(queue, correlationId, body, cancellationToken);
 
             byte[] replyBody;
             try
@@ -52,8 +69,8 @@ internal sealed class ActionCallClient(IOptions<RabbitMqOptions> options, TimePr
                 return null;
             }
 
-            return JsonSerializer.Deserialize<MethodCallResponse>(replyBody, MethodCallContract.SerializerOptions)
-                ?? throw new InvalidOperationException("The method call reply body is null.");
+            return JsonSerializer.Deserialize<TResponse>(replyBody, MethodCallContract.SerializerOptions)
+                ?? throw new InvalidOperationException($"The {typeof(TResponse).Name} body is null.");
         }
         finally
         {
@@ -61,8 +78,8 @@ internal sealed class ActionCallClient(IOptions<RabbitMqOptions> options, TimePr
         }
     }
 
-    // SDS-MLD-11 — Default exchange, routing key the call queue, ReplyTo and CorrelationId
-    private async Task PublishAsync(Guid deviceId, string correlationId, byte[] body, CancellationToken cancellationToken)
+    // SDS-MLD-11 — Default exchange, routing key the device's queue, ReplyTo and CorrelationId
+    private async Task PublishAsync(string queue, string correlationId, byte[] body, CancellationToken cancellationToken)
     {
         await _channelLock.WaitAsync(cancellationToken);
         try
@@ -75,7 +92,7 @@ internal sealed class ActionCallClient(IOptions<RabbitMqOptions> options, TimePr
                 ContentType = MethodCallContract.ContentType,
             };
             await channel.BasicPublishAsync(
-                string.Empty, MethodCallContract.CallQueue(deviceId), mandatory: false, properties, body.AsMemory(), cancellationToken);
+                string.Empty, queue, mandatory: false, properties, body.AsMemory(), cancellationToken);
         }
         finally
         {

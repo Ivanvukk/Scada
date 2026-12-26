@@ -6,8 +6,8 @@ project: Scada.EventService
 parents: [event-history.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.7.1
-last_updated: 2026-12-23
+version: 0.8.0
+last_updated: 2026-12-26
 ---
 
 # Event history — Software Design
@@ -78,19 +78,28 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 
 ### Latest records endpoint
 - **SDS-EVT-48** (FDS-EVT-04.1) Class `EventEndpoints` [PROPOSED] in `Endpoints/EventEndpoints.cs` shall map `GET /api/events/latest` through an extension that `Program.cs` calls beside `MapHealthEndpoints`.
-- **SDS-EVT-49** (FDS-EVT-04.1) The handler shall read from the registered `NpgsqlDataSource` with one `SELECT` over table `events`, with no filter on device.
-- **SDS-EVT-50** (FDS-EVT-04.1) The `SELECT` shall end with `ORDER BY device_time DESC` and `LIMIT 100`.
+- ~~**SDS-EVT-49** (FDS-EVT-04.1) The handler shall read from the registered `NpgsqlDataSource` with one `SELECT` over table `events`, with no filter on device.~~ Replaced by SDS-EVT-66 (FDS 0.6.0).
+- **SDS-EVT-50** (FDS-EVT-04.1) The `SELECT` shall end with `ORDER BY device_time DESC` and the `LIMIT` of SDS-EVT-68.
 - **SDS-EVT-51** (FDS-EVT-04.3) The `ORDER BY` shall continue with `sequence DESC`, which is the insert order of SDS-EVT-07.
 - **SDS-EVT-57** (FDS-EVT-04.1, 04.3) Script `001-events.sql` shall create index `IF NOT EXISTS` on `events (device_time DESC, sequence DESC)` [PROPOSED], edited into the script in place (ADR-0005).
-- **SDS-EVT-52** (FDS-EVT-04.2) The handler shall answer HTTP 200 with a JSON array of objects with `deviceId`, `deviceTime`, `severity`, `eventTypeName`, `message`, and `isAlarm`, from the columns of the same names.
+- ~~**SDS-EVT-52** (FDS-EVT-04.2) The handler shall answer HTTP 200 with a JSON array of objects with `deviceId`, `deviceTime`, `severity`, `eventTypeName`, `message`, and `isAlarm`, from the columns of the same names.~~ Replaced by SDS-EVT-69 (FDS 0.6.0).
 - **SDS-EVT-53** (FDS-EVT-04.1) The handler shall pass the request `CancellationToken` to every Npgsql call and let a database exception reach the host, which answers HTTP 500.
+- **SDS-EVT-66** (FDS-EVT-04.1, 04.4, 04.5) The handler shall read from the registered `NpgsqlDataSource` with one `SELECT`, filtered only by the given query parameters `deviceId` and `eventTypeName`.
+- **SDS-EVT-67** (FDS-EVT-04.4, 04.5) Script `001-events.sql` shall create indexes `IF NOT EXISTS` on `events` for `device_id` and for `event_type_name`, each followed by `device_time DESC, sequence DESC`.
+- **SDS-EVT-68** (FDS-EVT-04.1, 04.6) The query parameter `limit` shall set the `LIMIT`, with 100 when missing and HTTP 400 outside 1 to 100.
+- **SDS-EVT-69** (FDS-EVT-04.7) The handler shall answer HTTP 200 with a JSON array of objects with `deviceId`, `deviceTime`, `severity`, `eventTypeName`, `message`, `isAlarm`, and `eventId`, from the columns of the same names.
+- **SDS-EVT-70** (FDS-EVT-04.1) `Program.cs` shall allow the origins of `Cors:AllowedOrigins`, answer HTTP 400 for invalid parameters, and give errors CORS headers as SDS-TWT-18, with https://localhost:5105 as development address.
 
 ### Tests
 - **SDS-EVT-54** (FDS-EVT-04.1, 04.3) Integration tests shall write records with different and equal device times and assert that `GET /api/events/latest` returns them by device time, then insert order, latest first.
 - **SDS-EVT-55** (FDS-EVT-04.1) An integration test shall write 101 records and assert that the endpoint returns the 100 with the latest device time.
-- **SDS-EVT-56** (FDS-EVT-04.2) An integration test shall write one record and assert the six fields of the answer, with `message` null when absent.
+- ~~**SDS-EVT-56** (FDS-EVT-04.2) An integration test shall write one record and assert the six fields of the answer, with `message` null when absent.~~ Replaced by SDS-EVT-71 (FDS 0.6.0).
 - **SDS-EVT-58** (FDS-EVT-04.1, 04.3) An integration test shall run the schema script and assert through `pg_indexes` that an index on `events (device_time DESC, sequence DESC)` exists.
 - **SDS-EVT-59** (FDS-EVT-04.1) An integration test shall make the database fail and assert that `GET /api/events/latest` answers HTTP 500.
+- **SDS-EVT-71** (FDS-EVT-04.7) An integration test shall write one record and assert the seven fields of the answer, with `message` null when absent.
+- **SDS-EVT-72** (FDS-EVT-04.4, 04.5, 04.6) Integration tests shall assert the answer for each filter, both filters, and a limit, and HTTP 400 for invalid parameters.
+- **SDS-EVT-73** (FDS-EVT-04.1) An integration test shall assert CORS headers for an allowed origin and none for another.
+- **SDS-EVT-74** (FDS-EVT-04.4, 04.5) An integration test shall assert through `pg_indexes` that the indexes of SDS-EVT-67 exist.
 - **SDS-EVT-47** (FDS-EVT-01.7) An integration test shall write one record with `IsAlarm` true and one with false and assert that column `is_alarm` holds each value as written.
 - **SDS-EVT-63** (FDS-EVT-01.8) An integration test shall write one record with `Fields` and one without and assert that column `fields` holds the JSON object as written and SQL NULL.
 - **SDS-EVT-65** (FDS-EVT-01.8) An integration test shall write a record whose `Fields` is a JSON array, a JSON string, and invalid JSON, and assert `ArgumentException` each time and no row written.
@@ -101,7 +110,7 @@ The Event store is implemented by the [PROPOSED] ASP.NET Core host `Scada.EventS
 
 ## Notes
 - **UTC everywhere (SDS-EVT-43):** every Writer passes times in UTC (owner decision 2026-12-22). A non-UTC time is a programming error and fails at once, instead of a batch that the database refuses on every retry.
-- **Test lines:** SDS-EVT-31, 32, 33, 39, 47, 54, 55, 56, 58, 59, and 63 describe tests, so they are traced by Requirement traits only, with no code comment.
+- **Test lines:** SDS-EVT-31, 32, 33, 39, 47, 54, 55, 58, 59, 63, and 71 to 74 describe tests, so they are traced by Requirement traits only, with no code comment.
 - **Shared role (SDS-EVT-11):** `events_writer` exists once per PostgreSQL server, so two databases initialised at the same moment may race on creating it and one start-up fails (accepted risk, owner decision 2026-12-22).
 - **Partitions ahead (FDS-EVT-02.4):** a pass runs at start and every hour, so while the service runs the partitions of the current and next 2 months exist. When it stops, they cover at least the rest of the next 2 months, also around February.
 - **Retention (FDS-EVT-02.5, 02.6):** a partition is dropped only when its whole month is older than 1 year, so no record is removed early. The 35 days cover a 31-day month plus the 1-hour maintenance period.
@@ -119,6 +128,7 @@ public interface IEventStoreWriter
 None.
 
 ## Changelog
+- 0.8.0 2026-12-26 @ivu — FDS 0.6.0: filters, limit, and indexes (66 to 68), event id (69), CORS for the Production UI (70), tests (71 to 74), 49, 52, 56 struck.
 - 0.7.1 2026-12-24 @ivu — Editorial: 65 names an integration test, `[PROPOSED]` dropped on built 60, 61.
 - 0.7.0 2026-12-23 @ivu — Accepted suggestion: writer rejects `Fields` that is not a JSON object (new 64, test 65).
 - 0.6.0 2026-12-23 @ivu — FDS-EVT-01.8, ADR-0007: `fields` column (60, 41 edited), `EventRecord.Fields` (61), writer insert (62), test (63).

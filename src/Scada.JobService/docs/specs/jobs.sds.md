@@ -6,7 +6,7 @@ project: Scada.JobService
 parents: [jobs.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.3.1
+version: 0.4.0
 last_updated: 2026-12-26
 ---
 
@@ -187,6 +187,21 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-155** (FDS-JOB-12.6) When the user picks a recipe, `JobFormDialog` shall set the production dataset name and description fields to its `name` and `description`.
 - **SDS-JOB-156** (FDS-JOB-12.7, 12.8) If `getRecipes` does not return `ok`, then `JobFormDialog` shall show "Recipes not available" at the field and keep it accepting free text.
 
+### Job progress
+- **SDS-JOB-176** (FDS-JOB-13.1, 13.4) Hook `useJobProgress` in `jobs/jobProgress.ts` shall load `getTags` once per set of devices with a Sent job, and poll `getTagValues` with `usePoll` of SDS-MLD-80.
+- **SDS-JOB-177** (FDS-JOB-13.2) `progressTags` shall take the first tag by name on Jobs/ActiveJob/JobName of the device, and JobStatus, JobGoodPartsCounter, and JobBadPartsCounter below the same Interface.
+- **SDS-JOB-178** (FDS-JOB-13.1, 13.2, 13.3) The Progress column shall show the texts of the Good values, joined by a comma, only when the JobName value equals `jobName`.
+- **SDS-JOB-179** (FDS-JOB-13.5) When `getTags` or the latest poll fails, the column shall show `texts.progressNotAvailable` for each Sent job.
+
+### Job list requests
+- **SDS-JOB-169** (FDS-JOB-14.1) Typed `HttpClient` `EventClient` on `EventService:BaseUrl` shall read `GET /api/events/latest` of SDS-EVT-66 with `eventTypeName`, and return `DeviceId` and `EventId` of each record.
+- **SDS-JOB-170** (FDS-JOB-14.1, 14.2) Hosted service `JobListRequestWatcher` in `Jobs/` shall read the records of RequestCyclicJobListEventType at start and then every 1000 ms.
+- **SDS-JOB-171** (FDS-JOB-14.3, 14.5) The watcher shall treat a record as new when the previous ok answer did not hold its device and event id, and none as new in the first ok answer.
+- **SDS-JOB-172** (FDS-JOB-14.1, 14.3) The watcher shall call `JobSender.SendDeviceDayAsync` once per device with new records, with the local date of `TimeProvider`, and log the answer at Information.
+- **SDS-JOB-173** (FDS-JOB-14.6) The watcher shall log a failed read at Error once until the next ok read, and keep polling.
+- **SDS-JOB-174** (FDS-JOB-14.1, 14.4) `JobSender.SendDeviceDayAsync` shall send the jobs of one device and day by SDS-JOB-133 to 143 and save them, and do nothing without jobs.
+- **SDS-JOB-175** (FDS-JOB-14.7) The watcher shall log an exception of an answer at Error and continue.
+
 ### Tests
 - **SDS-JOB-95** (FDS-JOB-02.1, 02.2, 02.3, 05.1, 05.2, 05.3, 05.5) Integration tests in `tests/Scada.JobService.IntegrationTests/SystemTests/JobOperationTests.cs` [PROPOSED] on `PostgresFixture` shall create, read, list by day, and read again after a service restart.
 - **SDS-JOB-96** (FDS-JOB-01.11, 01.12, 02.4, 02.5, 02.6, 02.7, 02.8, 02.9, 02.10, 03.4) Integration tests shall post a job for each rejection and for omitted optional items, and assert the 422 item names and the stored defaults.
@@ -213,6 +228,8 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-163** (FDS-JOB-12.4, 12.5, 12.6, 12.7, 12.8) Vitest tests shall assert the recipe options, free text, the picked name and description, and "Recipes not available".
 - **SDS-JOB-122** (FDS-JOB-02.8, 05.6, 07.1, 07.2, 07.5) `FakeManagementService` [PROPOSED] in `Rig/` shall answer the paths of SDS-JOB-115 and 116 for the integration tests.
 - **SDS-JOB-123** (FDS-JOB-02.8, 05.6) Integration tests shall assert `GET /api/devices`, a request for an unknown device, and the CORS header for an allowed origin.
+- **SDS-JOB-180** (FDS-JOB-14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7) Integration tests in `JobListRequestTests.cs` shall use `FakeEventService` and assert the list call and send states for each case.
+- **SDS-JOB-181** (FDS-JOB-13.1, 13.2, 13.3, 13.4, 13.5) Vitest tests shall assert the progress texts, their refresh, the failure text, and no TagService request without a Sent job.
 
 ## Notes
 - **Test lines:** SDS-JOB-95 to 104 and 122 carry xUnit `Requirement` traits. SDS-JOB-105 to 110 are Vitest tests whose titles begin with the FDS ID, as in configuration-ui.sds.md.
@@ -254,3 +271,4 @@ Task<JsonElement?> GetMachineDescriptionAsync(Guid deviceId, CancellationToken c
 - 0.2.0 2026-12-24 @ivu — Moved to the JobService and the Production UI (ADR-0008).
 - 0.3.0 2026-12-24 @ivu — Planned start, Send day, and Recipes from jobs.fds.md 0.3.0 (SDS-JOB-125 to 163).
 - 0.3.1 2026-12-26 @ivu — Owner decision 2026-12-26: object paths and list method with their EUROMAP namespaces (new 168; 39, 135, 145 edited).
+- 0.4.0 2026-12-26 @ivu — FDS 0.4.0: job list requests (169 to 175), job progress (176 to 179), tests (180, 181).

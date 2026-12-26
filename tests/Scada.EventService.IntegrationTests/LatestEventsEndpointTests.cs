@@ -30,11 +30,11 @@ public sealed class LatestEventsEndpointTests(PostgresFixture postgres)
         return new DateTimeOffset(now.Year, now.Month, 1, 12, 0, 0, TimeSpan.Zero);
     }
 
-    private static async Task<JsonElement> GetLatestAsync(TestDatabase database)
+    private static async Task<JsonElement> GetLatestAsync(TestDatabase database, string query = "")
     {
         await using var factory = new EventServiceFactory(database.ConnectionString);
         using var client = factory.CreateClient();
-        using var response = await client.GetAsync(LatestPath);
+        using var response = await client.GetAsync(LatestPath + query);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.Clone();
@@ -45,7 +45,7 @@ public sealed class LatestEventsEndpointTests(PostgresFixture postgres)
     [Trait("Requirement", "FDS-EVT-04.1")]
     [Trait("Requirement", "FDS-EVT-04.3")]
     [Trait("Requirement", "SDS-EVT-48")]
-    [Trait("Requirement", "SDS-EVT-49")]
+    [Trait("Requirement", "SDS-EVT-66")]
     [Trait("Requirement", "SDS-EVT-50")]
     [Trait("Requirement", "SDS-EVT-51")]
     [Trait("Requirement", "SDS-EVT-54")]
@@ -93,12 +93,12 @@ public sealed class LatestEventsEndpointTests(PostgresFixture postgres)
         Assert.Equal(expected, messages);
     }
 
-    // SDS-EVT-56 — Six camelCase fields, message null when absent
+    // SDS-EVT-71 — Seven camelCase fields, message null when absent
     [Fact]
-    [Trait("Requirement", "FDS-EVT-04.2")]
-    [Trait("Requirement", "SDS-EVT-52")]
-    [Trait("Requirement", "SDS-EVT-56")]
-    public async Task Record_is_returned_with_its_six_fields()
+    [Trait("Requirement", "FDS-EVT-04.7")]
+    [Trait("Requirement", "SDS-EVT-69")]
+    [Trait("Requirement", "SDS-EVT-71")]
+    public async Task Record_is_returned_with_its_seven_fields()
     {
         var baseTime = BaseTime();
         await using var database = await TestDatabase.CreateAsync(postgres, baseTime);
@@ -111,7 +111,7 @@ public sealed class LatestEventsEndpointTests(PostgresFixture postgres)
 
         var item = Assert.Single(answer.EnumerateArray());
         Assert.Equal(
-            ["deviceId", "deviceTime", "severity", "eventTypeName", "message", "isAlarm"],
+            ["deviceId", "deviceTime", "severity", "eventTypeName", "message", "isAlarm", "eventId"],
             item.EnumerateObject().Select(p => p.Name).ToList());
         Assert.Equal(deviceId, item.GetProperty("deviceId").GetGuid());
         Assert.Equal(deviceTime, item.GetProperty("deviceTime").GetDateTimeOffset());
@@ -119,6 +119,81 @@ public sealed class LatestEventsEndpointTests(PostgresFixture postgres)
         Assert.Equal("AlarmType", item.GetProperty("eventTypeName").GetString());
         Assert.Equal(JsonValueKind.Null, item.GetProperty("message").ValueKind);
         Assert.True(item.GetProperty("isAlarm").GetBoolean());
+        Assert.Equal("evt-1", item.GetProperty("eventId").GetString());
+    }
+
+    // SDS-EVT-72 — Filters by device, event type, and limit
+    [Fact]
+    [Trait("Requirement", "FDS-EVT-04.4")]
+    [Trait("Requirement", "FDS-EVT-04.5")]
+    [Trait("Requirement", "FDS-EVT-04.6")]
+    [Trait("Requirement", "SDS-EVT-66")]
+    [Trait("Requirement", "SDS-EVT-68")]
+    [Trait("Requirement", "SDS-EVT-72")]
+    public async Task Records_are_limited_to_the_asked_device_event_type_and_number()
+    {
+        var baseTime = BaseTime();
+        await using var database = await TestDatabase.CreateAsync(postgres, baseTime);
+        var deviceA = Guid.NewGuid();
+        var deviceB = Guid.NewGuid();
+        await database.Writer().WriteAsync(
+        [
+            Records.Event(deviceA, baseTime, "a1", "a1"),
+            Records.Event(deviceA, baseTime.AddSeconds(1), "a2", "a2") with { EventTypeName = "RequestType" },
+            Records.Event(deviceA, baseTime.AddSeconds(2), "a3", "a3"),
+            Records.Event(deviceB, baseTime.AddSeconds(3), "b1", "b1") with { EventTypeName = "RequestType" },
+        ], CancellationToken.None);
+
+        async Task<List<string>> MessagesAsync(string query)
+            => (await GetLatestAsync(database, query)).EnumerateArray().Select(e => e.GetProperty("message").GetString()!).ToList();
+
+        Assert.Equal(["a3", "a2", "a1"], await MessagesAsync($"?deviceId={deviceA}"));
+        Assert.Equal(["a3", "a2"], await MessagesAsync($"?deviceId={deviceA}&limit=2"));
+        Assert.Equal(["b1", "a2"], await MessagesAsync("?eventTypeName=RequestType"));
+        Assert.Equal(["a2"], await MessagesAsync($"?deviceId={deviceA}&eventTypeName=RequestType"));
+        Assert.Equal(["b1"], await MessagesAsync("?limit=1"));
+        Assert.Empty(await MessagesAsync($"?deviceId={Guid.NewGuid()}"));
+    }
+
+    // SDS-EVT-72 — Limit and device id that are not valid answer 400
+    [Theory]
+    [InlineData("?limit=0")]
+    [InlineData("?limit=101")]
+    [InlineData("?limit=x")]
+    [InlineData("?deviceId=x")]
+    [Trait("Requirement", "FDS-EVT-04.6")]
+    [Trait("Requirement", "SDS-EVT-68")]
+    [Trait("Requirement", "SDS-EVT-72")]
+    public async Task Invalid_parameter_answers_HTTP_400(string query)
+    {
+        await using var database = await TestDatabase.CreateAsync(postgres, BaseTime());
+        await using var factory = new EventServiceFactory(database.ConnectionString);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(LatestPath + query);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // SDS-EVT-73 — CORS headers for the allowed origin only
+    [Theory]
+    [InlineData("http://ui.test", true)]
+    [InlineData("http://other.test", false)]
+    [Trait("Requirement", "FDS-EVT-04.1")]
+    [Trait("Requirement", "SDS-EVT-70")]
+    [Trait("Requirement", "SDS-EVT-73")]
+    public async Task Only_the_configured_origin_may_read_the_answer(string origin, bool allowed)
+    {
+        await using var database = await TestDatabase.CreateAsync(postgres, BaseTime());
+        await using var factory = new EventServiceFactory(database.ConnectionString);
+        using var client = factory.WithWebHostBuilder(b => b.UseSetting("Cors:AllowedOrigins:0", "http://ui.test")).CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, LatestPath);
+        request.Headers.Add("Origin", origin);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(allowed, response.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
     // SDS-EVT-59 — Database failure answers HTTP 500

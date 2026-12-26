@@ -13,13 +13,9 @@ public static class EventEndpoints
     /// </summary>
     public const string LatestPath = "/api/events/latest";
 
-    // SDS-EVT-49, SDS-EVT-50, SDS-EVT-51 — One SELECT, latest 100 by device time then insert order
-    private const string LatestSql = """
-        SELECT device_id, device_time, severity, event_type_name, message, is_alarm
-        FROM events
-        ORDER BY device_time DESC, sequence DESC
-        LIMIT 100
-        """;
+    /// <summary>Largest and default number of records of one answer.</summary>
+    // SDS-EVT-68 — Limit from 1 to 100, 100 by default
+    private const int MaxLimit = 100;
 
     /// <summary>
     /// Maps <c>GET /api/events/latest</c>.
@@ -30,12 +26,18 @@ public static class EventEndpoints
         => endpoints.MapGet(LatestPath, GetLatestAsync);
 
     /// <summary>
-    /// Reads the latest event records of all devices, latest first.
+    /// Reads the latest event records, latest first, of all devices or of one device, and of all event types or of one.
     /// </summary>
-    // SDS-EVT-49, SDS-EVT-53 — Read via registered data source, token passed, exceptions propagate
-    private static async Task<List<LatestEvent>> GetLatestAsync(NpgsqlDataSource dataSource, CancellationToken ct)
+    // SDS-EVT-53, SDS-EVT-66, SDS-EVT-68 — Read via registered data source, token passed, exceptions propagate
+    private static async Task<IResult> GetLatestAsync(
+        Guid? deviceId, string? eventTypeName, int? limit, NpgsqlDataSource dataSource, CancellationToken ct)
     {
-        await using var command = dataSource.CreateCommand(LatestSql);
+        if (limit is < 1 or > MaxLimit)
+        {
+            return TypedResults.Problem($"The limit must be from 1 to {MaxLimit}.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        await using var command = CreateCommand(dataSource, deviceId, eventTypeName, limit ?? MaxLimit);
         await using var reader = await command.ExecuteReaderAsync(ct);
         var events = new List<LatestEvent>();
         while (await reader.ReadAsync(ct))
@@ -46,15 +48,45 @@ public static class EventEndpoints
                 reader.GetInt16(2),
                 reader.GetString(3),
                 await reader.IsDBNullAsync(4, ct) ? null : reader.GetString(4),
-                reader.GetBoolean(5)));
+                reader.GetBoolean(5),
+                reader.GetString(6)));
         }
 
-        return events;
+        return TypedResults.Ok(events);
+    }
+
+    // SDS-EVT-50, SDS-EVT-51, SDS-EVT-66 — One SELECT with only the given filters, latest first
+    private static NpgsqlCommand CreateCommand(NpgsqlDataSource dataSource, Guid? deviceId, string? eventTypeName, int limit)
+    {
+        var command = dataSource.CreateCommand();
+        var filters = new List<string>();
+        if (deviceId is { } id)
+        {
+            command.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = id });
+            filters.Add($"device_id = ${command.Parameters.Count}");
+        }
+
+        if (eventTypeName is not null)
+        {
+            command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = eventTypeName });
+            filters.Add($"event_type_name = ${command.Parameters.Count}");
+        }
+
+        command.Parameters.Add(new NpgsqlParameter<int> { TypedValue = limit });
+        var where = filters.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", filters);
+        command.CommandText = $"""
+            SELECT device_id, device_time, severity, event_type_name, message, is_alarm, event_id
+            FROM events
+            {where}
+            ORDER BY device_time DESC, sequence DESC
+            LIMIT ${command.Parameters.Count}
+            """;
+        return command;
     }
 
     /// <summary>
     /// One event record of the latest records answer, serialized with camelCase names.
     /// </summary>
-    // SDS-EVT-52 — The six fields of the answer
-    internal sealed record LatestEvent(Guid DeviceId, DateTimeOffset DeviceTime, short Severity, string EventTypeName, string? Message, bool IsAlarm);
+    // SDS-EVT-69 — The seven fields of the answer
+    internal sealed record LatestEvent(Guid DeviceId, DateTimeOffset DeviceTime, short Severity, string EventTypeName, string? Message, bool IsAlarm, string EventId);
 }

@@ -3,11 +3,11 @@ title: Production jobs
 level: FDS
 area: JOB
 project: Scada.JobService
-parents: [URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-05, URS-JOB-06, URS-JOB-07, URS-JOB-08, URS-JOB-09, URS-JOB-10]
+parents: [URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-05, URS-JOB-06, URS-JOB-07, URS-JOB-08, URS-JOB-09, URS-JOB-10, URS-JOB-11, URS-JOB-12]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
-last_updated: 2026-12-24
+version: 0.4.0
+last_updated: 2026-12-26
 ---
 
 # Production jobs — Functional Design
@@ -181,12 +181,28 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-12.7** If the recipes cannot be read, then the UI shall show "Recipes not available" at the Production dataset name field.
 - **FDS-JOB-12.8** If the recipes cannot be read, then the UI shall keep accepting free text in the Production dataset name field.
 
+### FDS-JOB-13 Job progress · from URS-JOB-11
+- **FDS-JOB-13.1** The UI shall show in the Jobs table a Progress column with the progress of each job in the send state Sent.
+- **FDS-JOB-13.2** While the active job of the device has the job name of the job, the UI shall show its status, good parts with nominal parts, and bad parts.
+- **FDS-JOB-13.3** While the active job of the device has another job name, the UI shall show no progress for the job.
+- **FDS-JOB-13.4** While the Jobs table shows a job in the send state Sent, the UI shall refresh the progress every 1 s.
+- **FDS-JOB-13.5** If the progress cannot be read, then the UI shall show "Progress not available" for each job in the send state Sent.
+
+### FDS-JOB-14 Job list requests of a machine · from URS-JOB-12
+- **FDS-JOB-14.1** When a machine reports an event of type RequestCyclicJobListEventType, the JobService shall send it its jobs of the current day as FDS-JOB-11.4 to 11.16 state.
+- **FDS-JOB-14.2** The JobService shall start to answer a request within 2 s after the EventService has kept its event record.
+- **FDS-JOB-14.3** The JobService shall answer each request once, with one list for the requests of one machine that it reads together.
+- **FDS-JOB-14.4** If the machine has no jobs on the current day, then the JobService shall send no list.
+- **FDS-JOB-14.5** The JobService shall not answer requests that were kept before it started.
+- **FDS-JOB-14.6** If the EventService cannot be reached, then the JobService shall log an error, keep trying, and answer the missed requests afterwards.
+- **FDS-JOB-14.7** If a request cannot be answered because of an error, then the JobService shall log the error and not repeat the answer.
+
 ## Out of scope
 - Enforcing roles — the product has no user accounts yet (URS Q-04).
-- Job lists other than SendCyclicJobList (SendJobList, RequestJobList events) — later step.
+- Job lists other than SendCyclicJobList (SendJobList, RequestJobListEventType) — not part of the EUROMAP 77 Jobs object.
 - PlannedStart in the single send — SetCyclicJobData has no such input.
 - StartJob, InterruptJob, FinishJob — later step (URS).
-- Feedback from ActiveJobValues and counters — later step (URS).
+- Keeping the progress of a job after its machine runs another job — later step (URS).
 - Events as job progress — later step (URS).
 - Batches — later step (URS).
 - Automatic sending — later step (URS).
@@ -207,8 +223,11 @@ Defaults from the owner brief 2026-12-24 are written as lines. @ivu confirms or 
 - **Q-10** @ivu — In which time zone are the planned day and start time turned into the UTC PlannedStart? Default: the time zone of the host the JobService runs on.
 - **Q-11** @ivu — Are JobClassification and JobPriority sent empty, PlannedProductionTime as 0, and LatestEnd as the OPC UA null DateTime in the job list? Default: yes (FDS-JOB-11.8 to 11.10).
 - **Q-12** @ivu — Does SendCyclicJobList replace the job list on the machine, so that sending a day again replaces the earlier list? Default: yes, as the machine defines it, and the JobService sends the full day each time.
+- **Q-13** @ivu — Does a machine without jobs on the current day get an empty list when it asks? Default: no, nothing is sent (FDS-JOB-14.4).
+- **Q-14** @ivu — May two jobs of one machine have the same job name? The machine reports only the name, so both show the same progress. Default: yes, unchanged (FDS-JOB-13.2).
 
 ## Changelog
 - 0.1.0 2026-12-24 @ivu — Initial draft from the owner brief of 2026-12-24 (J1 to J7).
 - 0.2.0 2026-12-24 @ivu — Moved to the JobService and the Production UI (ADR-0008).
 - 0.3.0 2026-12-24 @ivu — Planned start time (01.13, 02.9, 02.10, 05.7, 09.18, 09.19), Send day (FDS-JOB-11), Recipes (FDS-JOB-12), Q-10, Q-11.
+- 0.4.0 2026-12-26 @ivu — Owner request 2026-12-26: job progress (13), job list requests of a machine (14), Q-13, Q-14.

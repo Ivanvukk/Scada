@@ -6,8 +6,8 @@ project: Scada.AlarmService
 parents: [alarm-state.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.3.1
-last_updated: 2026-12-23
+version: 0.4.0
+last_updated: 2026-12-26
 ---
 
 # Alarm state — Software Design
@@ -91,11 +91,19 @@ The alarm store and the alarm state are implemented by the [PROPOSED] ASP.NET Co
 - **SDS-ALM-62** (FDS-ALM-06.2) The handler shall answer HTTP 200 with a JSON array of objects with `deviceId`, `kind` as integer, `severity`, `message`, and `deviceTime`, from the columns of the same names.
 - **SDS-ALM-63** (FDS-ALM-06.1) The handler shall pass the request `CancellationToken` to every Npgsql call and let a database exception reach the host, which answers HTTP 500.
 
+### Latest alarms endpoint
+- **SDS-ALM-69** (FDS-ALM-07.1, 07.3) `AlarmEndpoints` shall map `GET /api/alarms/latest`, read `alarm_state` of the required query parameter `deviceId`, and order by `device_time DESC, tx_id DESC, sequence DESC`.
+- **SDS-ALM-70** (FDS-ALM-07.4) The query parameter `limit` shall set the `LIMIT`, with 100 when missing and HTTP 400 outside 1 to 100.
+- **SDS-ALM-71** (FDS-ALM-07.2) The handler shall answer HTTP 200 with a JSON array of objects with `deviceId`, `conditionId`, `active`, `severity`, `message`, and `deviceTime`, from the columns of the same names.
+- **SDS-ALM-72** (FDS-ALM-07.1) `Program.cs` shall allow the origins of `Cors:AllowedOrigins`, answer HTTP 400 for invalid parameters, and give errors CORS headers as SDS-TWT-18, with https://localhost:5106 as development address.
+
 ### Tests
 - **SDS-ALM-64** (FDS-ALM-06.1) Integration tests shall project active and inactive alarms and assert that `GET /api/alarms/active` returns only the active ones, latest device time first.
 - **SDS-ALM-65** (FDS-ALM-06.1) An integration test shall project 101 active alarms and assert that the endpoint returns the 100 with the latest device time.
 - **SDS-ALM-66** (FDS-ALM-06.2) An integration test shall project a device alarm and a System alarm and assert the five fields of each, with `kind` as written.
 - **SDS-ALM-68** (FDS-ALM-06.3) An integration test shall project active alarms with equal device times and assert that the endpoint returns them in descending `(tx_id, sequence)` order.
+- **SDS-ALM-73** (FDS-ALM-07.1, 07.2, 07.3, 07.4) Integration tests shall project alarms of two devices and assert the order, the six fields, the limit, and HTTP 400 for invalid parameters.
+- **SDS-ALM-74** (FDS-ALM-07.1) An integration test shall make the read fail and assert HTTP 500 with CORS headers for the allowed origin.
 - **SDS-ALM-48** (FDS-ALM-01.1, 01.2, 01.3, 01.4, 01.5, 01.6) Integration test project `tests/Scada.AlarmService.IntegrationTests` [PROPOSED] shall run the schema scripts and `NpgsqlAlarmStoreWriter` against a Testcontainers PostgreSQL.
 - **SDS-ALM-49** (FDS-ALM-04.1) Integration tests shall connect as a login granted `alarms_writer` and assert that `UPDATE` and `DELETE` on `alarm_events` and any access to `alarm_state` are denied.
 - **SDS-ALM-50** (FDS-ALM-04.2, 04.3, 04.4) Integration tests shall run `PartitionMaintenanceService` with a fake `TimeProvider` and assert which partitions exist after each pass.
@@ -111,7 +119,7 @@ The alarm store and the alarm state are implemented by the [PROPOSED] ASP.NET Co
 - **Gaps:** `ON CONFLICT DO NOTHING` consumes identity values, so permanent gaps in `sequence` are normal and a projector that waits on gaps would stall.
 - **Late rows (SDS-ALM-30):** a row is read only when its transaction has finished, so no earlier row can still appear. FDS Q-02, a timeout for gaps, is not needed.
 - **Rebuild (SDS-ALM-34):** the FDS leaves a request from outside out of scope (owner decision 2026-12-23), so the design is an internal method that tests call.
-- **Test lines:** SDS-ALM-48 to 56, 64 to 66, and 68 are traced by Requirement traits only, with no code comment.
+- **Test lines:** SDS-ALM-48 to 56, 64 to 66, 68, 73, and 74 are traced by Requirement traits only, with no code comment.
 - **Shared role (SDS-ALM-18):** `alarms_writer` exists once per PostgreSQL server, with the same accepted race as `events_writer`.
 
 ```csharp
@@ -126,6 +134,7 @@ public interface IAlarmStoreWriter
 - ~~**Q-02**~~ Resolved in 0.2.0: rebuild stays an internal method (FDS out of scope, 2026-12-23).
 
 ## Changelog
+- 0.4.0 2026-12-26 @ivu — FDS-ALM-07: latest alarms endpoint (69 to 71), CORS for the Production UI (72), tests (73, 74).
 - 0.3.1 2026-12-23 @ivu — FDS-ALM-06.3: tie order (67 replaces 61), equal-time test (68).
 - 0.3.0 2026-12-23 @ivu — FDS-ALM-06, ADR-0006: kind in alarm_state (57, 58), active alarms endpoint (59 to 63), tests (64 to 66).
 - 0.2.0 2026-12-23 @ivu — FDS 0.2.0: SDS-ALM-56 new (01.7, 07 re-cited). 02.2 re-pointed to 02.6 in 15, 16, 31, 51. Reworded to the code: 03, 06, 31, 32, 34, 41. Q-01, Q-02 closed.

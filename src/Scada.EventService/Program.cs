@@ -23,7 +23,22 @@ builder.Services.AddHostedService<PartitionMaintenanceService>();
 // SDS-EVT-36 — Health check services for MapHealthChecks
 builder.Services.AddHealthChecks();
 
+// SDS-EVT-70 — Origins of Cors:AllowedOrigins, any header and method
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
+    .WithOrigins(builder.Configuration.GetSection(AllowedOriginsKey).Get<string[]>() ?? [])
+    .AllowAnyHeader()
+    .AllowAnyMethod()));
+// SDS-EVT-70 — Problem details for the exception handler
+builder.Services.AddProblemDetails();
+// SDS-EVT-70 — Invalid parameters answer 400 in every environment
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
+
 var app = builder.Build();
+
+// SDS-EVT-70 — Exception handler before CORS, so a 500 keeps CORS headers
+app.UseExceptionHandler();
+// SDS-EVT-70 — CORS for the Production UI origin
+app.UseCors();
 
 // SDS-EVT-04 — Schema scripts run before the maintenance loop starts
 await app.Services.GetRequiredService<SchemaInitializer>().RunAsync(CancellationToken.None);
@@ -41,4 +56,7 @@ public partial class Program
     /// <summary>Name of the Event store connection string under <c>ConnectionStrings</c>.</summary>
     // SDS-EVT-40 — Connection string name EventStore
     internal const string EventStoreConnectionName = "EventStore";
+
+    /// <summary>Configuration key of the origins the CORS policy allows.</summary>
+    internal const string AllowedOriginsKey = "Cors:AllowedOrigins";
 }

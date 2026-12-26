@@ -11,7 +11,8 @@ import type {
   MachineVariable,
 } from "../api/mouldingApi";
 import type { TagDto, TagValueDto } from "../api/tagsApi";
-import { tagServiceUrl } from "../api/testData";
+import type { LatestAlarmDto, LatestEventDto } from "../api/recordsApi";
+import { alarmServiceUrl, eventServiceUrl, tagServiceUrl } from "../api/testData";
 import { renderAt } from "../testRender";
 import { texts } from "../texts";
 
@@ -33,6 +34,8 @@ const devicesUrl = `${tagServiceUrl}/api/devices`;
 const descriptionUrl = `${devicesUrl}/${press.id}/machine-description`;
 const tagsUrl = `${tagServiceUrl}/api/tags`;
 const valuesUrl = `${tagServiceUrl}/api/tag-values`;
+const eventsUrl = `${eventServiceUrl}/api/events/latest?deviceId=${press.id}&limit=10`;
+const alarmsUrl = `${alarmServiceUrl}/api/alarms/latest?deviceId=${press.id}&limit=10`;
 const actionUrl = (action: string) => `${devicesUrl}/${press.id}/actions/${action}`;
 
 const variable = (component: string, name: string, address: string, dataType: string): MachineVariable => ({
@@ -103,12 +106,16 @@ function stubTagService({
   onTags = () => json(200, tags),
   onValues = answerValues,
   onAction = () => json(200, accepted),
+  onEvents = () => json(200, []),
+  onAlarms = () => json(200, []),
 }: {
   onDevices?: Handler;
   onDescription?: Handler;
   onTags?: Handler;
   onValues?: (ids: string[]) => Response | Promise<Response>;
   onAction?: (action: string) => Response | Promise<Response>;
+  onEvents?: Handler;
+  onAlarms?: Handler;
 } = {}): FetchCall[] {
   return stubFetch((call) => {
     if (call.method === "GET" && call.url === devicesUrl) {
@@ -122,6 +129,12 @@ function stubTagService({
     }
     if (call.method === "GET" && call.url.startsWith(`${valuesUrl}?`)) {
       return onValues(new URL(call.url).searchParams.getAll("tagId"));
+    }
+    if (call.method === "GET" && call.url === eventsUrl) {
+      return onEvents();
+    }
+    if (call.method === "GET" && call.url === alarmsUrl) {
+      return onAlarms();
     }
     if (call.method === "POST" && call.url.startsWith(`${devicesUrl}/${press.id}/actions/`)) {
       return onAction(call.url.slice(call.url.lastIndexOf("/") + 1));
@@ -145,12 +158,28 @@ const rows = (title: string) => {
   return names.map((name, index) => [name.textContent, shown[index].textContent]);
 };
 
+/** Texts listed for the enumerations of the Status section. */
+const statusItems = () =>
+  within(screen.getByRole("region", { name: texts.faceplateSections.status })).queryAllByRole("listitem");
+const options = () => statusItems().map((item) => item.textContent);
+const highlighted = () =>
+  statusItems()
+    .filter((item) => item.getAttribute("aria-current") === "true")
+    .map((item) => item.textContent);
+
 const buttonLabels = [
   texts.faceplateActions.startJob,
   texts.faceplateActions.interruptJob,
   texts.faceplateActions.finishJob,
   texts.faceplateActions.stopAtCycleEnd,
   texts.faceplateActions.resetJobCounters,
+  texts.faceplateActions.enableAutomaticRun,
+  texts.faceplateActions.disableAutomaticRun,
+  texts.faceplateActions.releaseProduction,
+  texts.faceplateActions.withdrawProductionRelease,
+  texts.faceplateActions.setMessage,
+  texts.faceplateActions.clearMessage,
+  texts.faceplateActions.setMachineTime,
 ];
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 
@@ -196,22 +225,92 @@ describe("Faceplate", () => {
     expect(screen.queryByText("SecondMode")).toBeNull();
   });
 
-  it("FDS-MLD-04.1, FDS-MLD-04.2, FDS-MLD-04.3, FDS-MLD-03.3, SDS-MLD-31, SDS-MLD-33, SDS-MLD-34, SDS-MLD-53 shows the sections with the variables of the Interface by name", async () => {
+  it("FDS-MLD-10.1, FDS-MLD-10.2, FDS-MLD-10.11, FDS-MLD-10.13, FDS-MLD-03.3, SDS-MLD-31, SDS-MLD-58, SDS-MLD-61 shows every variable of the first Interface in its section", async () => {
     stubTagService();
 
     open();
 
-    await screen.findByRole("region", { name: texts.faceplateSections.machineStatus });
+    await screen.findByRole("region", { name: texts.faceplateSections.status });
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      "Status",
+      "Latest events",
+      "Latest alarms",
+      "Job counters",
+      "Active job",
+      "Identification",
+      "Other data",
+      "Other",
+    ]);
     const labels = (title: string) => rows(title).map((row) => row[0]);
-    expect(labels(texts.faceplateSections.machineStatus)).toEqual(["MachineMode", "Stopped"]);
+    expect(labels(texts.faceplateSections.status)).toEqual(["MachineMode"]);
     expect(labels(texts.faceplateSections.activeJob)).toEqual(["JobName", "StartTime"]);
-    expect(labels(texts.faceplateSections.activeJobValues)).toEqual([
+    expect(labels(texts.faceplateSections.jobCounters)).toEqual([
       "JobCycleCounter",
       "CavityValues",
       "MouldId",
       "MachineModeCopy",
     ]);
-    expect(screen.queryByText("OtherComponent")).toBeNull();
+    expect(labels(texts.faceplateSections.otherData)).toEqual(["MachineStatus/Stopped"]);
+    expect(labels("Other")).toEqual(["MachineStatus/OtherComponent"]);
+  });
+
+  it("FDS-MLD-11.1, FDS-MLD-11.2, SDS-MLD-64, SDS-MLD-65, SDS-MLD-66, SDS-MLD-67, SDS-MLD-69 lists all enumeration values as text and highlights only the current one", async () => {
+    let current: unknown = { value: 1, name: "AUTOMATIC" };
+    stubTagService({ onValues: () => json(200, [value(mode.id, current)]) });
+
+    open();
+
+    await waitFor(() => expect(options()).toHaveLength(6));
+    expect(options()).toEqual(["Other", "Automatic", "Semi-automatic", "Manual", "Setup", "Sleep"]);
+    expect(highlighted()).toEqual(["Automatic"]);
+
+    current = 3;
+    tick(1000);
+    await waitFor(() => expect(highlighted()).toEqual(["Manual"]));
+  });
+
+  it("FDS-MLD-11.3, SDS-MLD-65, SDS-MLD-69 shows an unknown number after the values and highlights none", async () => {
+    stubTagService({ onValues: () => json(200, [value(mode.id, { value: 42, name: "X" })]) });
+
+    open();
+
+    await waitFor(() => expect(options()).toHaveLength(7));
+    expect(options()[6]).toBe("42");
+    expect(highlighted()).toEqual([]);
+  });
+
+  it("FDS-MLD-11.5, SDS-MLD-67, SDS-MLD-69 shows the missing or Bad value text in place of the values", async () => {
+    let answer: TagValueDto[] = [value(mode.id, 1, 1)];
+    stubTagService({ onValues: () => json(200, answer) });
+
+    open();
+
+    await waitFor(() => expect(rows(texts.faceplateSections.status)).toEqual([["MachineMode", texts.badQuality]]));
+    answer = [];
+    tick(1000);
+    await waitFor(() => expect(rows(texts.faceplateSections.status)).toEqual([["MachineMode", texts.noValue]]));
+    expect(options()).toEqual([]);
+  });
+
+  it("FDS-MLD-11.4, SDS-MLD-66, SDS-MLD-69 shows any other enumeration as its name or number", async () => {
+    const variables = [
+      variable("IMM_1", "MachineMESStatus/StandstillMessage/Classification", jobName.address, "Enumeration"),
+      variable("IMM_1", "MachineMESStatus/StandstillMessage/Kind", mode.address, "Enumeration"),
+    ];
+    stubTagService({
+      onDescription: () => json(200, { interfaces: [{ ...firstInterface, variables }] }),
+      onValues: () => json(200, [value(jobName.id, { value: 3, name: null }), value(mode.id, { value: 1, name: "ERROR" })]),
+    });
+
+    open();
+
+    await waitFor(() =>
+      expect(rows(texts.faceplateSections.messages)).toEqual([
+        ["StandstillMessage/Classification", "3"],
+        ["StandstillMessage/Kind", "ERROR"],
+      ]),
+    );
   });
 
   it("FDS-MLD-03.2, SDS-MLD-30, SDS-MLD-53 shows No Machine description and no buttons for a device without one", async () => {
@@ -260,15 +359,15 @@ describe("Faceplate", () => {
 
     open();
 
-    await waitFor(() => expect(rows(texts.faceplateSections.machineStatus)).toEqual([
-      ["MachineMode", "2"],
-      ["Stopped", texts.badQuality],
-    ]));
+    await waitFor(() =>
+      expect(rows(texts.faceplateSections.otherData)).toEqual([["MachineStatus/Stopped", texts.badQuality]]),
+    );
+    expect(highlighted()).toEqual(["Semi-automatic"]);
     expect(rows(texts.faceplateSections.activeJob)).toEqual([
       ["JobName", "JOB-1"],
       ["StartTime", formatLocalTime(startedAt)],
     ]);
-    expect(rows(texts.faceplateSections.activeJobValues)).toEqual([
+    expect(rows(texts.faceplateSections.jobCounters)).toEqual([
       ["JobCycleCounter", texts.noValue],
       ["CavityValues", '[{"cavity":1,"ok":true}]'],
       ["MouldId", texts.noTag],
@@ -276,7 +375,7 @@ describe("Faceplate", () => {
     ]);
     expect(screen.queryByText(formatLocalTime(timestamp))).toBeNull();
     const requested = new URL(valueCalls(calls)[0].url).searchParams.getAll("tagId");
-    expect(requested).toEqual([mode.id, stopped.id, jobName.id, startTime.id, cycle.id, cavities.id]);
+    expect(requested).toEqual([mode.id, cycle.id, cavities.id, jobName.id, startTime.id, stopped.id]);
   });
 
   it("FDS-MLD-05.2, SDS-MLD-36, SDS-MLD-54 keeps the fields empty until the tags have answered ok", async () => {
@@ -285,10 +384,10 @@ describe("Faceplate", () => {
 
     open();
 
-    await screen.findByRole("region", { name: texts.faceplateSections.activeJobValues });
-    expect(rows(texts.faceplateSections.activeJobValues).map((row) => row[1])).toEqual(["", "", "", ""]);
+    await screen.findByRole("region", { name: texts.faceplateSections.jobCounters });
+    expect(rows(texts.faceplateSections.jobCounters).map((row) => row[1])).toEqual(["", "", "", ""]);
     tagsAnswer.resolve(json(200, tags));
-    await waitFor(() => expect(rows(texts.faceplateSections.activeJobValues)[2]).toEqual(["MouldId", texts.noTag]));
+    await waitFor(() => expect(rows(texts.faceplateSections.jobCounters)[2]).toEqual(["MouldId", texts.noTag]));
   });
 
   it("FDS-MLD-05.6, SDS-MLD-38, SDS-MLD-54 shows a DateTime value in local time", async () => {
@@ -307,7 +406,7 @@ describe("Faceplate", () => {
       onValues: (ids) => json(200, ids.includes(mode.id) ? [value(mode.id, current)] : []),
     });
     const router = open();
-    await waitFor(() => expect(rows(texts.faceplateSections.machineStatus)[0]).toEqual(["MachineMode", "2"]));
+    await waitFor(() => expect(highlighted()).toEqual(["Semi-automatic"]));
     expect(valueCalls(calls)).toHaveLength(1);
 
     current = 3;
@@ -315,21 +414,34 @@ describe("Faceplate", () => {
     expect(valueCalls(calls)).toHaveLength(1);
     tick(1);
     expect(valueCalls(calls)).toHaveLength(2);
-    await waitFor(() => expect(rows(texts.faceplateSections.machineStatus)[0]).toEqual(["MachineMode", "3"]));
+    await waitFor(() => expect(highlighted()).toEqual(["Manual"]));
 
     await act(() => router.navigate("/moulding"));
     tick(3000);
     expect(valueCalls(calls)).toHaveLength(2);
   });
 
-  it("FDS-MLD-07.1, FDS-MLD-07.7, SDS-MLD-24, SDS-MLD-40, SDS-MLD-41, SDS-MLD-55 shows the buttons and requests each action at once without confirmation", async () => {
+  it("FDS-MLD-07.1, FDS-MLD-07.7, FDS-MLD-12.1, FDS-MLD-13.1, SDS-MLD-24, SDS-MLD-40, SDS-MLD-41, SDS-MLD-55, SDS-MLD-85, SDS-MLD-86 shows the buttons and requests each action at once without confirmation", async () => {
     const calls = stubTagService();
     open();
     await screen.findByRole("button", { name: texts.faceplateActions.startJob });
 
     expect(screen.getAllByRole("button").map((shown) => shown.textContent)).toEqual(buttonLabels);
-    const actions = ["StartJob", "InterruptJob", "FinishJob", "StopAtCycleEnd", "ResetJobCounters"];
-    for (const [index, label] of buttonLabels.entries()) {
+    const actions = [
+      "StartJob",
+      "InterruptJob",
+      "FinishJob",
+      "StopAtCycleEnd",
+      "ResetJobCounters",
+      "EnableAutomaticRun",
+      "DisableAutomaticRun",
+      "ReleaseProduction",
+      "WithdrawProductionRelease",
+      "ClearMESMessage",
+      "SetMachineTime",
+    ];
+    const direct = buttonLabels.filter((label) => label !== texts.faceplateActions.setMessage);
+    for (const [index, label] of direct.entries()) {
       fireEvent.click(button(label));
       expect(actionCalls(calls).map((call) => call.url)).toEqual(actions.slice(0, index + 1).map(actionUrl));
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -410,7 +522,7 @@ describe("Faceplate", () => {
     let reachable = true;
     const calls = stubTagService({ onValues: (ids) => (reachable ? answerValues(ids) : unreachable()) });
     open();
-    await waitFor(() => expect(rows(texts.faceplateSections.machineStatus)[0]).toEqual(["MachineMode", "2"]));
+    await waitFor(() => expect(highlighted()).toEqual(["Semi-automatic"]));
     reachable = false;
 
     for (let poll = 0; poll < 3; poll++) {
@@ -460,5 +572,125 @@ describe("Faceplate", () => {
     await waitFor(() => expect(button(texts.faceplateActions.startJob).disabled).toBe(false));
     await act(() => new Promise((done) => setTimeout(done, 50)));
     expect(screen.getAllByText(texts.requestFailed)).toHaveLength(1);
+  });
+
+  it("FDS-MLD-13.2, FDS-MLD-13.3, SDS-MLD-85, SDS-MLD-87, SDS-MLD-89 sends a message with text, severity, and id from its form", async () => {
+    const calls = stubTagService();
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: texts.faceplateActions.setMessage }));
+    const dialog = await screen.findByRole("dialog");
+    const send = within(dialog).getByRole("button", { name: texts.send }) as HTMLButtonElement;
+    const enter = (label: string, value: string) =>
+      fireEvent.change(within(dialog).getByLabelText((text) => text.replace("*", "").trim() === label), { target: { value } });
+
+    expect(send.disabled).toBe(true);
+    enter(texts.messageText, "Check mould");
+    expect(send.disabled).toBe(false);
+    for (const severity of ["0", "1001", "1.5", ""]) {
+      enter(texts.messageSeverity, severity);
+      expect(send.disabled).toBe(true);
+    }
+    enter(texts.messageSeverity, "700");
+    enter(texts.messageId, "M-1");
+    expect(actionCalls(calls)).toHaveLength(0);
+    fireEvent.click(send);
+
+    await screen.findByText(texts.actionAccepted(texts.faceplateActions.setMessage));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(actionCalls(calls).map((call) => [call.url, call.body])).toEqual([
+      [actionUrl("SetMESMessage"), { id: "M-1", message: "Check mould", severity: 700 }],
+    ]);
+  });
+
+  it("FDS-MLD-13.2, SDS-MLD-87, SDS-MLD-89 sends no message when the form is cancelled", async () => {
+    const calls = stubTagService();
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: texts.faceplateActions.setMessage }));
+
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: texts.cancel }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(actionCalls(calls)).toHaveLength(0);
+  });
+
+  const event = (n: number, message: string | null): LatestEventDto => ({
+    deviceId: press.id,
+    deviceTime: `2026-12-24T09:15:${String(n).padStart(2, "0")}Z`,
+    severity: 100 + n,
+    eventTypeName: "CycleParametersEventType",
+    message,
+    isAlarm: false,
+    eventId: `evt-${n}`,
+  });
+  const alarm = (n: number, active: boolean): LatestAlarmDto => ({
+    deviceId: press.id,
+    conditionId: `cond-${n}`,
+    active,
+    severity: 700,
+    message: `Alarm ${n}`,
+    deviceTime: `2026-12-24T09:16:${String(n).padStart(2, "0")}Z`,
+  });
+  /** Cell texts of each record row of a list. */
+  const records = (title: string) =>
+    within(screen.getByRole("region", { name: title }))
+      .queryAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+
+  it("FDS-MLD-14.1, FDS-MLD-14.3, FDS-MLD-14.5, SDS-MLD-79, SDS-MLD-80, SDS-MLD-81, SDS-MLD-83, SDS-MLD-89 shows the latest events and refreshes them every 1 s", async () => {
+    let events = [event(2, "Cycle finished"), event(1, null)];
+    const calls = stubTagService({ onEvents: () => json(200, events) });
+    const router = open();
+
+    await waitFor(() =>
+      expect(records(texts.latestEvents)).toEqual([
+        [formatLocalTime(events[0].deviceTime), "102", "CycleParametersEventType", "Cycle finished"],
+        [formatLocalTime(events[1].deviceTime), "101", "CycleParametersEventType", ""],
+      ]),
+    );
+    expect(callsTo(calls, eventsUrl)).toHaveLength(1);
+    events = [event(3, "Mould changed"), ...events];
+    tick(1000);
+    await waitFor(() => expect(records(texts.latestEvents)).toHaveLength(3));
+    expect(records(texts.latestEvents)[0][3]).toBe("Mould changed");
+    expect(callsTo(calls, eventsUrl)).toHaveLength(2);
+
+    await act(() => router.navigate("/moulding"));
+    tick(3000);
+    expect(callsTo(calls, eventsUrl)).toHaveLength(2);
+  });
+
+  it("FDS-MLD-14.2, FDS-MLD-14.4, FDS-MLD-14.5, SDS-MLD-79, SDS-MLD-80, SDS-MLD-84, SDS-MLD-89 shows the latest alarms with their state and refreshes them every 1 s", async () => {
+    let alarms = [alarm(2, true), alarm(1, false)];
+    stubTagService({ onAlarms: () => json(200, alarms) });
+    open();
+
+    await waitFor(() =>
+      expect(records(texts.latestAlarms)).toEqual([
+        [formatLocalTime(alarms[0].deviceTime), "700", texts.alarmActive, "Alarm 2"],
+        [formatLocalTime(alarms[1].deviceTime), "700", texts.alarmInactive, "Alarm 1"],
+      ]),
+    );
+    alarms = [alarm(2, false), alarm(1, false)];
+    tick(1000);
+    await waitFor(() => expect(records(texts.latestAlarms)[0][2]).toBe(texts.alarmInactive));
+  });
+
+  it("FDS-MLD-14.6, FDS-MLD-14.7, SDS-MLD-82, SDS-MLD-89 shows empty lists and a failure only in its own list", async () => {
+    let eventsAnswer: Handler = () => json(200, []);
+    stubTagService({ onEvents: () => eventsAnswer(), onAlarms: () => json(500, {}) });
+    open();
+
+    await screen.findByText(texts.noEvents);
+    await screen.findByText(texts.requestFailed);
+    expect(within(screen.getByRole("region", { name: texts.latestAlarms })).getByText(texts.requestFailed)).toBeTruthy();
+    eventsAnswer = unreachable;
+    tick(1000);
+    await screen.findByText(texts.eventServiceUnreachable);
+    expect(screen.queryByText(texts.tagServiceUnreachable)).toBeNull();
+    eventsAnswer = () => json(200, [event(1, "Back")]);
+    tick(1000);
+    await screen.findByText("Back");
+    expect(screen.queryByText(texts.eventServiceUnreachable)).toBeNull();
   });
 });

@@ -92,6 +92,24 @@ internal sealed class JobSender(JobDbContext db, ManagementClient managementClie
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>Sends the jobs of <paramref name="day"/> of one device as one job list and stores the send states.</summary>
+    /// <param name="deviceId">Id of the device.</param>
+    /// <param name="day">The planned day.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The number of jobs of the list, 0 when nothing was sent.</returns>
+    // SDS-JOB-174 — One list of the device's jobs, nothing without jobs
+    public async Task<int> SendDeviceDayAsync(Guid deviceId, DateOnly day, CancellationToken cancellationToken)
+    {
+        var jobs = await db.Jobs.Where(j => j.PlannedDay == day && j.DeviceId == deviceId).ToListAsync(cancellationToken);
+        if (jobs.Count > 0)
+        {
+            await SendListAsync(deviceId, jobs, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return jobs.Count;
+    }
+
     // SDS-JOB-133, SDS-JOB-134, SDS-JOB-142, SDS-JOB-164 — Checks, then one SendCyclicJobList call per device
     private async Task SendListAsync(Guid deviceId, List<Job> jobs, CancellationToken cancellationToken)
     {
