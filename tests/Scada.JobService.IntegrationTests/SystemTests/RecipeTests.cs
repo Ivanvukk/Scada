@@ -58,7 +58,7 @@ public sealed class RecipeTests(MessagingFixture rig)
         var (status, body, request) = await ReadWithReplyAsync(reply);
 
         Assert.Equal("IMM_Recipes", request.Body["interfaceName"]!.GetValue<string>());
-        Assert.Equal("ProductionDatasetManagement/ProductionDatasetLists", request.Body["objectPath"]!.GetValue<string>());
+        Assert.Equal("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#ProductionDatasetManagement/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#ProductionDatasetLists", request.Body["objectPath"]!.GetValue<string>());
         Assert.Equal("GetProductionDatasetList", request.Body["methodName"]!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(new JsonArray("", ""), request.Body["inputs"]), $"inputs were {request.Body["inputs"]!.ToJsonString()}");
         Assert.Equal(HttpStatusCode.OK, status);

@@ -6,8 +6,8 @@ project: Scada.JobService
 parents: [jobs.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.3.0
-last_updated: 2026-12-24
+version: 0.3.1
+last_updated: 2026-12-26
 ---
 
 # Production jobs — Software Design
@@ -83,7 +83,8 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-36** (FDS-JOB-07.1, 07.4) Unless the `interfaceProfile` of `Settings` from `ManagementClient` equals `Euromap77` ignoring case, `JobSender` shall set `SendFailed` with the reason "Device is not a EUROMAP 77 device" and make no call.
 - **SDS-JOB-37** (FDS-JOB-07.1, 07.4) If `Settings` is not a JSON object or `ManagementClient.GetDeviceAsync` returns null, then `JobSender` shall set `SendFailed` with the reason of SDS-JOB-36.
 - **SDS-JOB-38** (FDS-JOB-07.2, 07.3, 07.5) `JobSender` shall take `interfaces[0].name` from the machine description of `ManagementClient`, or set `SendFailed` with the reason "No Machine description with an Interface" and make no call.
-- **SDS-JOB-39** (FDS-JOB-06.1) `JobCallBuilder` [PROPOSED] in `Jobs/JobCallBuilder.cs` shall build a `MethodCallRequest` with the first Interface name, `objectPath` "Jobs/JobInPreparation", `methodName` "SetCyclicJobData", and `requestTimestamp` from the `TimeProvider`.
+- **SDS-JOB-39** (FDS-JOB-06.1) `JobCallBuilder` [PROPOSED] in `Jobs/JobCallBuilder.cs` shall build a `MethodCallRequest` with the first Interface name, `objectPath` "`{Imm2Mes}`Jobs/`{GeneralTypes}`JobInPreparation", `methodName` "SetCyclicJobData", and `requestTimestamp` from the `TimeProvider`.
+- **SDS-JOB-168** (FDS-JOB-06.1, 11.3, 12.1) `EuromapNamespaces` in `Jobs/EuromapNamespaces.cs` shall hold `Imm2Mes` "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#" and `GeneralTypes` "http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#", written `{Imm2Mes}` and `{GeneralTypes}` in object paths and method names.
 - **SDS-JOB-40** (FDS-JOB-06.2) `JobCallBuilder` shall list `inputs` in the order JobName, JobDescription, CustomerName, ProductionDatasetName, ProductionDatasetDescription, Material, ProductName, ProductDescription, ContinueAtJobEnd, NominalParts, NominalBoxParts, ExpectedCycleTime, MouldId, NumCavities.
 - **SDS-JOB-41** (FDS-JOB-06.3) `JobCallBuilder` shall write Material, ProductName, and ProductDescription each as a JSON array of one string.
 - **SDS-JOB-42** (FDS-JOB-06.4) `JobCallBuilder` shall write ContinueAtJobEnd as a JSON boolean, and NominalParts, NominalBoxParts, and NumCavities as JSON integers, which `ArgumentConverter` of SDS-CMP-74 converts to UInt64 and UInt32.
@@ -95,7 +96,7 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-132** (FDS-JOB-11.3, 11.13) `JobSender.SendDayAsync(DateOnly day, CancellationToken)` [PROPOSED] shall read the tracked jobs of the day, group them by `DeviceId`, and run one send per device with `Task.WhenAll`.
 - **SDS-JOB-133** (FDS-JOB-11.4) For each device, `JobSender` shall order its jobs by `PlannedStart`, then `JobName` ordinally, and pass them as one list to `JobListCallBuilder`.
 - **SDS-JOB-134** (FDS-JOB-11.11, 11.12, 11.13) For each device, `JobSender` shall apply the checks of SDS-JOB-36 to 38, and on a failure set `SendFailed` with that reason on all its jobs and send nothing for it.
-- **SDS-JOB-135** (FDS-JOB-11.3) `JobListCallBuilder` [PROPOSED] in `Jobs/JobListCallBuilder.cs` shall build a `MethodCallRequest` with `objectPath` "Jobs", `methodName` "SendCyclicJobList", and one input, the job array.
+- **SDS-JOB-135** (FDS-JOB-11.3) `JobListCallBuilder` [PROPOSED] in `Jobs/JobListCallBuilder.cs` shall build a `MethodCallRequest` with `objectPath` "`{Imm2Mes}`Jobs", `methodName` "`{GeneralTypes}`SendCyclicJobList", and one input, the job array.
 - **SDS-JOB-164** (FDS-JOB-11.16) When `JobSender` sends a day, it shall make no call other than SendCyclicJobList.
 - **SDS-JOB-136** (FDS-JOB-11.4, 11.5) `JobListCallBuilder` shall write the input as a JSON array of objects, one per job in order, with the List element fields as member names in their order.
 - **SDS-JOB-137** (FDS-JOB-11.6) `JobListCallBuilder` shall write Material, ProductName, ProductDescription, ExpectedCycleTime, and the numbers of each element as SDS-JOB-41 to 43 state.
@@ -129,7 +130,7 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-62** (FDS-JOB-08.4, 08.5) If a reply holds a `result` or a `reason` that `MethodCallContract` does not define, then `JobSender` shall throw `InvalidOperationException`.
 
 ### Recipes
-- **SDS-JOB-145** (FDS-JOB-12.1, 12.2) `RecipeReader` [PROPOSED] in `Jobs/RecipeReader.cs` shall call `JobCallClient` with `objectPath` "ProductionDatasetManagement/ProductionDatasetLists", `methodName` "GetProductionDatasetList", and the inputs "" and "".
+- **SDS-JOB-145** (FDS-JOB-12.1, 12.2) `RecipeReader` [PROPOSED] in `Jobs/RecipeReader.cs` shall call `JobCallClient` with `objectPath` "`{Imm2Mes}`ProductionDatasetManagement/`{GeneralTypes}`ProductionDatasetLists", `methodName` "GetProductionDatasetList", and the inputs "" and "".
 - **SDS-JOB-146** (FDS-JOB-12.1, 12.7) `RecipeReader` shall take the Interface by the checks of SDS-JOB-36 to 38 and return null if a check fails or the reply is not `ServerStatus` 0 with outputs.
 - **SDS-JOB-147** (FDS-JOB-12.3) `RecipeReader` shall read the first output as a JSON array and return the members `Name` and `Description` of each element as `RecipeDto` [PROPOSED] `name` and `description`.
 - **SDS-JOB-148** (FDS-JOB-12.7) `RecipeReader` shall return null for the outcome `NoReply`, `Rejected`, `OutcomeUnknown`, or a missing output.
@@ -252,3 +253,4 @@ Task<JsonElement?> GetMachineDescriptionAsync(Guid deviceId, CancellationToken c
 - 0.1.0 2026-12-24 @ivu — Initial draft from jobs.fds.md 0.1.0, ADR-0002 amendments 13 and 16.
 - 0.2.0 2026-12-24 @ivu — Moved to the JobService and the Production UI (ADR-0008).
 - 0.3.0 2026-12-24 @ivu — Planned start, Send day, and Recipes from jobs.fds.md 0.3.0 (SDS-JOB-125 to 163).
+- 0.3.1 2026-12-26 @ivu — Owner decision 2026-12-26: object paths and list method with their EUROMAP namespaces (new 168; 39, 135, 145 edited).

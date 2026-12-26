@@ -28,7 +28,11 @@ internal static class ComplexTypeFixtures
     /// <summary>Registers the structure types in a session's factory and the data types in its type tree.</summary>
     public static void Register(IEncodeableFactory factory, TypeTable typeTree)
     {
-        factory.Builder.AddEncodeableType(new ExpandedNodeId(Inner), InnerType).AddEncodeableType(new ExpandedNodeId(Job), JobType).Commit();
+        // The complex type system registers each type by its namespace URI, not by the index of the session
+        factory.Builder
+            .AddEncodeableType(new ExpandedNodeId(Inner, FakeMethodSession.ServerNamespace), InnerType)
+            .AddEncodeableType(new ExpandedNodeId(Job, FakeMethodSession.ServerNamespace), JobType)
+            .Commit();
         typeTree.AddSubtype(Mode, DataTypeIds.Enumeration);
         typeTree.AddSubtype(Inner, DataTypeIds.Structure);
         typeTree.AddSubtype(Job, DataTypeIds.Structure);

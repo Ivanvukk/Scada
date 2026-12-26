@@ -12,10 +12,10 @@ namespace Scada.JobService.Jobs;
 internal static class JobListCallBuilder
 {
     /// <summary>Browse path of the Jobs object under the Interface.</summary>
-    public const string ObjectPath = "Jobs";
+    public const string ObjectPath = EuromapNamespaces.Imm2Mes + "Jobs";
 
-    /// <summary>BrowseName of the method that takes the job list.</summary>
-    public const string MethodName = "SendCyclicJobList";
+    /// <summary>BrowseName with its namespace of the method that takes the job list.</summary>
+    public const string MethodName = EuromapNamespaces.GeneralTypes + "SendCyclicJobList";
 
     /// <summary>ISO 8601 UTC form of a DateTime input.</summary>
     private const string UtcFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";

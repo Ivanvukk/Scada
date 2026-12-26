@@ -13,7 +13,8 @@ namespace Scada.JobService.Jobs;
 internal sealed class RecipeReader(ManagementClient managementClient, JobCallClient callClient, TimeProvider timeProvider)
 {
     /// <summary>Browse path of the ProductionDatasetLists object under the Interface.</summary>
-    public const string ObjectPath = "ProductionDatasetManagement/ProductionDatasetLists";
+    public const string ObjectPath =
+        EuromapNamespaces.Imm2Mes + "ProductionDatasetManagement/" + EuromapNamespaces.GeneralTypes + "ProductionDatasetLists";
 
     /// <summary>BrowseName of the method that returns the recipes.</summary>
     public const string MethodName = "GetProductionDatasetList";

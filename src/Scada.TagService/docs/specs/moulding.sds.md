@@ -6,8 +6,8 @@ project: Scada.TagService
 parents: [moulding.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.2.0
-last_updated: 2026-12-25
+version: 0.2.1
+last_updated: 2026-12-26
 ---
 
 # Moulding machine faceplate — Software Design
@@ -37,7 +37,7 @@ The FDS is built as new endpoints of the `Scada.TagService` of [tag-watch.sds.md
 - **SDS-MLD-12** (FDS-MLD-07.9, 08.4) `ActionCallClient` shall wait for the reply with `Task.WaitAsync` for 10 s on the injected `TimeProvider`, registered as `TimeProvider.System`, then return no reply.
 - **SDS-MLD-13** (FDS-MLD-09.2) If the broker connection or the publish throws, then `ActionCallClient` shall not catch the exception, so the endpoint answers 500, as SDS-JOB-53.
 - **SDS-MLD-14** (FDS-MLD-07.2, 07.3, 07.4, 07.5, 07.6) `POST /api/devices/{deviceId:guid}/actions/{action}` [PROPOSED] shall accept the actions `StartJob`, `InterruptJob`, `FinishJob`, `StopAtCycleEnd`, and `ResetJobCounters`, and answer 400 otherwise.
-- **SDS-MLD-15** (FDS-MLD-03.3, 07.2, 07.3, 07.4, 07.5, 07.6) The action endpoint shall send a `MethodCallRequest` with `interfaces[0].name`, `objectPath` "Jobs/ActiveJobValues", `methodName` equal to `{action}`, and empty `inputs`.
+- **SDS-MLD-15** (FDS-MLD-03.3, 07.2, 07.3, 07.4, 07.5, 07.6) The action endpoint shall send a `MethodCallRequest` with `interfaces[0].name`, `objectPath` "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#Jobs/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#ActiveJobValues", `methodName` equal to `{action}`, and empty `inputs`.
 - **SDS-MLD-16** (FDS-MLD-08.3) If the Machine description holds no `interfaces[0].name`, then the action endpoint shall make no call and reject with the reason "No Machine description with an Interface".
 
 ### Action result
@@ -101,5 +101,6 @@ The FDS is built as new endpoints of the `Scada.TagService` of [tag-watch.sds.md
 - **Q-03** [RAISE TO FDS] @ivu — Does a TagService failure answering an action click also name the action (FDS-MLD-08.7)? Default: no, only the FDS-MLD-09 text (SDS-MLD-48).
 
 ## Changelog
+- 0.2.1 2026-12-26 @ivu — Owner decision 2026-12-26: object path with its EUROMAP namespaces (15 edited).
 - 0.2.0 2026-12-25 @ivu — Per moulding.fds.md 0.3.0: new SDS-MLD-56, 57; edited 09, 22, 30, 43, 47, 51, 53, 54, 55; Q-01, Q-02 decided; new Q-03.
 - 0.1.0 2026-12-25 @ivu — Initial draft from moulding.fds.md 0.2.0: SDS-MLD-01 to 55, Q-01, Q-02.

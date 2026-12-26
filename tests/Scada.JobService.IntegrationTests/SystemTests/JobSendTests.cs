@@ -137,7 +137,7 @@ public sealed class JobSendTests(MessagingFixture rig)
         Assert.False(string.IsNullOrEmpty(request.ReplyTo));
         Assert.False(string.IsNullOrEmpty(request.CorrelationId));
         Assert.Equal("IMM_Example", request.Body["interfaceName"]!.GetValue<string>());
-        Assert.Equal("Jobs/JobInPreparation", request.Body["objectPath"]!.GetValue<string>());
+        Assert.Equal("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#Jobs/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#JobInPreparation", request.Body["objectPath"]!.GetValue<string>());
         Assert.Equal("SetCyclicJobData", request.Body["methodName"]!.GetValue<string>());
         var expectedInputs = new JsonArray(
             job["jobName"]!.GetValue<string>(),

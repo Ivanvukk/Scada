@@ -11,7 +11,7 @@ namespace Scada.JobService.Jobs;
 internal static class JobCallBuilder
 {
     /// <summary>Browse path of the JobInPreparation object under the Interface.</summary>
-    public const string ObjectPath = "Jobs/JobInPreparation";
+    public const string ObjectPath = EuromapNamespaces.Imm2Mes + "Jobs/" + EuromapNamespaces.GeneralTypes + "JobInPreparation";
 
     /// <summary>BrowseName of the method that takes the job data.</summary>
     public const string MethodName = "SetCyclicJobData";

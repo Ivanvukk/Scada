@@ -105,7 +105,7 @@ public sealed class ActionTests(MessagingFixture broker)
         AssertResult(result, accepted: true, reason: null);
         var request = Assert.Single(device.Requests);
         Assert.Equal("IMM_First", request.Body["interfaceName"]!.GetValue<string>());
-        Assert.Equal("Jobs/ActiveJobValues", request.Body["objectPath"]!.GetValue<string>());
+        Assert.Equal("http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/#Jobs/http://opcfoundation.org/UA/PlasticsRubber/GeneralTypes/#ActiveJobValues", request.Body["objectPath"]!.GetValue<string>());
         Assert.Equal(action, request.Body["methodName"]!.GetValue<string>());
         Assert.Empty(request.Body["inputs"]!.AsArray());
         Assert.False(string.IsNullOrEmpty(request.ReplyTo));
