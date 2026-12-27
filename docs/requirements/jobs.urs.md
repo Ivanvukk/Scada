@@ -4,8 +4,8 @@ level: URS
 area: JOB
 status: Draft
 owner: "@ivu"
-version: 0.3.0
-last_updated: 2026-12-26
+version: 0.4.0
+last_updated: 2026-12-27
 ---
 
 # Production jobs — User Requirements
@@ -37,11 +37,18 @@ What Operators and Shift supervisors need to plan production jobs for machines a
 ### Following jobs
 - **URS-JOB-11** The Operator shall be able to see the progress of a sent job as its machine reports it.
 
+### Running jobs one after another
+- **URS-JOB-13** The Operator shall be able to let a machine run its jobs of the current day automatically, one after another in start-time order.
+- **URS-JOB-14** When a job needs another mould or recipe than the machine has active, the system shall wait for the Operator before it starts the job.
+- **URS-JOB-15** If a job is interrupted or cannot be started, then the system shall start no further job on that machine and show the reason.
+- **URS-JOB-16** The Operator shall be able to see which jobs of a day are running and which are finished.
+
 ## Out of scope
 - Keeping the progress of a job after its machine runs another job — later step.
 - Events as job progress — later step.
 - Relation of jobs to batches, and recipes kept outside the machine — later step.
-- Starting, interrupting, or finishing a job remotely — later step.
+- Starting, interrupting, or finishing a single job remotely — covered by [moulding.urs.md](moulding.urs.md).
+- Continuing with the jobs of the next day — owner decision 2026-12-27.
 - Automatic sending at a planned time — later step.
 - Recurring jobs — later step.
 
@@ -57,3 +64,4 @@ What Operators and Shift supervisors need to plan production jobs for machines a
 - 0.1.0 2026-12-24 @ivu — Initial draft.
 - 0.2.0 2026-12-24 @ivu — Owner decisions: planned start time (08), send the day's jobs as one list per machine in start-time order (09), recipe picker from the machine (10).
 - 0.3.0 2026-12-26 @ivu — Owner request 2026-12-26: job progress (11), answering a machine that asks for its jobs (12).
+- 0.4.0 2026-12-27 @ivu — Owner decision 2026-12-27: running the jobs of a day one after another (13 to 16).

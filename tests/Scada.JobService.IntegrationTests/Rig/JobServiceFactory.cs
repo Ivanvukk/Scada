@@ -19,12 +19,16 @@ public sealed class JobServiceFactory(string connectionString, FakeManagementSer
     /// <summary>The fake EventService the service reads job list requests from.</summary>
     public FakeEventService Events { get; } = new();
 
+    /// <summary>The fake TagService the service reads the active job of a machine from.</summary>
+    public FakeTagService Tags { get; } = new();
+
     /// <inheritdoc />
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:JobDb", connectionString);
         builder.UseSetting(ManagementClient.BaseUrlKey, FakeManagementService.BaseUrl.ToString());
         builder.UseSetting(EventClient.BaseUrlKey, FakeEventService.BaseUrl.ToString());
+        builder.UseSetting(TagClient.BaseUrlKey, FakeTagService.BaseUrl.ToString());
         if (brokerUri is not null)
         {
             builder.UseSetting("RabbitMq:Uri", brokerUri.ToString());
@@ -34,6 +38,7 @@ public sealed class JobServiceFactory(string connectionString, FakeManagementSer
         {
             services.AddHttpClient<ManagementClient>().ConfigurePrimaryHttpMessageHandler(management.CreateHandler);
             services.AddHttpClient<EventClient>().ConfigurePrimaryHttpMessageHandler(Events.CreateHandler);
+            services.AddHttpClient<TagClient>().ConfigurePrimaryHttpMessageHandler(Tags.CreateHandler);
         });
     }
 }

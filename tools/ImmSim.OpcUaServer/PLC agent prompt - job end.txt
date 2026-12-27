@@ -1,0 +1,98 @@
+TASK: JOB END AND JOB CHANGE IN THE IMM SIMULATION (TwinCAT 3)
+
+The MES (our SCADA) will run a list of jobs on this machine by itself. The PLC
+does not store the list. The MES waits until the active job is finished, writes
+the next job into the active job, resets the counters, and starts it.
+
+For this the PLC must stop at the end of a job, report it, and accept the next
+one. The rules come from OPC 40083 (EUROMAP General Types), chapter 18.
+
+
+1. READ FIRST
+
+- GVL_Imm: ActiveJob, ActiveJobValues, ProductionControl, MachineMode
+- The function block behind MAIN.fbMesGateway: StartJob, InterruptJob,
+  FinishJob, ResetJobCounters, SetCyclicJobData
+- The code that runs the machine cycle, counts parts, and sets JobStatus
+
+Part of this may already work. First report for each rule in section 3 whether
+the code already does it. Then change only what is missing.
+
+
+2. JOBSTATUS VALUES USED HERE
+
+    6  JOB_IN_PRODUCTION
+    7  JOB_INTERRUPTED
+    8  JOB_FINISHED
+
+
+3. RULES
+
+A. End of a job
+- At the end of each cycle, after the counters are updated, check:
+      ActiveJobValues.JobStatus = 6
+  AND ActiveJob.ContinueAtJobEnd = FALSE
+  AND ActiveJob.NominalParts > 0
+  AND ActiveJobValues.JobGoodPartsCounter >= ActiveJob.NominalParts
+- If all are true, set JobStatus to 8 and start no new cycle.
+- Do not change MachineMode, AutomaticRunEnabled, ActiveJob, or the counters.
+- The good parts may exceed NominalParts by less than one shot, because one
+  cycle makes NumCavities parts. That is correct.
+- If ContinueAtJobEnd is TRUE, the machine keeps producing and JobStatus stays 6
+  until FinishJob is called.
+
+B. No production outside a running job
+- While JobStatus is 7 or 8, no new cycle starts. A running cycle finishes
+  normally.
+- JobStatus 8 stays until StartJob is called. Nothing else may change it.
+
+C. FinishJob
+- Sets JobStatus to 8, also when NominalParts is not reached. Rule B then stops
+  the machine after the running cycle, whatever ContinueAtJobEnd is.
+
+D. SetCyclicJobData while JobStatus is 8
+- Is accepted and copies all inputs that ActiveJob has into GVL_Imm.ActiveJob,
+  including JobName, ProductionDatasetName, NominalParts, ContinueAtJobEnd,
+  MouldId, and NumCavities.
+- Does not change JobStatus or the counters, and starts nothing.
+
+E. ResetJobCounters while JobStatus is 8
+- Sets JobCycleCounter, JobPartsCounter, JobGoodPartsCounter,
+  JobBadPartsCounter, and JobTestSamplesCounter to 0.
+- Does not change JobStatus.
+
+F. StartJob while JobStatus is 8 or 7
+- Sets JobStatus to 6, within 5 seconds at most. The MES gives up after 30.
+- Cycles then run again if MachineMode is 1 or 2 and AutomaticRunEnabled is TRUE.
+- Uses the data in GVL_Imm.ActiveJob. It does not use JobInPreparation, does not
+  reset the counters, and does not change ActiveJob.
+
+G. New number of cavities
+- After a job change, the simulation counts parts with the new
+  ActiveJob.NumCavities.
+
+
+4. DO NOT CHANGE
+
+- Names, types, or order of existing variables and method inputs. The OPC UA
+  server reads them by name.
+- The cycle event, SetPreparedJobData, SetMesMessage, ClearMesMessage,
+  EnableAutomaticRun, DisableAutomaticRun.
+- Do not add a job list or a job queue to the PLC.
+
+
+5. CHECK
+
+1. Set NominalParts to a value a few cycles away and ContinueAtJobEnd to FALSE.
+   The machine stops at the end of the cycle that reaches it, JobStatus is 8,
+   and it stays 8 for at least one minute.
+2. Call SetCyclicJobData with another JobName, then ResetJobCounters, then
+   StartJob. JobStatus goes 8 -> 6, the counters start at 0, and ActiveJob shows
+   the new job.
+3. Let the second job finish as well. JobStatus is 8 again.
+4. Repeat check 1 with ContinueAtJobEnd = TRUE. The machine does not stop.
+5. Call InterruptJob during production: JobStatus is 7 and no new cycle starts.
+   StartJob continues the same job with its counters.
+6. The project builds without errors or new warnings.
+
+At the end, list every changed object and any rule you could not implement.

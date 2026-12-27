@@ -76,7 +76,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         Assert.Equal("time without time zone", column[0]);
         Assert.Equal("NO", column[1]);
         Assert.StartsWith("'00:00:00'", column[2], StringComparison.Ordinal);
-        Assert.Equal(["_InitialCreate", "_AddPlannedStart"], migrations.Select(m => m[m.IndexOf('_', StringComparison.Ordinal)..]).ToList());
+        Assert.Equal(["_InitialCreate", "_AddPlannedStart", "_AddJobQueues"], migrations.Select(m => m[m.IndexOf('_', StringComparison.Ordinal)..]).ToList());
     }
 
     [Fact]

@@ -16,7 +16,7 @@ import {
   type TableColumnDefinition,
 } from "@fluentui/react-components";
 import { ConfirmDialog, PageHeader, PageStack, UnreachableBanner, useApiLoad, useResultFeedback } from "@scada/ui-shared";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getDevices } from "../api/devicesApi";
 import { createJob, deleteJob, getJobs, sendDay, sendJob, updateJob } from "../api/jobsApi";
 import type { JobDto, JobInput } from "../api/types";
@@ -25,6 +25,8 @@ import { deviceText, sendStateText } from "./jobCells";
 import { JobDetailsDialog } from "./JobDetailsDialog";
 import { JobFormDialog } from "./JobFormDialog";
 import { useJobProgress } from "./jobProgress";
+import { JobQueuePanel } from "./JobQueuePanel";
+import { useJobQueues } from "./useJobQueues";
 
 const useStyles = makeStyles({
   days: {
@@ -76,7 +78,7 @@ export function JobListPage() {
   const [shown, setShown] = useState<JobDto | undefined>(undefined);
   const [toDelete, setToDelete] = useState<JobDto | undefined>(undefined);
 
-  // SDS-JOB-69, SDS-JOB-73 — Load the chosen day's jobs, no timer
+  // SDS-JOB-69, SDS-JOB-204 — Load the chosen day's jobs, no timer
   const jobsLoad = useApiLoad(() => getJobs(day), [day]);
   // SDS-JOB-75 — Load the devices for their names
   const devicesLoad = useApiLoad(getDevices, []);
@@ -93,6 +95,22 @@ export function JobListPage() {
     report(jobsLoad.result);
     setJobs(jobsLoad.result.kind === "ok" ? jobsLoad.result.value : undefined);
   }, [jobsLoad.result, report]);
+
+  // SDS-JOB-204 — Same day again without the loading text
+  const shownDay = useRef(day);
+  shownDay.current = day;
+  const refreshJobs = async () => {
+    const result = await getJobs(day);
+    if (shownDay.current !== day) {
+      return;
+    }
+    report(result);
+    if (result.kind === "ok") {
+      setJobs(result.value);
+    }
+  };
+  // SDS-JOB-203, SDS-JOB-204 — Job queues, table again on a change
+  const jobQueues = useJobQueues(() => void refreshJobs());
 
   // SDS-JOB-85, SDS-JOB-94 — Close, show the planned day, or reload on notFound
   const save = async (input: JobInput) => {
@@ -238,6 +256,7 @@ export function JobListPage() {
                 onClick={() => {
                   jobsLoad.reload();
                   devicesLoad.reload();
+                  jobQueues.reload();
                 }}
               >
                 {texts.refresh}
@@ -267,6 +286,12 @@ export function JobListPage() {
       {
         // SDS-JOB-74 — Empty answer text instead of the table
         !showUnreachable && !jobsLoad.loading && jobs?.length === 0 && <Text as="p">{texts.noJobs}</Text>
+      }
+      {
+        // SDS-JOB-202 — Job queues above the table of today
+        !showUnreachable && !jobsLoad.loading && jobs !== undefined && jobs.length > 0 && day === dayOf(new Date()) && (
+          <JobQueuePanel jobs={jobs} devices={devices} jobQueues={jobQueues} report={report} />
+        )
       }
       {!showUnreachable && !jobsLoad.loading && jobs !== undefined && jobs.length > 0 && (
         // SDS-JOB-70 — Answer order, no sorting, no pager

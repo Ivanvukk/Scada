@@ -74,4 +74,8 @@ internal sealed class Job
 
     /// <summary>Reason of the last failed send, or null.</summary>
     public string? SendFailureReason { get; set; }
+
+    /// <summary>Run state of the job, set by the job queue of its device.</summary>
+    // SDS-JOB-183 — Run state, NotRun for a new job
+    public JobRunState RunState { get; set; }
 }

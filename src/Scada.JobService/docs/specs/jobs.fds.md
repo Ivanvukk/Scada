@@ -3,11 +3,11 @@ title: Production jobs
 level: FDS
 area: JOB
 project: Scada.JobService
-parents: [URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-05, URS-JOB-06, URS-JOB-07, URS-JOB-08, URS-JOB-09, URS-JOB-10, URS-JOB-11, URS-JOB-12]
+parents: [URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-05, URS-JOB-06, URS-JOB-07, URS-JOB-08, URS-JOB-09, URS-JOB-10, URS-JOB-11, URS-JOB-12, URS-JOB-13, URS-JOB-14, URS-JOB-15, URS-JOB-16]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
-last_updated: 2026-12-26
+version: 0.5.0
+last_updated: 2026-12-27
 ---
 
 # Production jobs — Functional Design
@@ -27,6 +27,9 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **Send day:** the user action that sends the jobs of the shown day, as one list per device.
 - **Job list:** the jobs of one device on one day, in planned start order, as the input JobList of the method SendCyclicJobList.
 - **Recipe:** a production dataset stored on the machine (EUROMAP 77).
+- **Job queue:** the automatic start of the jobs of one device on one day, one after another. It is on, waiting, or off.
+- **Run state:** one of Not run, Starting, Running, Finished, or Stopped.
+- **Machine status:** the JobStatus that the machine reports for its active job (OPC 40083 JobStatusEnumeration).
 - **List element fields:** the fields of a CyclicJobListElementType (OPC 40083 GeneralTypes), in this order: JobName, JobDescription, JobClassification, CustomerName, ProductionDatasetName, ProductionDatasetDescription, Material, ProductName, ProductDescription, JobPriority, PlannedStart, PlannedProductionTime, LatestEnd, NominalParts, NominalBoxParts, ExpectedCycleTime, MouldId, NumCavities.
 
 ## Requirements
@@ -121,7 +124,7 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-09.6** When the user presses Next day, the UI shall show the jobs of the day after the chosen day.
 - **FDS-JOB-09.7** When the user picks a day, the UI shall show the jobs of that day.
 - **FDS-JOB-09.8** When the user presses Refresh in the Jobs view, the UI shall load the Jobs table again.
-- **FDS-JOB-09.9** The UI shall not reload the Jobs table on its own.
+- ~~**FDS-JOB-09.9** The UI shall not reload the Jobs table on its own.~~ Replaced by FDS-JOB-09.20 (owner decision 2026-12-27).
 - **FDS-JOB-09.10** If there are no jobs on the chosen day, then the UI shall show "No jobs" instead of an empty table.
 - **FDS-JOB-09.11** While the UI loads the Jobs table, the UI shall show "Loading…" in the Jobs view.
 - **FDS-JOB-09.12** If the jobs cannot be loaded, then the UI shall show in the Jobs view that the request failed, as FDS-PUI-02.2 (production-ui.fds.md) states.
@@ -132,6 +135,7 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-09.17** The UI shall show the send state Send failed with its reason.
 - **FDS-JOB-09.18** The UI shall show in the Jobs table a Start column with the planned start time.
 - **FDS-JOB-09.19** The UI shall keep the Jobs table in the order of FDS-JOB-05.7.
+- **FDS-JOB-09.20** The UI shall load the Jobs table again only after a user action or a change of a job queue.
 
 ### FDS-JOB-10 Job actions in the UI · from URS-JOB-01, URS-JOB-02, URS-JOB-03, URS-JOB-04, URS-JOB-06, URS-JOB-07
 - **FDS-JOB-10.1** The UI shall offer a New job action in the Jobs view.
@@ -192,20 +196,63 @@ The JobService stores production jobs, offers them to the UI, and sends a job to
 - **FDS-JOB-14.1** When a machine reports an event of type RequestCyclicJobListEventType, the JobService shall send it its jobs of the current day as FDS-JOB-11.4 to 11.16 state.
 - **FDS-JOB-14.2** The JobService shall start to answer a request within 2 s after the EventService has kept its event record.
 - **FDS-JOB-14.3** The JobService shall answer each request once, with one list for the requests of one machine that it reads together.
-- **FDS-JOB-14.4** If the machine has no jobs on the current day, then the JobService shall send no list.
+- ~~**FDS-JOB-14.4** If the machine has no jobs on the current day, then the JobService shall send no list.~~ Replaced by FDS-JOB-14.8 (owner decision 2026-12-27).
 - **FDS-JOB-14.5** The JobService shall not answer requests that were kept before it started.
 - **FDS-JOB-14.6** If the EventService cannot be reached, then the JobService shall log an error, keep trying, and answer the missed requests afterwards.
 - **FDS-JOB-14.7** If a request cannot be answered because of an error, then the JobService shall log the error and not repeat the answer.
+- **FDS-JOB-14.8** If the machine has no jobs on the current day, then the JobService shall answer its request with an empty JobList.
+
+### FDS-JOB-15 Job queue · from URS-JOB-13, URS-JOB-16
+- **FDS-JOB-15.1** When the user switches the job queue of a device on, the JobService shall run the jobs of the device on the current day one after another, in planned start order.
+- **FDS-JOB-15.2** The JobService shall start a job of the job queue without waiting for its planned start time.
+- **FDS-JOB-15.3** When the user switches a job queue off, the JobService shall start no further job and leave the job on the machine as it is.
+- **FDS-JOB-15.4** The JobService shall keep each job queue and each run state when it restarts.
+- **FDS-JOB-15.5** The job queue shall start only jobs with the run state Not run.
+- **FDS-JOB-15.6** When the user switches a job queue off, the JobService shall set the run state of its starting or running job to Stopped.
+
+### FDS-JOB-16 Starting the next job · from URS-JOB-13, URS-JOB-14
+- **FDS-JOB-16.1** While a job queue is on and has no running job, the JobService shall start its next job once the machine status is Job finished.
+- **FDS-JOB-16.2** To start a job, the JobService shall call SetCyclicJobData of ActiveJob, ResetJobCounters, and StartJob, in this order, each only after a Good reply to the call before.
+- **FDS-JOB-16.3** If the MouldId or the ProductionDatasetName of the next job differs from that of the active job, then the job queue shall wait for the user before it starts the job.
+- **FDS-JOB-16.4** When the user confirms the waiting job, the JobService shall start it.
+- **FDS-JOB-16.5** While a job queue has no running job, the JobService shall take over an unfinished job of the day as running once the machine reports it in production by its job name.
+- **FDS-JOB-16.6** When the machine reports a started job in production by its job name, the JobService shall set its run state to Running.
+- **FDS-JOB-16.7** When the machine status of the running job becomes Job finished, the JobService shall set its run state to Finished.
+- **FDS-JOB-16.8** The JobService shall set the send state of a started job from the reply to SetCyclicJobData, by the rules of FDS-JOB-08.
+- **FDS-JOB-16.9** The JobService shall apply the preconditions of FDS-JOB-07 to a job queue, and switch it off with that reason if one fails.
+
+### FDS-JOB-17 End of a job queue · from URS-JOB-13, URS-JOB-15
+- **FDS-JOB-17.1** If a call of FDS-JOB-16.2 gets no Good reply within 10 s, then the JobService shall switch the job queue off with the method and the reason.
+- **FDS-JOB-17.2** If the machine does not report a started job in production within 30 s, then the JobService shall switch the job queue off with that reason.
+- **FDS-JOB-17.3** If the machine status of the running job is neither Job in production nor Job finished, then the JobService shall switch the job queue off with that status.
+- **FDS-JOB-17.4** If the machine reports another job name than that of the running job, then the JobService shall switch the job queue off with that job name.
+- **FDS-JOB-17.5** When a running job ends the job queue by FDS-JOB-17.3 or 17.4, the JobService shall set its run state to Stopped.
+- **FDS-JOB-17.6** When a start fails by FDS-JOB-17.1 or 17.2, the JobService shall set the run state of the job back to Not run and not repeat the start by itself.
+- **FDS-JOB-17.7** When no job with the run state Not run is left, the JobService shall switch the job queue off with "All jobs of the day are done".
+- **FDS-JOB-17.8** If the day of the job queue is over when the next job would start, then the JobService shall switch the job queue off with "The day is over".
+- **FDS-JOB-17.9** While the machine status cannot be read, the JobService shall log an error once, start no job, and keep the job queue on.
+- **FDS-JOB-17.10** If a value that the job queue needs has no field tag, then the JobService shall switch the job queue off with the name of that value.
+- **FDS-JOB-17.11** If the running job was deleted, then the JobService shall switch the job queue off with that reason.
+- **FDS-JOB-17.12** If any other error stops a step of a job queue, then the JobService shall log it and switch the job queue off with that error.
+
+### FDS-JOB-18 Job queue in the UI · from URS-JOB-13, URS-JOB-14, URS-JOB-15, URS-JOB-16
+- **FDS-JOB-18.1** While the Jobs view shows today, the UI shall show a switch "Run jobs automatically" for each device with a job on that day.
+- **FDS-JOB-18.2** The UI shall show next to the switch what the job queue does, and the reason why it waits or was switched off.
+- **FDS-JOB-18.3** While a job queue waits for the user, the UI shall offer the button "Start next job", which confirms the job.
+- **FDS-JOB-18.4** While a job queue is on or waiting, the UI shall refresh the job queues every 1 s and load the Jobs table again when one changes.
+- **FDS-JOB-18.5** The UI shall show the run states Starting and Finished in the Progress column instead of the progress of FDS-JOB-13.
+- **FDS-JOB-18.6** While a job with the run state Stopped has no progress of FDS-JOB-13, the UI shall show "Stopped" in the Progress column.
 
 ## Out of scope
 - Enforcing roles — the product has no user accounts yet (URS Q-04).
 - Job lists other than SendCyclicJobList (SendJobList, RequestJobListEventType) — not part of the EUROMAP 77 Jobs object.
 - PlannedStart in the single send — SetCyclicJobData has no such input.
-- StartJob, InterruptJob, FinishJob — later step (URS).
+- InterruptJob and FinishJob — actions of the faceplate, [moulding.fds.md](../../../Scada.TagService/docs/specs/moulding.fds.md).
 - Keeping the progress of a job after its machine runs another job — later step (URS).
 - Events as job progress — later step (URS).
 - Batches — later step (URS).
-- Automatic sending — later step (URS).
+- Automatic sending at a planned time — later step (URS).
+- Comparing the material of the next job with the active job — owner decision 2026-12-27 names mould and recipe only.
 - Recurring jobs — later step (URS).
 - More than one material or product per job — owner brief J2.
 
@@ -223,11 +270,14 @@ Defaults from the owner brief 2026-12-24 are written as lines. @ivu confirms or 
 - **Q-10** @ivu — In which time zone are the planned day and start time turned into the UTC PlannedStart? Default: the time zone of the host the JobService runs on.
 - **Q-11** @ivu — Are JobClassification and JobPriority sent empty, PlannedProductionTime as 0, and LatestEnd as the OPC UA null DateTime in the job list? Default: yes (FDS-JOB-11.8 to 11.10).
 - **Q-12** @ivu — Does SendCyclicJobList replace the job list on the machine, so that sending a day again replaces the earlier list? Default: yes, as the machine defines it, and the JobService sends the full day each time.
-- **Q-13** @ivu — Does a machine without jobs on the current day get an empty list when it asks? Default: no, nothing is sent (FDS-JOB-14.4).
+- ~~**Q-13**~~ Decided 2026-12-27: yes, an empty list (FDS-JOB-14.8).
 - **Q-14** @ivu — May two jobs of one machine have the same job name? The machine reports only the name, so both show the same progress. Default: yes, unchanged (FDS-JOB-13.2).
+- **Q-15** @ivu — How long may a machine take to report a started job in production? Default: 30 s (FDS-JOB-17.2).
+- **Q-16** @ivu — How does the first job start on a machine that reports neither Job finished nor a job of the day, for example after setup? Default: the job queue waits until the operator finishes the active job (FDS-JOB-16.1).
 
 ## Changelog
 - 0.1.0 2026-12-24 @ivu — Initial draft from the owner brief of 2026-12-24 (J1 to J7).
 - 0.2.0 2026-12-24 @ivu — Moved to the JobService and the Production UI (ADR-0008).
 - 0.3.0 2026-12-24 @ivu — Planned start time (01.13, 02.9, 02.10, 05.7, 09.18, 09.19), Send day (FDS-JOB-11), Recipes (FDS-JOB-12), Q-10, Q-11.
 - 0.4.0 2026-12-26 @ivu — Owner request 2026-12-26: job progress (13), job list requests of a machine (14), Q-13, Q-14.
+- 0.5.0 2026-12-27 @ivu — Owner decision 2026-12-27: job queue (15 to 18), empty list for a request without jobs (14.8), 09.20, Q-13 decided, Q-15, Q-16.

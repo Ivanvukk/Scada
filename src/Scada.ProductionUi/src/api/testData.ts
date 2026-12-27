@@ -42,4 +42,5 @@ export const job: JobDto = {
   sendState: 0,
   sentAt: null,
   sendFailureReason: null,
+  runState: 0,
 };

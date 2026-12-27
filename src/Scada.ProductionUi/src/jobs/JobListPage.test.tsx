@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatLocalTime } from "@scada/ui-shared";
-import { json, stubFetch, stubRoutes, type FetchCall } from "@scada/ui-shared/fetchDouble";
+import { json, stubFetch as stubAnyFetch, type FetchCall } from "@scada/ui-shared/fetchDouble";
 import type { TagDto, TagValueDto } from "../api/tagsApi";
 import { device, deviceId, job, jobId, jobServiceUrl, tagServiceUrl } from "../api/testData";
+import type { JobQueueDto } from "../api/jobQueuesApi";
 import type { JobDto } from "../api/types";
 import { renderAt } from "../testRender";
 import { texts } from "../texts";
@@ -23,6 +24,12 @@ afterEach(() => {
 const devicesUrl = `${jobServiceUrl}/api/devices`;
 const jobsUrl = `${jobServiceUrl}/api/jobs`;
 const jobsOf = (day: string) => `GET ${jobsUrl}?day=${day}`;
+const queuesUrl = `${jobServiceUrl}/api/job-queues`;
+/** Answers with the handler, and with no job queue unless the test gives some. */
+const stubFetch = (handler: (call: FetchCall) => Response | Promise<Response>, queues: () => JobQueueDto[] = () => []) =>
+  stubAnyFetch((call) => (call.method === "GET" && call.url === queuesUrl ? json(200, queues()) : handler(call)));
+const stubRoutes = (table: Record<string, () => Response>) =>
+  stubFetch((call) => table[`${call.method} ${call.url}`]?.() ?? new Response("no test response", { status: 599 }));
 const jobCalls = (calls: FetchCall[]) => calls.filter((call) => call.url.startsWith(`${jobsUrl}?`));
 const dayInput = () => screen.getByLabelText(texts.jobDay, { selector: "input" }) as HTMLInputElement;
 const button = (name: string) => screen.getByRole("button", { name });
@@ -84,7 +91,7 @@ describe("JobListPage", () => {
     ]);
   });
 
-  it("FDS-JOB-09.8, FDS-JOB-09.9, SDS-JOB-72, SDS-JOB-73, SDS-JOB-105 loads again only on Refresh", async () => {
+  it("FDS-JOB-09.8, FDS-JOB-09.20, SDS-JOB-72, SDS-JOB-204, SDS-JOB-105 loads again only on Refresh", async () => {
     // Timers are faked too, so 10 minutes pass at once. They keep running, so Fluent's timing works.
     vi.useFakeTimers({
       toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
@@ -100,14 +107,16 @@ describe("JobListPage", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
 
     fireEvent.click(button(texts.refresh));
 
-    await waitFor(() => expect(calls).toHaveLength(4));
+    await waitFor(() => expect(calls).toHaveLength(6));
     expect(calls.map((call) => call.url).sort()).toEqual([
       devicesUrl,
       devicesUrl,
+      queuesUrl,
+      queuesUrl,
       `${jobsUrl}?day=2026-12-24`,
       `${jobsUrl}?day=2026-12-24`,
     ]);
@@ -485,5 +494,92 @@ describe("JobListPage", () => {
 
     await screen.findByText(job.jobName);
     expect(calls.filter((call) => call.url.startsWith(tagServiceUrl))).toEqual([]);
+  });
+
+  const queue: JobQueueDto = { deviceId, day: "2026-12-24", state: 1, reason: null, currentJobId: jobId, changedAt: "1" };
+  const queueSwitch = () => screen.findByRole("switch", { name: texts.queueSwitch(device.name) }) as Promise<HTMLInputElement>;
+
+  it("FDS-JOB-18.1, FDS-JOB-18.2, SDS-JOB-202, SDS-JOB-203, SDS-JOB-208 switches the job queue of a device of today on and shows its job", async () => {
+    let queues: JobQueueDto[] = [];
+    const calls = stubFetch(
+      (call) => {
+        if (call.method === "PUT") {
+          queues = [queue];
+          return json(200, queue);
+        }
+        return json(200, call.url === devicesUrl ? [device] : [job]);
+      },
+      () => queues,
+    );
+    renderAt("/");
+    expect((await queueSwitch()).checked).toBe(false);
+
+    fireEvent.click(await queueSwitch());
+
+    expect(await screen.findByText(texts.queueRuns(job.jobName))).toBeTruthy();
+    expect((await queueSwitch()).checked).toBe(true);
+    expect(calls.filter((call) => call.method === "PUT")).toMatchObject([{ url: `${queuesUrl}/${deviceId}`, body: { enabled: true } }]);
+    fireEvent.click(button(texts.nextDay));
+    await waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
+  });
+
+  it("FDS-JOB-18.2, FDS-JOB-18.3, SDS-JOB-202, SDS-JOB-208 shows why the queue waits and confirms the next job", async () => {
+    let queues: JobQueueDto[] = [{ ...queue, state: 2, currentJobId: null, reason: "JOB-1 needs mould M-7" }];
+    const calls = stubFetch(
+      (call) => {
+        if (call.method === "POST") {
+          queues = [{ ...queue, currentJobId: null, changedAt: "2" }];
+          return json(200, queues[0]);
+        }
+        return json(200, call.url === devicesUrl ? [device] : [job]);
+      },
+      () => queues,
+    );
+    renderAt("/");
+    expect(await screen.findByText("JOB-1 needs mould M-7")).toBeTruthy();
+
+    fireEvent.click(button(texts.startNextJob));
+
+    expect(await screen.findByText(texts.queueWaitsForMachine)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: texts.startNextJob })).toBeNull();
+    expect(calls.filter((call) => call.method === "POST")).toMatchObject([{ url: `${queuesUrl}/${deviceId}/confirm` }]);
+  });
+
+  it("FDS-JOB-09.20, FDS-JOB-18.2, FDS-JOB-18.4, FDS-JOB-18.5, SDS-JOB-203, SDS-JOB-204, SDS-JOB-205, SDS-JOB-208 follows the queue every 1 s and loads the table again on a change", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], shouldAdvanceTime: false });
+    vi.setSystemTime(new Date(2026, 11, 24, 10, 0, 0));
+    let queues = [queue];
+    let shown: JobDto = { ...job, runState: 1 };
+    const calls = stubFetch(
+      (call) => json(200, call.url === devicesUrl ? [device] : [shown]),
+      () => queues,
+    );
+    const queueCalls = () => calls.filter((call) => call.url === queuesUrl).length;
+    renderAt("/");
+    await waitFor(() => expect(progressOf(job.jobName)).toBe(texts.runStarting));
+    await waitFor(() => expect(queueCalls()).toBe(2));
+
+    act(() => vi.advanceTimersByTime(1000));
+    await waitFor(() => expect(queueCalls()).toBe(3));
+    expect(jobCalls(calls)).toHaveLength(1);
+
+    queues = [{ ...queue, state: 0, currentJobId: null, reason: "All jobs of the day are done", changedAt: "2" }];
+    shown = { ...job, runState: 3 };
+    act(() => vi.advanceTimersByTime(1000));
+    expect(await screen.findByText("All jobs of the day are done")).toBeTruthy();
+    await waitFor(() => expect(progressOf(job.jobName)).toBe(texts.runFinished));
+    expect(jobCalls(calls)).toHaveLength(2);
+
+    const before = queueCalls();
+    act(() => vi.advanceTimersByTime(3000));
+    expect(queueCalls()).toBe(before);
+  });
+
+  it("FDS-JOB-18.6, SDS-JOB-205, SDS-JOB-208 shows Stopped for a stopped job without progress", async () => {
+    stubFetch((call) => json(200, call.url === devicesUrl ? [device] : [{ ...job, runState: 4 }]));
+    renderAt("/");
+
+    await screen.findByText(job.jobName);
+    expect(progressOf(job.jobName)).toBe(texts.runStopped);
   });
 });

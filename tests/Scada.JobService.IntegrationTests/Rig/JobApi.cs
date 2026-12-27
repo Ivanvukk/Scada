@@ -103,6 +103,7 @@ internal static class JobApi
         copy.Remove("sendState");
         copy.Remove("sentAt");
         copy.Remove("sendFailureReason");
+        copy.Remove("runState");
         return copy;
     }
 

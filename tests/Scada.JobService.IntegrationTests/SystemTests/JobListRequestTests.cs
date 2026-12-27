@@ -46,7 +46,7 @@ public sealed class JobListRequestTests(MessagingFixture rig)
     [Trait("Requirement", "SDS-JOB-169")]
     [Trait("Requirement", "SDS-JOB-170")]
     [Trait("Requirement", "SDS-JOB-172")]
-    [Trait("Requirement", "SDS-JOB-174")]
+    [Trait("Requirement", "SDS-JOB-182")]
     [Trait("Requirement", "SDS-JOB-180")]
     public async Task Request_is_answered_once_with_the_jobs_of_today_of_that_machine_only()
     {
@@ -79,12 +79,12 @@ public sealed class JobListRequestTests(MessagingFixture rig)
     }
 
     [Fact]
-    [Trait("Requirement", "FDS-JOB-14.4")]
+    [Trait("Requirement", "FDS-JOB-14.8")]
     [Trait("Requirement", "FDS-JOB-14.5")]
     [Trait("Requirement", "SDS-JOB-171")]
-    [Trait("Requirement", "SDS-JOB-174")]
+    [Trait("Requirement", "SDS-JOB-182")]
     [Trait("Requirement", "SDS-JOB-180")]
-    public async Task Old_requests_other_events_and_machines_without_jobs_today_get_no_list()
+    public async Task Old_requests_and_other_events_get_no_list_and_a_machine_without_jobs_an_empty_one()
     {
         await using var service = rig.StartService();
         await using var connection = await rig.ConnectAsync();
@@ -100,7 +100,9 @@ public sealed class JobListRequestTests(MessagingFixture rig)
         service.Events.AddEvent(deviceA, "CycleParametersEventType");
         service.Events.AddEvent(deviceB);
 
-        await Eventually.NeverAsync(() => !fakeA.Requests.IsEmpty || !fakeB.Requests.IsEmpty, NoCallPeriod, () => "a method call arrived");
+        await Eventually.HoldsAsync(() => !fakeB.Requests.IsEmpty, AnswerDeadline, "the machine without jobs gets its answer");
+        Assert.Empty(JobNames(fakeB));
+        await Eventually.NeverAsync(() => !fakeA.Requests.IsEmpty, NoCallPeriod, () => "a method call arrived");
     }
 
     [Fact]
