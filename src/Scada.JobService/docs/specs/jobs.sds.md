@@ -6,8 +6,8 @@ project: Scada.JobService
 parents: [jobs.fds.md]
 status: Draft
 owner: "@ivu"
-version: 0.4.0
-last_updated: 2026-12-26
+version: 0.5.0
+last_updated: 2026-12-27
 ---
 
 # Production jobs — Software Design
@@ -153,7 +153,7 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-165** (FDS-JOB-09.18) `JobDto` in `api/types.ts` shall carry `plannedStart`.
 - **SDS-JOB-71** (FDS-JOB-09.4, 09.5, 09.6, 09.7) `JobListPage` shall show above the table the chosen day in a `Input type="date"` with "Previous day" and "Next day" `Button`s that set the day one calendar day earlier or later.
 - **SDS-JOB-72** (FDS-JOB-09.8) `JobListPage` shall give `PageHeader` a "Refresh" action that calls `reload` of the table load and of the device load of SDS-JOB-75.
-- **SDS-JOB-73** (FDS-JOB-09.9) `JobListPage` shall start a load only on mount, on a change of the chosen day, on Refresh, and after a save, a delete, or a failed lookup, with no timer.
+- ~~**SDS-JOB-73** (FDS-JOB-09.9) `JobListPage` shall start a load only on mount, on a change of the chosen day, on Refresh, and after a save, a delete, or a failed lookup, with no timer.~~ Replaced by SDS-JOB-204 (FDS 0.5.0).
 - **SDS-JOB-74** (FDS-JOB-09.10, 09.11) `JobListPage` shall show "No jobs" for an empty answer and "Loading…" while `loading` of `useApiLoad` is true, in both cases instead of the table.
 - **SDS-JOB-75** (FDS-JOB-09.13, 09.14) `JobListPage` shall load `getDevices` of SDS-JOB-121 and show the device name of the row's `deviceId`, or the `deviceId` if the answer holds no such device.
 - **SDS-JOB-76** (FDS-JOB-09.12, 10.16) On an `unreachable` result of any request, `JobListPage` shall show the `UnreachableBanner` of SDS-PUI-18 instead of the table.
@@ -199,8 +199,36 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-171** (FDS-JOB-14.3, 14.5) The watcher shall treat a record as new when the previous ok answer did not hold its device and event id, and none as new in the first ok answer.
 - **SDS-JOB-172** (FDS-JOB-14.1, 14.3) The watcher shall call `JobSender.SendDeviceDayAsync` once per device with new records, with the local date of `TimeProvider`, and log the answer at Information.
 - **SDS-JOB-173** (FDS-JOB-14.6) The watcher shall log a failed read at Error once until the next ok read, and keep polling.
-- **SDS-JOB-174** (FDS-JOB-14.1, 14.4) `JobSender.SendDeviceDayAsync` shall send the jobs of one device and day by SDS-JOB-133 to 143 and save them, and do nothing without jobs.
+- ~~**SDS-JOB-174** (FDS-JOB-14.1, 14.4) `JobSender.SendDeviceDayAsync` shall send the jobs of one device and day by SDS-JOB-133 to 143 and save them, and do nothing without jobs.~~ Replaced by SDS-JOB-182 (FDS 0.5.0).
 - **SDS-JOB-175** (FDS-JOB-14.7) The watcher shall log an exception of an answer at Error and continue.
+- **SDS-JOB-182** (FDS-JOB-14.1, 14.8) `JobSender.SendDeviceDayAsync` shall send the jobs of one device and day by SDS-JOB-133 to 143, also when there are none, save them, and return their number and the failure reason.
+
+### Job queue
+- **SDS-JOB-183** (FDS-JOB-15.4, 15.5) `Job` shall hold `RunState` of enum `JobRunState` with NotRun 0, Starting 1, Running 2, Finished 3, and Stopped 4, which `JobDto` carries as last member.
+- **SDS-JOB-184** (FDS-JOB-15.4) Table `job_queues` shall hold one `JobQueue` per device with `DeviceId` as key, `Day`, `State`, `Reason`, `CurrentJobId`, `NextJobId`, `Confirmed`, `StartedAt`, and `ChangedAt`.
+- **SDS-JOB-185** (FDS-JOB-15.1, 15.3) Enum `JobQueueState` shall hold Off 0, On 1, and Waiting 2, stored as integer.
+- **SDS-JOB-186** (FDS-JOB-15.1, 15.3, 15.6) `PUT /api/job-queues/{deviceId}` with `{ enabled }` shall switch the queue on for the local date of `TimeProvider` or off, change nothing if it already is, and return its `JobQueueDto`.
+- **SDS-JOB-187** (FDS-JOB-16.4) `POST /api/job-queues/{deviceId}/confirm` shall set `Confirmed` on a waiting queue, and answer 409 when the queue does not wait.
+- **SDS-JOB-188** (FDS-JOB-18.2) `GET /api/job-queues` shall return `deviceId`, `day`, `state`, `reason`, `currentJobId`, and `changedAt` of each queue.
+- **SDS-JOB-189** (FDS-JOB-16.1, 17.9) Typed `HttpClient` `TagClient` on `TagService:BaseUrl` shall read `GET /api/tags` and `GET /api/tag-values` of SDS-TWT-15 and SDS-TWT-16.
+- **SDS-JOB-190** (FDS-JOB-16.1, 16.3, 16.9, 17.10) `MachineJobReader` shall read JobName, MouldId, and ProductionDatasetName of ActiveJob and JobStatus of ActiveJobValues, by the first tag by name with the address on the Interface of SDS-JOB-38.
+- **SDS-JOB-191** (FDS-JOB-17.9) `MachineJobReader` shall return no machine status when a request fails or a value is missing or not Good, and then read the tag list again next time.
+- **SDS-JOB-192** (FDS-JOB-16.1) Hosted service `JobQueueRunner` shall run one step of `JobQueueStepper` for each queue that is not Off, at start and then every 1000 ms.
+- **SDS-JOB-193** (FDS-JOB-15.3, 16.2) `JobQueueMemory` shall hold one lock per device, which a step and the endpoints of SDS-JOB-186 and 187 hold while they work on its queue.
+- **SDS-JOB-194** (FDS-JOB-16.1, 16.5, 16.6, 16.7) Without a current job, a step shall take over the first NotRun or Stopped job with the active job name in status 6, and start the next job in status 8.
+- **SDS-JOB-195** (FDS-JOB-15.1, 15.5, 16.3, 17.7, 17.8) The next job shall be the first NotRun job of the device and day in the order of SDS-JOB-133, compared ordinally by `MouldId` and `ProductionDatasetName`.
+- **SDS-JOB-196** (FDS-JOB-16.2, 17.2) A start shall save the job as Starting with `StartedAt` before its first call, so that a restart never starts it twice.
+- **SDS-JOB-197** (FDS-JOB-16.2) `JobCallBuilder` shall build SetCyclicJobData on the ActiveJob object, and ResetJobCounters and StartJob without inputs on the ActiveJobValues object.
+- **SDS-JOB-198** (FDS-JOB-16.8, 17.1) `JobSender.FailureReason` shall give the reason of a call outcome by SDS-JOB-55 to 62, or null for a Good reply, for the send and for each call of a start.
+- **SDS-JOB-199** (FDS-JOB-17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.11) Switching off shall clear the current and next job, store the reason, and set the run state to Stopped for a running job and NotRun for a starting job.
+- **SDS-JOB-200** (FDS-JOB-17.12) The runner shall log an exception of a step at Error and switch the queue off with its message.
+- **SDS-JOB-201** (FDS-JOB-17.9) The runner shall log a failed read at Error once per device until the next successful one.
+
+### Job queue in the UI
+- **SDS-JOB-202** (FDS-JOB-18.1, 18.2, 18.3) `jobs/JobQueuePanel.tsx` shall show for each device a Fluent `Switch`, its text from `queueText`, and the confirm button, above the table when the chosen day is today.
+- **SDS-JOB-203** (FDS-JOB-18.4) Hook `useJobQueues` shall load the queues with the page, on Refresh, and after each action, and poll them with `usePoll` while one is not Off.
+- **SDS-JOB-204** (FDS-JOB-09.20, 18.4) `JobListPage` shall load the jobs of the chosen day again without the loading text when a `changedAt` differs from the last one, and use no timer of its own.
+- **SDS-JOB-205** (FDS-JOB-18.5, 18.6) The Progress column shall show the run state text for Starting and Finished, and for Stopped when the text of SDS-JOB-178 is empty.
 
 ### Tests
 - **SDS-JOB-95** (FDS-JOB-02.1, 02.2, 02.3, 05.1, 05.2, 05.3, 05.5) Integration tests in `tests/Scada.JobService.IntegrationTests/SystemTests/JobOperationTests.cs` [PROPOSED] on `PostgresFixture` shall create, read, list by day, and read again after a service restart.
@@ -213,7 +241,7 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-102** (FDS-JOB-07.1, 07.2, 07.3, 07.4, 07.5, 07.6) Integration tests shall send for a device without `Euromap77`, without a Machine description, with two Interfaces, and for a missing job, and assert no call arrives.
 - **SDS-JOB-103** (FDS-JOB-06.6) `FakeDeviceService` [PROPOSED] in `Rig/` shall declare the call queue of one device non-durable and exclusive on `MessagingFixture.ConnectAsync`, record each request, and reply as its test sets.
 - **SDS-JOB-104** (FDS-JOB-06.6) A test in `tests/Scada.JobService.Tests/Messaging/MethodCallContractTests.cs` [PROPOSED] shall assert the queue name, the member names, and the enum numbers of `MethodCallContract` against the examples of ADR-0002 section 3.
-- **SDS-JOB-105** (FDS-JOB-09.2, 09.4, 09.5, 09.6, 09.7, 09.8, 09.9, 09.10, 09.11) Vitest tests in `jobs/JobListPage.test.tsx` shall assert today as the first day, the day navigation, Refresh, no request without it, "No jobs", and "Loading…".
+- **SDS-JOB-105** (FDS-JOB-09.2, 09.4, 09.5, 09.6, 09.7, 09.8, 09.20, 09.10, 09.11) Vitest tests in `jobs/JobListPage.test.tsx` shall assert today as the first day, the day navigation, Refresh, no request without it, "No jobs", and "Loading…".
 - **SDS-JOB-106** (FDS-JOB-09.3, 09.12, 09.13, 09.14, 09.15, 09.16, 09.17, 10.16) Vitest tests shall assert the columns, device name and id, the local time and zone header, the failure reason, and the 502 and 500 displays.
 - **SDS-JOB-107** (FDS-JOB-10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.15) Vitest tests in `jobs/JobFormDialog.test.tsx` shall assert the new and edit forms, the device choice, the chosen day, the shown job, and the kept values on rejection.
 - **SDS-JOB-108** (FDS-JOB-10.8, 10.9, 10.10, 10.11, 10.12, 10.13, 10.14) Vitest tests shall assert the delete confirmation, the removed row, and the send with "Sending…" and the returned send state.
@@ -228,8 +256,11 @@ Jobs are stored by EF Core in the own database of the JobService, served by mini
 - **SDS-JOB-163** (FDS-JOB-12.4, 12.5, 12.6, 12.7, 12.8) Vitest tests shall assert the recipe options, free text, the picked name and description, and "Recipes not available".
 - **SDS-JOB-122** (FDS-JOB-02.8, 05.6, 07.1, 07.2, 07.5) `FakeManagementService` [PROPOSED] in `Rig/` shall answer the paths of SDS-JOB-115 and 116 for the integration tests.
 - **SDS-JOB-123** (FDS-JOB-02.8, 05.6) Integration tests shall assert `GET /api/devices`, a request for an unknown device, and the CORS header for an allowed origin.
-- **SDS-JOB-180** (FDS-JOB-14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7) Integration tests in `JobListRequestTests.cs` shall use `FakeEventService` and assert the list call and send states for each case.
+- **SDS-JOB-180** (FDS-JOB-14.1, 14.2, 14.3, 14.8, 14.5, 14.6, 14.7) Integration tests in `JobListRequestTests.cs` shall use `FakeEventService` and assert the list call and send states for each case.
 - **SDS-JOB-181** (FDS-JOB-13.1, 13.2, 13.3, 13.4, 13.5) Vitest tests shall assert the progress texts, their refresh, the failure text, and no TagService request without a Sent job.
+- **SDS-JOB-206** (FDS-JOB-14.8, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.8, 16.9) Integration tests in `JobQueueTests.cs` shall run queues against `FakeTagService` and `FakeDeviceService` and assert the calls and states.
+- **SDS-JOB-207** (FDS-JOB-17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7, 17.8, 17.9, 17.10, 17.11, 17.12) Integration tests shall assert for each end of a queue its reason, the run state, and that no further call follows.
+- **SDS-JOB-208** (FDS-JOB-09.20, 18.1, 18.2, 18.3, 18.4, 18.5, 18.6) Vitest tests shall assert the switch, the texts, the confirm button, the refresh, and the run states in the Progress column.
 
 ## Notes
 - **Test lines:** SDS-JOB-95 to 104 and 122 carry xUnit `Requirement` traits. SDS-JOB-105 to 110 are Vitest tests whose titles begin with the FDS ID, as in configuration-ui.sds.md.
@@ -272,3 +303,4 @@ Task<JsonElement?> GetMachineDescriptionAsync(Guid deviceId, CancellationToken c
 - 0.3.0 2026-12-24 @ivu — Planned start, Send day, and Recipes from jobs.fds.md 0.3.0 (SDS-JOB-125 to 163).
 - 0.3.1 2026-12-26 @ivu — Owner decision 2026-12-26: object paths and list method with their EUROMAP namespaces (new 168; 39, 135, 145 edited).
 - 0.4.0 2026-12-26 @ivu — FDS 0.4.0: job list requests (169 to 175), job progress (176 to 179), tests (180, 181).
+- 0.5.0 2026-12-27 @ivu — FDS 0.5.0: empty list answer (182 replaces 174), job queue (183 to 201), job queue in the UI (202 to 205, 204 replaces 73), tests (206 to 208).

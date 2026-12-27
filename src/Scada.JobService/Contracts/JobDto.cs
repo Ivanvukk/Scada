@@ -27,4 +27,6 @@ internal sealed record JobDto(
     int NumCavities,
     JobSendState SendState,
     DateTime? SentAt,
-    string? SendFailureReason);
+    string? SendFailureReason,
+    // SDS-JOB-183 — Run state as last member
+    JobRunState RunState);

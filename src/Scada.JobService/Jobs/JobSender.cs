@@ -66,7 +66,7 @@ internal sealed class JobSender(JobDbContext db, ManagementClient managementClie
         {
             // SDS-JOB-44 — Exactly one SetCyclicJobData call per send
             var outcome = await callClient.CallAsync(job.DeviceId, JobCallBuilder.Build(interfaceName, job, timeProvider), cancellationToken);
-            Apply([job], outcome);
+            Apply([job], outcome, timeProvider);
         }
 
         // SDS-JOB-61 — One save after the send state is set
@@ -96,29 +96,25 @@ internal sealed class JobSender(JobDbContext db, ManagementClient managementClie
     /// <param name="deviceId">Id of the device.</param>
     /// <param name="day">The planned day.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The number of jobs of the list, 0 when nothing was sent.</returns>
-    // SDS-JOB-174 — One list of the device's jobs, nothing without jobs
-    public async Task<int> SendDeviceDayAsync(Guid deviceId, DateOnly day, CancellationToken cancellationToken)
+    /// <returns>The number of jobs of the list, and the reason when the list was not sent.</returns>
+    // SDS-JOB-182 — One list of the device's jobs, empty without jobs
+    public async Task<(int Count, string? FailureReason)> SendDeviceDayAsync(Guid deviceId, DateOnly day, CancellationToken cancellationToken)
     {
         var jobs = await db.Jobs.Where(j => j.PlannedDay == day && j.DeviceId == deviceId).ToListAsync(cancellationToken);
-        if (jobs.Count > 0)
-        {
-            await SendListAsync(deviceId, jobs, cancellationToken);
-            await db.SaveChangesAsync(cancellationToken);
-        }
-
-        return jobs.Count;
+        var failureReason = await SendListAsync(deviceId, jobs, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return (jobs.Count, failureReason);
     }
 
     // SDS-JOB-133, SDS-JOB-134, SDS-JOB-142, SDS-JOB-164 — Checks, then one SendCyclicJobList call per device
-    private async Task SendListAsync(Guid deviceId, List<Job> jobs, CancellationToken cancellationToken)
+    private async Task<string?> SendListAsync(Guid deviceId, List<Job> jobs, CancellationToken cancellationToken)
     {
         jobs.Sort(ComparePlannedOrder);
         var (interfaceName, failureReason) = await ResolveInterfaceAsync(managementClient, deviceId, cancellationToken);
         if (interfaceName is null)
         {
             SetFailed(jobs, failureReason!);
-            return;
+            return failureReason;
         }
 
         var outcome = await callClient.CallAsync(deviceId, JobListCallBuilder.Build(interfaceName, jobs, timeProvider), cancellationToken);
@@ -126,10 +122,11 @@ internal sealed class JobSender(JobDbContext db, ManagementClient managementClie
         if (outcome.Reply is { Result: MethodCallResult.Rejected, Reason: MethodCallRejectReason.UnknownMethod })
         {
             SetFailed(jobs, ListNotSupportedReason);
-            return;
+            return ListNotSupportedReason;
         }
 
-        Apply(jobs, outcome);
+        Apply(jobs, outcome, timeProvider);
+        return FailureReason(outcome);
     }
 
     /// <summary>
@@ -193,41 +190,37 @@ internal sealed class JobSender(JobDbContext db, ManagementClient managementClie
             : null;
     }
 
-    // SDS-JOB-55, SDS-JOB-56, SDS-JOB-57, SDS-JOB-58, SDS-JOB-59, SDS-JOB-62 — Send state from the call outcome
-    private void Apply(IReadOnlyList<Job> jobs, JobCallOutcome outcome)
+    /// <summary>Sets the send state of <paramref name="jobs"/> from the outcome of their call.</summary>
+    // SDS-JOB-55, SDS-JOB-56, SDS-JOB-62 — Send state from the call outcome
+    internal static void Apply(IReadOnlyList<Job> jobs, JobCallOutcome outcome, TimeProvider timeProvider)
     {
-        if (outcome.Reply is not { } reply)
+        if (FailureReason(outcome) is { } reason)
         {
-            SetFailed(jobs, NoReplyReason);
+            SetFailed(jobs, reason);
             return;
         }
 
-        switch (reply.Result)
+        var sentAt = timeProvider.GetUtcNow().UtcDateTime;
+        foreach (var job in jobs)
         {
-            case MethodCallResult.ServerStatus when reply.StatusCode == 0:
-                var sentAt = timeProvider.GetUtcNow().UtcDateTime;
-                foreach (var job in jobs)
-                {
-                    job.SendState = JobSendState.Sent;
-                    job.SentAt = sentAt;
-                    job.SendFailureReason = null;
-                }
-
-                break;
-            case MethodCallResult.ServerStatus when reply.StatusCode is { } statusCode:
-                SetFailed(jobs, string.Create(CultureInfo.InvariantCulture, $"Bad status 0x{statusCode:X8}"));
-                break;
-            case MethodCallResult.Rejected when reply.Reason is { } reason && Enum.IsDefined(reason):
-                SetFailed(jobs, "Rejected: " + reason.ToString());
-                break;
-            case MethodCallResult.OutcomeUnknown:
-                SetFailed(jobs, OutcomeUnknownReason);
-                break;
-            default:
-                throw new InvalidOperationException(
-                    $"The method call reply has result {(int)reply.Result}, statusCode {reply.StatusCode}, and reason {(int?)reply.Reason}, which the contract does not define.");
+            job.SendState = JobSendState.Sent;
+            job.SentAt = sentAt;
+            job.SendFailureReason = null;
         }
     }
+
+    /// <summary>The reason why a call failed, or <c>null</c> for a Good reply.</summary>
+    // SDS-JOB-57, SDS-JOB-58, SDS-JOB-59, SDS-JOB-198 — Reason of a call outcome
+    internal static string? FailureReason(JobCallOutcome outcome) => outcome.Reply switch
+    {
+        null => NoReplyReason,
+        { Result: MethodCallResult.ServerStatus, StatusCode: 0 } => null,
+        { Result: MethodCallResult.ServerStatus, StatusCode: { } statusCode } => string.Create(CultureInfo.InvariantCulture, $"Bad status 0x{statusCode:X8}"),
+        { Result: MethodCallResult.Rejected, Reason: { } reason } when Enum.IsDefined(reason) => "Rejected: " + reason.ToString(),
+        { Result: MethodCallResult.OutcomeUnknown } => OutcomeUnknownReason,
+        { } reply => throw new InvalidOperationException(
+            $"The method call reply has result {(int)reply.Result}, statusCode {reply.StatusCode}, and reason {(int?)reply.Reason}, which the contract does not define."),
+    };
 
     // SDS-JOB-60, SDS-JOB-134 — Send failed on every job of a send
     private static void SetFailed(IReadOnlyList<Job> jobs, string reason)

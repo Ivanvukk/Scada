@@ -88,6 +88,9 @@ namespace Scada.JobService.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int>("RunState")
+                        .HasColumnType("integer");
+
                     b.Property<string>("SendFailureReason")
                         .HasColumnType("text");
 
@@ -103,6 +106,40 @@ namespace Scada.JobService.Persistence.Migrations
                         .HasDatabaseName("IX_jobs_PlannedDay");
 
                     b.ToTable("jobs", (string)null);
+                });
+
+            modelBuilder.Entity("Scada.JobService.Persistence.JobQueue", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Confirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("CurrentJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("NextJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer");
+
+                    b.HasKey("DeviceId");
+
+                    b.ToTable("job_queues", (string)null);
                 });
 #pragma warning restore 612, 618
         }

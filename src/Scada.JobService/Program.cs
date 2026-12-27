@@ -28,6 +28,14 @@ builder.Services.AddHttpClient<ManagementClient>((services, client) =>
 // SDS-JOB-169 — Typed EventClient on EventService:BaseUrl
 builder.Services.AddHttpClient<EventClient>((services, client) =>
     client.BaseAddress = services.GetRequiredService<IConfiguration>().GetValue<Uri>(EventClient.BaseUrlKey));
+// SDS-JOB-189 — Typed TagClient on TagService:BaseUrl
+builder.Services.AddHttpClient<TagClient>((services, client) =>
+    client.BaseAddress = services.GetRequiredService<IConfiguration>().GetValue<Uri>(TagClient.BaseUrlKey));
+// SDS-JOB-190, SDS-JOB-192, SDS-JOB-193 — Job queues of the devices
+builder.Services.AddSingleton<JobQueueMemory>();
+builder.Services.AddScoped<MachineJobReader>();
+builder.Services.AddScoped<JobQueueStepper>();
+builder.Services.AddHostedService<JobQueueRunner>();
 // SDS-JOB-170 — Job list requests of the machines
 builder.Services.AddHostedService<JobListRequestWatcher>();
 // SDS-JOB-55 — Clock of the request timestamp and SentAt
@@ -56,6 +64,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 app.UseCors();
 
 app.MapJobEndpoints();
+app.MapJobQueueEndpoints();
 app.MapDeviceEndpoints();
 
 await app.RunAsync();

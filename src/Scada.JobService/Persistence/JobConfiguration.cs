@@ -23,6 +23,8 @@ internal sealed class JobConfiguration : IEntityTypeConfiguration<Job>
         builder.Property(j => j.PlannedStart).HasColumnName("planned_start").HasColumnType("time").IsRequired();
         builder.Property(j => j.SentAt).HasColumnType("timestamp with time zone");
         builder.Property(j => j.SendState).HasConversion<int>();
+        // SDS-JOB-183 — Run state as integer
+        builder.Property(j => j.RunState).HasConversion<int>();
 
         // SDS-JOB-05 — Non-unique index on PlannedDay
         builder.HasIndex(j => j.PlannedDay).HasDatabaseName(PlannedDayIndex);

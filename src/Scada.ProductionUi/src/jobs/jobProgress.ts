@@ -74,9 +74,13 @@ export function useJobProgress(shown: readonly JobDto[] | undefined): (job: JobD
   const failed = poll.failure !== undefined || (tagsLoad.result !== undefined && tagsLoad.result.kind !== "ok");
 
   return (job) => {
+    // SDS-JOB-205 — Run state before, or without, the live progress
+    if (job.runState === 1 || job.runState === 3) {
+      return job.runState === 1 ? texts.runStarting : texts.runFinished;
+    }
     if (failed) {
       return job.sendState === 1 ? texts.progressNotAvailable : "";
     }
-    return progressText(job, tags?.get(job.deviceId), poll.value ?? []);
+    return progressText(job, tags?.get(job.deviceId), poll.value ?? []) || (job.runState === 4 ? texts.runStopped : "");
   };
 }

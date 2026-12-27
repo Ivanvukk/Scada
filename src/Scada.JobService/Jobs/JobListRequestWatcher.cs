@@ -91,8 +91,15 @@ internal sealed partial class JobListRequestWatcher(
         {
             await using var scope = scopes.CreateAsyncScope();
             var today = DateOnly.FromDateTime(timeProvider.GetLocalNow().DateTime);
-            var count = await scope.ServiceProvider.GetRequiredService<JobSender>().SendDeviceDayAsync(deviceId, today, ct);
-            Log.Answered(logger, deviceId, count);
+            var (count, failureReason) = await scope.ServiceProvider.GetRequiredService<JobSender>().SendDeviceDayAsync(deviceId, today, ct);
+            if (failureReason is null)
+            {
+                Log.Answered(logger, deviceId, count);
+            }
+            else
+            {
+                Log.AnswerNotSent(logger, deviceId, failureReason);
+            }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -110,6 +117,10 @@ internal sealed partial class JobListRequestWatcher(
         // SDS-JOB-172 — Answered request at Information
         [LoggerMessage(Level = LogLevel.Information, Message = "Device {DeviceId} asked for its job list, jobs of today in the list: {Count}")]
         public static partial void Answered(ILogger logger, Guid deviceId, int count);
+
+        // SDS-JOB-175 — List not taken by the machine at Error
+        [LoggerMessage(Level = LogLevel.Error, Message = "The job list for device {DeviceId} was not sent: {Reason}")]
+        public static partial void AnswerNotSent(ILogger logger, Guid deviceId, string reason);
 
         // SDS-JOB-175 — Failed answer at Error with the exception
         [LoggerMessage(Level = LogLevel.Error, Message = "The job list request of device {DeviceId} could not be answered")]

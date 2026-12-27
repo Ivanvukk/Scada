@@ -44,7 +44,7 @@ const recipes: RecipeDto[] = [
 ];
 const recipesUrl = (id: string) => `${jobServiceUrl}/api/devices/${id}/recipes`;
 const recipeField = () => within(dialog()).getByRole("combobox", { name: labels.productionDatasetName });
-const { id: _id, sendState: _state, sentAt: _sentAt, sendFailureReason: _reason, ...jobBody } = job;
+const { id: _id, sendState: _state, sentAt: _sentAt, sendFailureReason: _reason, runState: _run, ...jobBody } = job;
 
 /**
  * Opens the form with the named button and focuses its job name input. On a slow run, focus may not

@@ -16,6 +16,18 @@ internal static class JobCallBuilder
     /// <summary>BrowseName of the method that takes the job data.</summary>
     public const string MethodName = "SetCyclicJobData";
 
+    /// <summary>Browse path of the ActiveJobValues object under the Interface.</summary>
+    // SDS-JOB-197 — Object of ResetJobCounters and StartJob
+    public const string ActiveJobValuesPath = EuromapNamespaces.Imm2Mes + "Jobs/" + EuromapNamespaces.GeneralTypes + "ActiveJobValues";
+
+    /// <summary>BrowseName of the method that sets the counters of the active job to 0.</summary>
+    public const string ResetJobCounters = "ResetJobCounters";
+
+    /// <summary>BrowseName of the method that starts the active job.</summary>
+    public const string StartJob = "StartJob";
+
+    private const string ActiveJobPath = EuromapNamespaces.Imm2Mes + "Jobs/" + EuromapNamespaces.GeneralTypes + "ActiveJob";
+
     /// <summary>Milliseconds per second, for the Duration of ExpectedCycleTime.</summary>
     private const double MillisecondsPerSecond = 1000;
 
@@ -26,6 +38,16 @@ internal static class JobCallBuilder
     // SDS-JOB-39 — Interface, object path, method, and request timestamp
     public static MethodCallRequest Build(string interfaceName, Job job, TimeProvider timeProvider) =>
         new(interfaceName, ObjectPath, MethodName, Inputs(job), timeProvider.GetUtcNow().UtcDateTime);
+
+    /// <summary>Builds the request that writes the job data of <paramref name="job"/> to the active job.</summary>
+    // SDS-JOB-197 — SetCyclicJobData of Jobs/ActiveJob
+    public static MethodCallRequest BuildActive(string interfaceName, Job job, TimeProvider timeProvider) =>
+        new(interfaceName, ActiveJobPath, MethodName, Inputs(job), timeProvider.GetUtcNow().UtcDateTime);
+
+    /// <summary>Builds the request that calls <paramref name="methodName"/> without inputs on the ActiveJobValues object.</summary>
+    // SDS-JOB-197 — ResetJobCounters or StartJob without inputs
+    public static MethodCallRequest BuildAction(string interfaceName, string methodName, TimeProvider timeProvider) =>
+        new(interfaceName, ActiveJobValuesPath, methodName, [], timeProvider.GetUtcNow().UtcDateTime);
 
     // SDS-JOB-40 — The 14 inputs in SetCyclicJobData order
     private static JsonNode?[] Inputs(Job job) =>

@@ -99,7 +99,8 @@ internal static class JobMapper
             job.NumCavities,
             job.SendState,
             job.SentAt,
-            job.SendFailureReason);
+            job.SendFailureReason,
+            job.RunState);
 
     // SDS-JOB-19 — Missing or null optional text stored as empty
     private static string Text(JsonObject body, string item) => body[item]?.GetValue<string>() ?? string.Empty;

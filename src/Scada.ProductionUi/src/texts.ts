@@ -67,6 +67,16 @@ export const texts = {
   goodParts: (parts: string, nominal: number) => `${parts} of ${nominal} good parts`,
   badParts: (parts: string) => `${parts} bad parts`,
   progressNotAvailable: "Progress not available",
+  // SDS-JOB-205 — Run states shown in the Progress column
+  runStarting: "Starting",
+  runFinished: "Finished",
+  runStopped: "Stopped",
+  // SDS-JOB-202 — Texts of the job queues
+  queueSwitch: (device: string) => `Run jobs automatically: ${device}`,
+  queueRuns: (jobName: string) => `Runs ${jobName}`,
+  queueWaitsForMachine: "Waits until the machine finishes its active job",
+  queuesNotAvailable: "Automatic run not available",
+  startNextJob: "Start next job",
   jobStateDetail: (state: string, detail: string) => `${state}: ${detail}`,
   deleteJobTitle: "Delete job",
   deleteJobQuestion: (name: string) => `Delete the job "${name}"?`,
